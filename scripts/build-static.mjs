@@ -14,7 +14,7 @@ const KEEP = [
   'appid', 'name', 'capsule', 'discount', 'finalPrice', 'originalPrice',
   'reviewPercent', 'reviewCount', 'reviewText', 'release',
   'low', 'lowAt', 'prevLow', 'lowSource', 'status', 'atLow',
-  'firstSeen', 'seen', 'itadLow', 'itadLowAt',
+  'firstSeen', 'seen',
 ];
 
 function rmrf(p) {
@@ -58,6 +58,8 @@ for (const g of Object.values(archive.games || {})) if (g.itadLow != null) itadC
 const compact = latest.items.map((it) => {
   const o = {};
   for (const k of KEEP) if (it[k] !== undefined) o[k] = it[k];
+  // 图片 URL 去掉 ?t= 缓存参数，每个省十几字节，1.7 万条能省 200KB+
+  if (o.capsule) o.capsule = o.capsule.replace(/\?t=\d+$/, '');
   return o;
 });
 
@@ -114,6 +116,20 @@ self.addEventListener('activate', (e) => {
 self.addEventListener('fetch', (e) => {
   const u = new URL(e.request.url);
   if (e.request.method !== 'GET' || u.origin !== location.origin) return;
+
+  // 数据文件：先用缓存（秒开），同时后台悄悄更新，下次进来就是新的
+  if (u.pathname.endsWith('/data/latest.json')) {
+    e.respondWith((async () => {
+      const c = await caches.open(CACHE);
+      const cached = await c.match(e.request);
+      const network = fetch(e.request)
+        .then((r) => { if (r && r.ok) c.put(e.request, r.clone()).catch(() => {}); return r; })
+        .catch(() => null);
+      return cached || (await network) || new Response('{}', { status: 503 });
+    })());
+    return;
+  }
+
   e.respondWith(
     fetch(e.request)
       .then((r) => { if (r && r.ok) { const c = r.clone(); caches.open(CACHE).then((x) => x.put(e.request, c)).catch(() => {}); } return r; })

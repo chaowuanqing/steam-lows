@@ -180,7 +180,9 @@
   }
 
   function loadData() {
-    return fetch('./data/latest.json', { cache: 'no-store' }).then(function (r) {
+    // 不要用 no-store：那会让每次进入都重新下载整个 7MB 数据文件。
+    // 用默认缓存策略，配合下面的数据版本号做“变了才重下”。
+    return fetch('./data/latest.json', { cache: 'default' }).then(function (r) {
       if (!r.ok) throw new Error('HTTP ' + r.status);
       return r.json();
     });
