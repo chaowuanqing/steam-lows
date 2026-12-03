@@ -1,0 +1,749 @@
+/* Steam 史低雷达 —— 前端逻辑 */
+(() => {
+  'use strict';
+
+  const $ = (s, r = document) => r.querySelector(s);
+  const $$ = (s, r = document) => [...r.querySelectorAll(s)];
+  const esc = (s) =>
+    String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+  const STATUS_LABEL = {
+    newLow: '新史低',
+    tieLow: '平史低',
+    nearLow: '接近史低',
+    first: '首次入档',
+    normal: '',
+  };
+
+  const S = {
+    tab: 'all',
+    q: '',
+    sort: 'smart',
+    page: 1,
+    pageSize: 48,
+    minDiscount: 0,
+    maxPrice: 0,
+    items: [],
+    total: 0,
+    loading: false,
+    finished: false,
+    state: null,
+    currencySymbol: '¥',
+    pollTimer: null,
+  };
+
+  const LS_WATCH = 'steam-lows.watch.v1';
+  const readWatch = () => {
+    try {
+      return JSON.parse(localStorage.getItem(LS_WATCH) || '{}');
+    } catch {
+      return {};
+    }
+  };
+  const writeWatch = (w) => {
+    try {
+      localStorage.setItem(LS_WATCH, JSON.stringify(w));
+    } catch {}
+  };
+  let watch = readWatch();
+
+  // ---------- 工具 ----------
+  function money(cents, sym) {
+    const c = Number(cents || 0);
+    const v = c / 100;
+    const s = c % 100 === 0 ? String(v) : v.toFixed(2);
+    return (sym || S.currencySymbol) + s;
+  }
+  function timeAgo(ts) {
+    if (!ts) return '还没数据';
+    const d = Date.now() - ts;
+    if (d < 60000) return '刚刚更新';
+    if (d < 3600000) return Math.floor(d / 60000) + ' 分钟前更新';
+    if (d < 86400000) return Math.floor(d / 3600000) + ' 小时前更新';
+    return Math.floor(d / 86400000) + ' 天前更新';
+  }
+  function fmtDate(ts) {
+    if (!ts) return '–';
+    const d = new Date(ts);
+    return `${d.getMonth() + 1}月${d.getDate()}日`;
+  }
+  function fmtFull(ts) {
+    if (!ts) return '–';
+    const d = new Date(ts);
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  }
+  function fmtCount(n) {
+    if (!n) return '';
+    if (n >= 10000) return (n / 10000).toFixed(n >= 100000 ? 0 : 1) + '万';
+    if (n >= 1000) return (n / 1000).toFixed(1) + 'k';
+    return String(n);
+  }
+  let toastTimer = null;
+  function toast(msg) {
+    const el = $('#toast');
+    el.textContent = msg;
+    el.hidden = false;
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => (el.hidden = true), 2200);
+  }
+  async function api(path, opt) {
+    const r = await fetch(path, opt);
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    return r.json();
+  }
+
+  // ---------- 状态区 ----------
+  function renderState(st) {
+    S.state = st;
+    if (st.currencySymbol) S.currencySymbol = st.currencySymbol;
+    const c = st.counts || {};
+    const a = st.archive || {};
+    $('#stat-days').textContent = a.days || 0;
+    $('#stat-total').textContent = st.totalSpecials || 0;
+    $('#stat-newlow').textContent = c.newLow || 0;
+    $('#stat-tielow').textContent = c.tieLow || 0;
+    $('#stat-tracked').textContent = a.gamesTracked || 0;
+
+    $('#c-all').textContent = st.totalSpecials || 0;
+    $('#c-low').textContent = c.atLow || 0;
+    $('#c-week').textContent = c.weekNew || 0;
+    $('#c-popular').textContent = c.popular || 0;
+    $('#c-cheap').textContent = c.cheap || 0;
+    $('#c-free').textContent = c.free || 0;    $('#c-tie').textContent = c.tieLow || 0;
+    $('#c-near').textContent = c.nearLow || 0;
+    $('#c-watch').textContent = Object.keys(watch).length;
+
+    $('#subtitle').textContent = `档案第 ${a.days || 0} 天 · ${timeAgo(st.updatedAt)}`;
+    $('#foot-first').textContent = a.firstAt ? fmtFull(a.firstAt) : '今天';
+    $('#foot-hours').textContent = (st.config && st.config.refreshHours) || 6;
+    if (st.lanUrls && st.lanUrls.length) {
+      $('#foot-lan').innerHTML =
+        '手机访问：<b>' + st.lanUrls.map((u) => esc(u)).join('</b> / <b>') + '</b>（同一个 WiFi，扫码或直接输）';
+      const qr = $('#foot-qr');
+      if (qr) {
+        qr.src = '/qr.png?t=' + Math.floor((st.updatedAt || 0) / 1000);
+        qr.hidden = false;
+      }
+    }
+
+    // 提示条
+    const notice = $('#notice');
+    if (!a.days || a.days <= 1) {
+      notice.hidden = false;
+      notice.className = 'notice';
+      notice.innerHTML =
+        '<b>档案正在建立（第 1 天）。</b>「史低 / 新史低」要拿历史价格来比，所以今天先把在售特惠全部存档 —— ' +
+        '现在看到的是<b>首次入档</b>，同一款游戏下次比上一次更便宜，就会被标成 <b>新史低</b>。' +
+        '<br>每天自动刷新一次，一周后就能看到第一份「本周新史低」清单。' +
+        '<br>想<b>立刻</b>看到权威史低：点右上角 <b>⚙</b> 填一个免费的 IsThereAnyDeal key，卡片会带 <b>ITAD</b> 标签。';
+    } else if ((c.newLow || 0) === 0) {
+      notice.hidden = false;
+      notice.className = 'notice';
+      notice.innerHTML = `<b>这一轮没有刷新纪录的史低。</b>档案已经积累了 ${a.days} 天，共 ${a.refreshes} 次快照；` +
+        `当前有 <b>${(c.tieLow || 0)}</b> 款游戏正处在史低价。`;
+    } else {
+      notice.hidden = true;
+    }
+  }
+
+  // ---------- 列表 ----------
+  function skeleton(n = 12) {
+    return Array.from({ length: n })
+      .map(
+        () =>
+          '<div class="skeleton"><div class="sk-img"></div><div class="sk-line"></div><div class="sk-line short"></div></div>'
+      )
+      .join('');
+  }
+
+  function cardHTML(it) {
+    const atLow = it.atLow || it.status === 'newLow' || it.status === 'tieLow';
+    const srcTag = it.lowSource === 'itad' ? '<span class="source-tag">ITAD</span>' : '';
+    const isFree = it.discount >= 100 || (it.finalPrice === 0 && it.discount >= 99);
+    let hint = '';
+    if (isFree) {
+      hint = `限时免费领取 · 原价 <b>${money(it.originalPrice)}</b>`;
+    } else if (it.status === 'newLow') {
+      const drop = it.prevLow && it.prevLow > it.finalPrice ? it.prevLow - it.finalPrice : 0;
+      hint = drop
+        ? `比原史低再降 <b>${money(drop)}</b>`
+        : `刷新史低 <b>${money(it.low)}</b>`;
+    } else if (it.status === 'tieLow') {
+      hint = `平史低 <b>${money(it.low)}</b> · ${fmtDate(it.lowAt)}`;
+    } else if (it.status === 'nearLow') {
+      hint = `史低 <b>${money(it.low)}</b>`;
+    } else if (it.status === 'first') {
+      hint = `首次入档 · 档案第 ${S.state?.archive?.days || 1} 天`;
+    } else {
+      hint = `史低 <b>${money(it.low)}</b>`;
+    }
+    hint += srcTag;
+    const starred = !!watch[it.appid];
+    const badgeStatus = isFree ? 'free' : it.status === 'normal' && it.atLow ? 'tieLow' : it.status;
+    const badgeLabel = isFree ? '喜加一' : it.status === 'normal' && it.atLow ? '史低' : STATUS_LABEL[it.status] || '';
+    return `<article class="card" data-appid="${it.appid}" tabindex="0">
+      <div class="card-img">
+        <img loading="lazy" decoding="async" src="${esc(it.capsule)}" alt="${esc(it.name)}"
+             onerror="this.style.opacity='0.15'">
+        <span class="discount-badge">-${it.discount}%</span>
+        <span class="status-badge s-${badgeStatus}">${badgeLabel}</span>
+        <button class="star ${starred ? 'on' : ''}" data-star="${it.appid}" title="加入关注">★</button>
+      </div>
+      <div class="card-body">
+        <div class="card-name" title="${esc(it.name)}">${esc(it.name)}</div>
+        <div class="card-meta">
+          ${it.reviewText ? `<span>${esc(it.reviewText)}${it.reviewPercent ? ' ' + it.reviewPercent + '%' : ''}${it.reviewCount ? ' · ' + fmtCount(it.reviewCount) : ''}</span>` : ''}
+          ${it.release ? `<span>${esc(it.release)}</span>` : ''}
+        </div>
+        <div class="price-row">
+          <span class="price-now">${isFree ? '免费' : money(it.finalPrice)}</span>
+          <span class="price-old">${money(it.originalPrice)}</span>
+        </div>
+        <div class="low-hint"><span>${hint}</span>${atLow ? '' : ''}</div>
+      </div>
+    </article>`;
+  }
+
+  function renderList(append) {
+    const grid = $('#grid');
+    if (!append) grid.innerHTML = '';
+    // 单张卡片出错不该把整页弄空
+    const html = S.items
+      .map((it) => {
+        try {
+          return cardHTML(it);
+        } catch (e) {
+          console.warn('卡片渲染失败', it && it.appid, e);
+          return '';
+        }
+      })
+      .join('');
+    if (append) grid.insertAdjacentHTML('beforeend', html);
+    else grid.innerHTML = html;
+
+    $('#empty').hidden = S.items.length > 0;
+    $('#btn-more').hidden = S.finished || S.items.length === 0;
+    if (S.items.length === 0) renderEmpty();
+  }
+
+  function renderEmpty() {
+    const el = $('#empty');
+    let h = '<h3>这里还没有内容</h3>';
+    if (S.tab === 'watch') {
+      h += '<p>点卡片右下角的 ★ 把感兴趣的加进来，之后就在这一页看它们的价格。</p>';
+    } else if (S.tab === 'free') {
+      h += '<p>现在没有正在限时免费领取的游戏。</p>';
+      h += '<p>Steam 的「喜加一」通常一两周一波，出现时会自动出现在这里（原价 X → 免费）。</p>';
+    } else if (S.tab === 'popular') {
+      h += '<p>还没有攒到热门游戏的评测数。</p>';
+      h += '<p>评测数来自 Steam 搜索页，完整刷新一轮后这一页就有了。</p>';
+    } else if (S.tab === 'cheap') {
+      h += '<p>当前筛选下没有 ≤¥10 的游戏，放宽一下价格条件试试。</p>';
+    } else if (S.tab === 'week' || S.tab === 'low' || S.tab === 'tie' || S.tab === 'near') {
+      const days = S.state?.archive?.days || 1;
+      h += `<p>档案才第 ${days} 天，还没有能对比的历史价格。</p>`;
+      h += '<p>先看「全部特惠」，按「折扣最高」排；每天自动刷新，一周后就有的比了。</p>';
+    } else if (S.q) {
+      h += `<p>没有匹配「${esc(S.q)}」的结果，换个关键词试试（也可以直接搜 AppID）。</p>`;
+    } else if (S.minDiscount || S.maxPrice) {
+      h += '<p>当前筛选条件下没有结果，放宽一下折扣/价格条件。</p>';
+    } else {
+      h += '<p>还没有数据。点右上角「刷新」抓一次。</p>';
+    }
+    el.innerHTML = h;
+  }
+
+  async function load(reset = false) {
+    if (S.loading) return;
+    if (reset) {
+      S.page = 1;
+      S.items = [];
+      S.finished = false;
+      $('#grid').innerHTML = skeleton(12);
+      $('#empty').hidden = true;
+    }
+    if (S.finished) return;
+    S.loading = true;
+    try {
+      const q = new URLSearchParams({
+        tab: S.tab,
+        q: S.q,
+        sort: S.sort,
+        page: String(S.page),
+        pageSize: String(S.pageSize),
+        minDiscount: String(S.minDiscount),
+        maxPrice: String(S.maxPrice),
+      });
+      const data = await api('/api/list?' + q.toString());
+      S.total = data.total || 0;
+      if (data.currencySymbol) S.currencySymbol = data.currencySymbol;
+      S.items = reset ? data.items : S.items.concat(data.items);
+      S.finished = S.items.length >= S.total || data.items.length === 0;
+      renderList(!reset);
+      if (S.tab === 'watch') renderWatch();
+    } catch (e) {
+      if (reset) $('#grid').innerHTML = '';
+      toast('读取失败：' + e.message);
+    } finally {
+      S.loading = false;
+    }
+  }
+
+  function renderWatch() {
+    const list = Object.values(watch).sort((a, b) => (b.lowAt || 0) - (a.lowAt || 0));
+    S.items = list;
+    S.total = list.length;
+    S.finished = true;
+    $('#grid').innerHTML = list.map(cardHTML).join('');
+    $('#empty').hidden = list.length > 0;
+    $('#btn-more').hidden = true;
+    if (!list.length) renderEmpty();
+  }
+
+  // ---------- 详情 ----------
+  function drawChart(canvas, points, sym) {
+    const dpr = window.devicePixelRatio || 1;
+    const w = canvas.clientWidth || 600;
+    const h = canvas.clientHeight || 110;
+    canvas.width = w * dpr;
+    canvas.height = h * dpr;
+    const ctx = canvas.getContext('2d');
+    ctx.scale(dpr, dpr);
+    ctx.clearRect(0, 0, w, h);
+    const pts = points.filter((p) => Number.isFinite(p[1]));
+    if (pts.length < 2) {
+      ctx.fillStyle = '#4e5f70';
+      ctx.font = '12px system-ui';
+      ctx.textAlign = 'center';
+      ctx.fillText('档案点还不够，多刷新几天就有曲线了', w / 2, h / 2);
+      return;
+    }
+    const xs = pts.map((p) => new Date(p[0]).getTime());
+    const ys = pts.map((p) => p[1] / 100);
+    const minX = Math.min(...xs);
+    const maxX = Math.max(...xs);
+    const minY = Math.min(...ys) * 0.92;
+    const maxY = Math.max(...ys) * 1.04;
+    const px = (x) => 8 + ((x - minX) / Math.max(1, maxX - minX)) * (w - 16);
+    const py = (y) => h - 10 - ((y - minY) / Math.max(0.01, maxY - minY)) * (h - 26);
+
+    // 网格
+    ctx.strokeStyle = 'rgba(255,255,255,.05)';
+    ctx.lineWidth = 1;
+    for (let i = 0; i < 3; i++) {
+      const y = 10 + (i * (h - 26)) / 2;
+      ctx.beginPath();
+      ctx.moveTo(8, y);
+      ctx.lineTo(w - 8, y);
+      ctx.stroke();
+    }
+
+    // 面积
+    const grad = ctx.createLinearGradient(0, 0, 0, h);
+    grad.addColorStop(0, 'rgba(102,192,244,.28)');
+    grad.addColorStop(1, 'rgba(102,192,244,0)');
+    ctx.beginPath();
+    ctx.moveTo(px(xs[0]), h - 4);
+    pts.forEach((p, i) => ctx.lineTo(px(xs[i]), py(p[1] / 100)));
+    ctx.lineTo(px(xs[xs.length - 1]), h - 4);
+    ctx.closePath();
+    ctx.fillStyle = grad;
+    ctx.fill();
+
+    // 折线
+    ctx.beginPath();
+    pts.forEach((p, i) => {
+      const x = px(xs[i]);
+      const y = py(p[1] / 100);
+      i ? ctx.lineTo(x, y) : ctx.moveTo(x, y);
+    });
+    ctx.strokeStyle = '#66c0f4';
+    ctx.lineWidth = 2;
+    ctx.lineJoin = 'round';
+    ctx.stroke();
+
+    // 最低点
+    let lowIdx = 0;
+    for (let i = 1; i < pts.length; i++) if (pts[i][1] < pts[lowIdx][1]) lowIdx = i;
+    const lx = px(xs[lowIdx]);
+    const ly = py(pts[lowIdx][1] / 100);
+    ctx.beginPath();
+    ctx.arc(lx, ly, 4, 0, Math.PI * 2);
+    ctx.fillStyle = '#ff6a3d';
+    ctx.fill();
+    ctx.fillStyle = '#ffb39a';
+    ctx.font = '11px system-ui';
+    ctx.textAlign = lx > w - 60 ? 'right' : 'left';
+    ctx.fillText(money(pts[lowIdx][1], sym), lx + (lx > w - 60 ? -8 : 8), Math.max(12, ly - 8));
+  }
+
+  async function openDetail(appid) {
+    const modal = $('#modal');
+    const body = $('#modal-body');
+    body.innerHTML = '<div style="padding:40px;text-align:center;color:#8b9bb0">读取中…</div>';
+    modal.hidden = false;
+    document.body.style.overflow = 'hidden';
+    try {
+      history.replaceState(null, '', '#' + appid);
+    } catch {}
+    try {
+      const d = await api('/api/game/' + appid);
+      const it = d.item;
+      const st = d.stat || {};
+      const sym = d.currencySymbol || S.currencySymbol;
+      if (!it) {
+        body.innerHTML = '<div style="padding:40px;text-align:center">这款游戏本轮没有特惠数据。</div>';
+        return;
+      }
+      const statusTag = STATUS_LABEL[it.status]
+        ? `<span class="tag ${it.status === 'newLow' ? 'hot' : it.status === 'tieLow' ? 'cool' : ''}">${STATUS_LABEL[it.status]}</span>`
+        : '';
+      const lowGap =
+        it.low && it.low < it.finalPrice ? `比史低高 ${money(it.finalPrice - it.low, sym)}（${((it.finalPrice / it.low - 1) * 100).toFixed(1)}%）` : '正处在史低价';
+      body.innerHTML = `
+        <div class="detail-hero"><img src="${esc(it.capsule)}" alt="${esc(it.name)}"></div>
+        <div class="detail-body">
+          <h2>${esc(it.name)}</h2>
+          <div class="detail-tags">
+            ${statusTag}
+            ${it.reviewText ? `<span class="tag">${esc(it.reviewText)}${it.reviewPercent ? ' ' + it.reviewPercent + '%' : ''}</span>` : ''}
+            ${it.release ? `<span class="tag">${esc(it.release)}</span>` : ''}
+            <span class="tag">AppID ${it.appid}</span>
+          </div>
+          <div class="detail-price">
+            <span class="now">${money(it.finalPrice, sym)}</span>
+            <span class="old">${money(it.originalPrice, sym)}</span>
+            <span class="pct">-${it.discount}%</span>
+          </div>
+          <div class="detail-stats">
+            <div><b>${st.low != null ? money(st.low, sym) : '–'}</b><span>史低价${it.lowSource === 'itad' ? '（ITAD）' : ''}</span></div>
+            <div><b>${fmtDate(st.lowAt || st.itadLowAt)}</b><span>最低价出现</span></div>
+            <div><b>${st.itadLow != null ? money(st.itadLow, sym) : '–'}</b><span>ITAD 史低（Steam）</span></div>
+            <div><b>${st.maxDiscount || it.discount}%</b><span>档案最大折扣</span></div>
+            <div><b>${st.seen || 1}</b><span>被观测次数</span></div>
+            <div><b>${fmtDate(st.firstSeen)}</b><span>首次入档</span></div>
+          </div>
+          <p style="font-size:12.5px;color:#8b9bb0;margin:0 0 14px">${lowGap}</p>
+          <div class="chart-wrap">
+            <h4>档案价格曲线（${(d.history || []).length} 个点）</h4>
+            <canvas id="chart"></canvas>
+          </div>
+          <div class="detail-actions">
+            <a class="btn primary" href="https://store.steampowered.com/app/${it.appid}/" target="_blank" rel="noopener">在 Steam 打开</a>
+            <button class="btn" id="detail-star">${watch[it.appid] ? '★ 已关注' : '☆ 关注'}</button>
+            <button class="btn" id="detail-copy">复制链接</button>
+          </div>
+        </div>`;
+      drawChart($('#chart'), d.history || [], sym);
+      $('#detail-star').onclick = () => {
+        toggleStar(it);
+        $('#detail-star').textContent = watch[it.appid] ? '★ 已关注' : '☆ 关注';
+      };
+      $('#detail-copy').onclick = async () => {
+        const url = `https://store.steampowered.com/app/${it.appid}/`;
+        try {
+          await navigator.clipboard.writeText(url);
+          toast('链接已复制');
+        } catch {
+          toast(url);
+        }
+      };
+    } catch (e) {
+      body.innerHTML = `<div style="padding:40px;text-align:center">读取失败：${esc(e.message)}</div>`;
+    }
+  }
+
+  function closeDetail() {
+    $('#modal').hidden = true;
+    document.body.style.overflow = '';
+    try {
+      history.replaceState(null, '', location.pathname + location.search);
+    } catch {}
+  }
+
+  function toggleStar(it) {
+    if (watch[it.appid]) delete watch[it.appid];
+    else watch[it.appid] = { ...it, starAt: Date.now() };
+    writeWatch(watch);
+    $('#c-watch').textContent = Object.keys(watch).length;
+    $$(`[data-star="${it.appid}"]`).forEach((b) => b.classList.toggle('on', !!watch[it.appid]));
+    toast(watch[it.appid] ? '已加入关注' : '已取消关注');
+  }
+
+  // ---------- 刷新 ----------
+  async function startRefresh() {
+    const btn = $('#btn-refresh');
+    if (btn.disabled) return;
+    btn.disabled = true;
+    btn.innerHTML = '<span class="dot"></span>刷新中';
+    try {
+      await api('/api/refresh', { method: 'POST' });
+      pollRefresh();
+    } catch (e) {
+      toast('刷新失败：' + e.message);
+      resetRefreshBtn();
+    }
+  }
+
+  function resetRefreshBtn() {
+    const btn = $('#btn-refresh');
+    btn.disabled = false;
+    btn.innerHTML = '<span class="dot"></span>刷新';
+  }
+
+  function pollRefresh() {
+    clearInterval(S.pollTimer);
+    const bar = $('#progress-bar');
+    bar.classList.add('active');
+    S.pollTimer = setInterval(async () => {
+      try {
+        const st = await api('/api/refresh');
+        if (st.total) bar.style.width = Math.min(96, (st.done / st.total) * 100) + '%';
+        if (!st.running) {
+          clearInterval(S.pollTimer);
+          bar.style.width = '100%';
+          setTimeout(() => {
+            bar.classList.remove('active');
+            bar.style.width = '0';
+          }, 500);
+          resetRefreshBtn();
+          if (st.error) toast('刷新出错：' + st.error);
+          else toast('刷新完成');
+          await Promise.all([loadState(), load(true)]);
+        }
+      } catch {}
+    }, 1500);
+  }
+
+  async function loadState() {
+    try {
+      const st = await api('/api/state');
+      renderState(st);
+      if (st.refresh && st.refresh.running) {
+        $('#progress-bar').classList.add('active');
+        if (st.refresh.total) $('#progress-bar').style.width = Math.min(96, (st.refresh.done / st.refresh.total) * 100) + '%';
+        pollRefresh();
+      }
+      return st;
+    } catch (e) {
+      $('#subtitle').textContent = '服务没连上，确认本地服务在跑';
+      return null;
+    }
+  }
+
+  // ---------- 设置 ----------
+  async function openSettings() {
+    const m = $('#settings');
+    m.hidden = false;
+    document.body.style.overflow = 'hidden';
+    try {
+      const c = await api('/api/config');
+      $('#itad-key').value = '';
+      $('#itad-key').placeholder = c.itadKey ? '已保存（***），重新粘贴可覆盖' : '粘贴 key（留空 = 只用本地档案）';
+      $('#itad-country').value = (c.itadCountry || c.cc || 'cn').toLowerCase();
+      $('#settings-status').textContent = c.itad && c.itad.hasKey
+        ? `已启用 ITAD · 地区 ${(c.itad.country || '').toUpperCase()} · 已拿到 ${c.itad.gamesWithLow || 0} 款游戏的权威史低`
+        : '还没启用 ITAD。填 key 保存后，打开游戏详情或在下面点「补一轮史低」即可生效。';
+    } catch (e) {
+      $('#settings-status').textContent = '读取设置失败：' + e.message;
+    }
+  }
+
+  function closeSettings() {
+    $('#settings').hidden = true;
+    document.body.style.overflow = '';
+  }
+
+  async function saveSettings() {
+    const key = $('#itad-key').value.trim();
+    const country = $('#itad-country').value;
+    const body = { itadCountry: country };
+    if (key) body.itadKey = key;
+    try {
+      await api('/api/config', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+      toast('已保存');
+      await loadState();
+      const c = await api('/api/config');
+      if (c.itad && c.itad.hasKey) {
+        $('#settings-status').textContent = '已启用。正在后台补这一页的史低…（也可以点下面的按钮补一批）';
+        api('/api/enrich', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{"limit":12}' })
+          .then(() => load(true))
+          .catch(() => {});
+      } else {
+        $('#settings-status').textContent = '还没填 key。';
+      }
+    } catch (e) {
+      toast('保存失败：' + e.message);
+    }
+  }
+
+  async function enrichBatch() {
+    const btn = $('#settings-enrich');
+    btn.disabled = true;
+    const old = btn.textContent;
+    btn.textContent = '补全中…（每款约 0.7 秒）';
+    try {
+      const r = await api('/api/enrich', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{"limit":60}' });
+      if (r.reason === 'no-key') toast('先填 ITAD key');
+      else toast(`补完 ${r.checked} 款，找到史低 ${r.found} 款`);
+      await loadState();
+      await load(true);
+      $('#settings-status').textContent = r.reason
+        ? '还没启用 ITAD。'
+        : `已补 ${r.checked} 款，其中 ${r.found} 款有 ITAD 史低。列表已按新数据重排。`;
+    } catch (e) {
+      toast('补全失败：' + e.message);
+    } finally {
+      btn.disabled = false;
+      btn.textContent = old;
+    }
+  }
+
+  // ---------- 事件 ----------
+  function bind() {
+    $('#tabs').addEventListener('click', (e) => {
+      const t = e.target.closest('.tab');
+      if (!t) return;
+      $$('.tab').forEach((x) => x.classList.toggle('active', x === t));
+      S.tab = t.dataset.tab;
+      if (S.tab === 'watch') {
+        renderWatch();
+        return;
+      }
+      $('#grid').innerHTML = skeleton(8);
+      load(true);
+    });
+
+    let qTimer = null;
+    $('#search').addEventListener('input', (e) => {
+      clearTimeout(qTimer);
+      const v = e.target.value;
+      qTimer = setTimeout(() => {
+        S.q = v;
+        if (S.tab === 'watch') {
+          $$('.tab').forEach((x) => x.classList.toggle('active', x.dataset.tab === 'all'));
+          S.tab = 'all';
+        }
+        load(true);
+      }, 300);
+    });
+
+    $('#sort').addEventListener('change', (e) => {
+      S.sort = e.target.value;
+      load(true);
+    });
+
+    for (const id of ['#discount-chips', '#price-chips']) {
+      $(id).addEventListener('click', (e) => {
+        const c = e.target.closest('.chip');
+        if (!c) return;
+        $$('.chip', $(id)).forEach((x) => x.classList.toggle('active', x === c));
+        const key = $(id).dataset.key;
+        S[key] = Number(c.dataset.v);
+        load(true);
+      });
+    }
+
+    $('#grid').addEventListener('click', (e) => {
+      const star = e.target.closest('[data-star]');
+      if (star) {
+        e.stopPropagation();
+        const appid = Number(star.dataset.star);
+        const it = S.items.find((x) => x.appid === appid) || watch[appid];
+        if (it) toggleStar(it);
+        return;
+      }
+      const card = e.target.closest('.card');
+      if (card) openDetail(card.dataset.appid);
+    });
+
+    $('#grid').addEventListener('keydown', (e) => {
+      if (e.key !== 'Enter') return;
+      const card = e.target.closest('.card');
+      if (card) openDetail(card.dataset.appid);
+    });
+
+    $('#modal').addEventListener('click', (e) => {
+      if (e.target.closest('[data-close]')) closeDetail();
+    });
+    $('#settings').addEventListener('click', (e) => {
+      if (e.target.closest('[data-close-settings]')) closeSettings();
+    });
+    $('#btn-settings').addEventListener('click', openSettings);
+    $('#settings-save').addEventListener('click', saveSettings);
+    $('#settings-enrich').addEventListener('click', enrichBatch);
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') {
+        if (!$('#settings').hidden) closeSettings();
+        else if (!$('#modal').hidden) closeDetail();
+      }
+    });
+
+    $('#btn-refresh').addEventListener('click', startRefresh);
+    $('#btn-export').addEventListener('click', () => {
+      location.href = '/api/export.csv';
+    });
+    $('#btn-more').addEventListener('click', () => {
+      S.page++;
+      load(false);
+    });
+
+    // 无限滚动
+    const io = new IntersectionObserver(
+      (ents) => {
+        if (ents[0].isIntersecting && !S.finished && !S.loading && S.tab !== 'watch') {
+          S.page++;
+          load(false);
+        }
+      },
+      { rootMargin: '600px' }
+    );
+    io.observe($('#sentinel'));
+
+    // 回到前台时顺手更新一下头部时间
+    document.addEventListener('visibilitychange', () => {
+      if (!document.hidden) loadState();
+    });
+  }
+
+  // ---------- 启动 ----------
+  async function boot() {
+    bind();
+    // 调试信息（也方便用户反馈问题）：视口宽度 / 像素比 / 版本
+    const dbg = document.getElementById('vp');
+    if (dbg) dbg.textContent = `${window.innerWidth}×${window.innerHeight} @${window.devicePixelRatio}x`;
+
+    const st = await loadState();
+    if (st && !st.updatedAt) {
+      $('#grid').innerHTML = skeleton(12);
+      $('#notice').hidden = false;
+      $('#notice').className = 'notice';
+      $('#notice').innerHTML = '<b>还没有价格档案。</b>点右上角「刷新」抓取一轮 Steam 特惠（全量约 3–6 分钟）。';
+      return;
+    }
+    await load(true);
+
+    // 支持直接分享 / 打开某个游戏：http://localhost:8787/#1091500
+    const m = location.hash.match(/^#(\d+)$/);
+    if (m) openDetail(m[1]);
+
+    if ('serviceWorker' in navigator && location.protocol !== 'file:') {
+      navigator.serviceWorker.register('/sw.js').catch(() => {});
+    }
+  }
+
+  window.addEventListener('error', (e) => {
+    const n = document.getElementById('notice');
+    if (n) {
+      n.hidden = false;
+      n.className = 'notice warn';
+      n.textContent = '页面脚本出错：' + (e.message || e.error);
+    }
+  });
+
+  boot();
+})();
