@@ -81,6 +81,18 @@ if (fs.existsSync(strings)) {
   if (xml !== before) fs.writeFileSync(strings, xml);
 }
 
+// 5. 版本号（version.json 是唯一来源，网页和 APK 都吃它）
+const versionFile = path.join(ROOT, 'version.json');
+const gradleFile = path.join(ANDROID, 'app', 'build.gradle');
+if (fs.existsSync(versionFile) && fs.existsSync(gradleFile)) {
+  const v = JSON.parse(fs.readFileSync(versionFile, 'utf8'));
+  let gradle = fs.readFileSync(gradleFile, 'utf8');
+  gradle = gradle.replace(/versionCode\s+\d+/, `versionCode ${v.code}`);
+  gradle = gradle.replace(/versionName\s+"[^"]*"/, `versionName "${v.name}"`);
+  fs.writeFileSync(gradleFile, gradle);
+  console.log(`  版本 ${v.name}（${v.code}）`);
+}
+
 console.log(`品牌资源已写入：${RES}`);
 console.log(`  覆盖 ${copied} 个文件（图标 + 启动图）`);
 console.log(`  图标底色 ${ICON_BG}，应用名 ${APP_NAME}`);

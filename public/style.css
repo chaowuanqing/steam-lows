@@ -756,3 +756,57 @@ select#sort {
   color: #5c7288;
   word-break: break-word;
 }
+
+/* ---------- 屏幕翻译面板 ---------- */
+.tr-steps {
+  list-style: none;
+  margin: 14px 0 4px;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+}
+
+.tr-step {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--bg-soft);
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.tr-step.ok {
+  border-color: rgba(164, 208, 7, .35);
+  color: var(--text);
+}
+
+.tr-mark {
+  width: 18px;
+  height: 18px;
+  flex: none;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  font-size: 11px;
+  font-style: normal;
+  background: rgba(255, 106, 61, .16);
+  color: var(--orange);
+}
+
+.tr-step.ok .tr-mark {
+  background: rgba(164, 208, 7, .16);
+  color: var(--green);
+}
+
+.tr-act {
+  margin-left: auto;
+  padding: 4px 10px;
+  font-size: 12px;
+}
+
+.hint.warn {
+  color: var(--orange);
+}

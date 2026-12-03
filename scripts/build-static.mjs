@@ -94,8 +94,10 @@ if (!NO_DATA) {
   fs.writeFileSync(dataFile, JSON.stringify(outData));
 }
 
-// ---------- 3. 改 index.html：相对路径 + 注入适配层 ----------
+// ---------- 3. 改 index.html：相对路径 + 注入适配层 + 版本号 ----------
+const VERSION = readJson(path.join(ROOT, 'version.json'), { name: '1.0.0', code: 1 });
 let html = fs.readFileSync(path.join(DIST, 'index.html'), 'utf8');
+html = html.split('v1.00.00').join('v' + VERSION.name);
 html = html
   .replace(/href="\/manifest\.webmanifest"/, 'href="manifest.webmanifest"')
   .replace(/href="\/icons\//g, 'href="icons/')
@@ -103,10 +105,14 @@ html = html
   .replace(/src="\/icons\//g, 'src="icons/')
   .replace(/src="\/app\.js[^"]*"/, 'src="api-shim.js"></script>\n<script src="app.js"')
   .replace(/src="\/splash\.js[^"]*"/, 'src="splash.js"')
+  .replace(/src="\/translate-ui\.js[^"]*"/, 'src="translate-ui.js"')
   .replace(/<link rel="icon" href="\/icons\/icon-192\.png">/g, '<link rel="icon" href="icons/icon-192.png">');
 
 // 兜底：把残留的绝对路径改成相对
-html = html.replace(/"(?:\/)(style\.css|app\.js|sw\.js|manifest\.webmanifest|icons\/)/g, '"$1"');
+html = html.replace(
+  /"(?:\/)(style\.css|app\.js|sw\.js|manifest\.webmanifest|translate-ui\.js|icons\/)/g,
+  '"$1"'
+);
 fs.writeFileSync(path.join(DIST, 'index.html'), html);
 
 // ---------- 4. manifest：改成相对作用域 ----------

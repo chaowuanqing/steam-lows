@@ -1,0 +1,21 @@
+{
+  "name": "capacitor-screen-lingo",
+  "version": "0.1.0",
+  "description": "穗织工坊 · 屏幕实时翻译（无障碍取字 + 悬浮层覆盖，后续接截屏 OCR）",
+  "main": "index.js",
+  "types": "index.d.ts",
+  "files": [
+    "android/src/main/**",
+    "android/build.gradle",
+    "index.js",
+    "index.d.ts"
+  ],
+  "capacitor": {
+    "android": {
+      "src": "android"
+    }
+  },
+  "peerDependencies": {
+    "@capacitor/core": ">=6.0.0"
+  }
+}

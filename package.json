@@ -12,7 +12,8 @@
     "android:apk": "npm run android:sync && npm run android:brand && cd android && gradlew.bat assembleDebug"
   },
   "dependencies": {
-    "@capacitor/core": "6.2.4"
+    "@capacitor/core": "6.2.4",
+    "capacitor-screen-lingo": "file:plugins/screen-lingo"
   },
   "devDependencies": {
     "@capacitor/android": "6.2.4",
