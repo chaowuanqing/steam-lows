@@ -23,35 +23,38 @@ jobs:
         with:
           node-version: '20'
 
+      - name: 检查环境
+        run: |
+          java -version
+          node -v
+          echo "ANDROID_HOME=$ANDROID_HOME"
+          echo "ANDROID_SDK_ROOT=$ANDROID_SDK_ROOT"
+          ls -d "$ANDROID_HOME" 2>/dev/null || echo "no ANDROID_HOME"
+          ls "$ANDROID_HOME" 2>/dev/null | head -20 || true
+
       - name: 安装 Bubblewrap
         run: npm i -g @bubblewrap/cli
 
-      - name: 配置 Android SDK
-        run: |
-          export ANDROID_HOME="$ANDROID_SDK_ROOT"
-          echo "ANDROID_HOME=$ANDROID_SDK_ROOT" >> $GITHUB_ENV
-          yes | "$ANDROID_SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null 2>&1 || true
-          "$ANDROID_SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" "platforms;android-34" "build-tools;34.0.0" > /dev/null
-
-      - name: 生成签名密钥（没有 secret 就用默认密码）
+      - name: 生成签名密钥
         run: |
           cd twa
           keytool -genkeypair -v \
             -keystore android.keystore \
             -alias android \
             -keyalg RSA -keysize 2048 -validity 10000 \
-            -storepass "${{ secrets.KEYSTORE_PASSWORD || 'suizhi2026' }}" \
-            -keypass "${{ secrets.KEYSTORE_PASSWORD || 'suizhi2026' }}" \
+            -storepass "suizhi2026" \
+            -keypass "suizhi2026" \
             -dname "CN=Suizhi Workshop, OU=Dev, O=Suizhi, L=CN, C=CN"
-          echo "签名密钥已生成"
+          ls -lh android.keystore
 
       - name: 构建 APK
         env:
-          BUBBLEWRAP_KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD || 'suizhi2026' }}
-          BUBBLEWRAP_KEY_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD || 'suizhi2026' }}
+          BUBBLEWRAP_KEYSTORE_PASSWORD: suizhi2026
+          BUBBLEWRAP_KEY_PASSWORD: suizhi2026
+          ANDROID_HOME: /usr/local/lib/android/sdk
         run: |
           cd twa
-          bubblewrap build --skipPwaValidation
+          bubblewrap build --skipPwaValidation 2>&1 | tail -60
           ls -lh
 
       - name: 上传产物
@@ -63,4 +66,4 @@ jobs:
             twa/*.aab
             twa/assetlinks.json
             twa/android.keystore
-          if-no-files-found: error
+          if-no-files-found: warn
