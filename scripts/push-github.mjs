@@ -88,11 +88,33 @@ async function gh(method, p, body) {
 
 async function getSha(p) {
   try {
-    const j = await gh('GET', `/repos/${owner}/${name}/contents/${p}?ref=${branch}`);
+    const j = await gh('GET', `/repos/${owner}/${name}/contents/${encPath(p)}?ref=${branch}`);
     return j.sha;
   } catch {
     return null;
   }
+}
+
+/** 路径里的中文/空格要转义，否则 Contents API 会 404 */
+function encPath(p) {
+  return p.split('/').map(encodeURIComponent).join('/');
+}
+
+/** 失败重试（网络抖动、5xx 都能救回来） */
+async function withRetry(fn, tries = 3, label = '') {
+  let last;
+  for (let i = 0; i < tries; i++) {
+    try {
+      return await fn();
+    } catch (e) {
+      last = e;
+      const msg = String(e.message || '');
+      // 401/403/422 重试没意义，直接抛
+      if (/HTTP (401|403|404|422)/.test(msg)) throw e;
+      if (i < tries - 1) await new Promise((r) => setTimeout(r, 700 * (i + 1)));
+    }
+  }
+  throw new Error((label ? label + ' ' : '') + last.message);
 }
 
 /** 并发池：同时最多 n 个任务 */
@@ -128,7 +150,11 @@ async function pushViaGitData() {
   let done = 0;
   const blobs = await pool(files, 6, async (f) => {
     const content = fs.readFileSync(path.join(ROOT, f)).toString('base64');
-    const r = await gh('POST', `/repos/${owner}/${name}/git/blobs`, { content, encoding: 'base64' });
+    const r = await withRetry(
+      () => gh('POST', `/repos/${owner}/${name}/git/blobs`, { content, encoding: 'base64' }),
+      3,
+      'blob ' + f + '→'
+    );
     done++;
     if (done % 5 === 0 || done === files.length) process.stdout.write(`  已上传 ${done}/${files.length}\r`);
     return { path: f, mode: '100644', type: 'blob', sha: r.sha };
@@ -226,26 +252,37 @@ async function pushViaGitData() {
 
   // 慢路径兜底：老版本逐个文件 PUT
   let ok = 0;
-  let fail = 0;
+  const failed = [];
   for (const f of files) {
     const content = fs.readFileSync(path.join(ROOT, f)).toString('base64');
     const sha = await getSha(f);
     try {
-      await gh('PUT', `/repos/${owner}/${name}/contents/${f}`, {
-        message: `${message} · ${f}`,
-        content,
-        ...(branchExists ? { branch } : {}),
-        ...(sha ? { sha } : {}),
-      });
+      await withRetry(
+        () =>
+          gh('PUT', `/repos/${owner}/${name}/contents/${encPath(f)}`, {
+            message: `${message} · ${f}`,
+            content,
+            ...(branchExists ? { branch } : {}),
+            ...(sha ? { sha } : {}),
+          }),
+        3,
+        f + '→'
+      );
       ok++;
       console.log(`✓ ${f}`);
     } catch (e) {
-      fail++;
+      failed.push({ f, msg: e.message });
       console.error(`✗ ${f} → ${e.message}`);
     }
   }
-  console.log(`\n完成：成功 ${ok}，失败 ${fail}`);
-  if (fail) console.log('常见原因：token 没勾 workflow（.github/workflows 需要额外权限），或者仓库默认分支不是 main');
+  console.log(`\n完成：成功 ${ok}，失败 ${failed.length}`);
+  if (failed.length) {
+    console.log('\n失败清单：');
+    for (const x of failed) console.log(`  ${x.f}  ←  ${x.msg}`);
+    if (failed.some((x) => /403/.test(x.msg)))
+      console.log('\n→ 出现 403：token 少了 workflow 权限（.github/workflows 需要），重新生成并勾上');
+    console.log('→ 其它情况直接再跑一次，脚本会只补缺的文件');
+  }
 })().catch((e) => {
   console.error('出错：' + e.message);
   process.exit(1);
