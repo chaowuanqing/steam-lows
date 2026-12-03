@@ -55,7 +55,7 @@ jobs:
         run: |
           set -o pipefail
           cd twa
-          printf "n\nn\nn\n" | bubblewrap build --skipPwaValidation 2>&1 | tail -80
+          printf "n\n%s\nn\nn\n" "$JAVA_HOME" | bubblewrap build --skipPwaValidation 2>&1 | tail -80
           ls -lh
           test -f app-release-signed.apk
 
