@@ -1,0 +1,66 @@
+name: 打包 APK（云端 Bubblewrap）
+
+on:
+  workflow_dispatch: {}
+  push:
+    paths:
+      - 'twa/**'
+      - '.github/workflows/apk.yml'
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: 安装 Bubblewrap
+        run: npm i -g @bubblewrap/cli
+
+      - name: 配置 Android SDK
+        run: |
+          export ANDROID_HOME="$ANDROID_SDK_ROOT"
+          echo "ANDROID_HOME=$ANDROID_SDK_ROOT" >> $GITHUB_ENV
+          yes | "$ANDROID_SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null 2>&1 || true
+          "$ANDROID_SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" "platforms;android-34" "build-tools;34.0.0" > /dev/null
+
+      - name: 生成签名密钥（没有 secret 就用默认密码）
+        run: |
+          cd twa
+          keytool -genkeypair -v \
+            -keystore android.keystore \
+            -alias android \
+            -keyalg RSA -keysize 2048 -validity 10000 \
+            -storepass "${{ secrets.KEYSTORE_PASSWORD || 'suizhi2026' }}" \
+            -keypass "${{ secrets.KEYSTORE_PASSWORD || 'suizhi2026' }}" \
+            -dname "CN=Suizhi Workshop, OU=Dev, O=Suizhi, L=CN, C=CN"
+          echo "签名密钥已生成"
+
+      - name: 构建 APK
+        env:
+          BUBBLEWRAP_KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD || 'suizhi2026' }}
+          BUBBLEWRAP_KEY_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD || 'suizhi2026' }}
+        run: |
+          cd twa
+          bubblewrap build --skipPwaValidation
+          ls -lh
+
+      - name: 上传产物
+        uses: actions/upload-artifact@v4
+        with:
+          name: suizhi-apk
+          path: |
+            twa/*.apk
+            twa/*.aab
+            twa/assetlinks.json
+            twa/android.keystore
+          if-no-files-found: error
