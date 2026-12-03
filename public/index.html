@@ -35,12 +35,11 @@
         <img src="/icons/icon-192.png?v=2" alt="穗织工坊" width="42" height="42">
       </span>
       <div class="brand-text">
-        <h1>穗织工坊</h1>
+        <h1>穗织工坊<small class="ver">v1.00.00</small></h1>
         <p id="subtitle">正在读取档案…</p>
       </div>
     </div>
     <div class="top-actions">
-      <button class="btn ghost" id="btn-translate" title="屏幕翻译（实验功能）">译</button>
       <button class="btn ghost" id="btn-settings" title="设置（史低数据源）">⚙</button>
       <button class="btn ghost" id="btn-export" title="导出 CSV">导出</button>
       <button class="btn primary" id="btn-refresh"><span class="dot"></span>刷新</button>
@@ -68,6 +67,7 @@
     <button class="tab" data-tab="tie" role="tab">平史低 <i id="c-tie">0</i></button>
     <button class="tab" data-tab="near" role="tab">接近史低 <i id="c-near">0</i></button>
     <button class="tab" data-tab="watch" role="tab">关注 <i id="c-watch">0</i></button>
+    <button class="tab" data-tab="translate" role="tab">屏幕翻译</button>
   </nav>
 
   <section class="toolbar">
@@ -95,6 +95,34 @@
       <button class="chip" data-v="50">≤50</button>
       <button class="chip" data-v="100">≤100</button>
     </div>
+  </section>
+
+  <section class="tr-page" id="tr-page" hidden>
+    <div class="tr-head">
+      <h2>屏幕翻译</h2>
+      <p class="hint">在别的应用上方把原文换成译文。原有字体、字号、排版一律不动——盖一层，不去改那个应用。</p>
+    </div>
+
+    <div class="tr-card">
+      <h4>① 应用文字（无障碍）</h4>
+      <p class="hint">适合网页、聊天、设置这类标准界面，只能读到控件里的文字。</p>
+      <ul class="tr-steps" id="tr-steps"></ul>
+      <div class="settings-actions">
+        <button class="btn primary" id="tr-start">开始</button>
+        <button class="btn" id="tr-stop">停止</button>
+      </div>
+    </div>
+
+    <div class="tr-card">
+      <h4>② 游戏画面（截屏 + 日文 OCR）</h4>
+      <p class="hint">galgame 的文字是画出来的，只能截屏识别。默认只认屏幕下方那条对话框区域，译文贴在它下面，不遮原文。</p>
+      <div class="settings-actions">
+        <button class="btn primary" id="tr-cap">开始截屏翻译</button>
+        <button class="btn" id="tr-cap-stop">停止</button>
+      </div>
+    </div>
+
+    <p class="hint" id="tr-status"></p>
   </section>
 
   <div class="notice" id="notice" hidden></div>
@@ -147,43 +175,6 @@
         <button class="btn" id="settings-enrich">补一轮史低（当前榜单前 60）</button>
       </div>
       <p class="hint" id="settings-status"></p>
-    </div>
-  </div>
-</div>
-
-<div class="modal" id="translate-panel" hidden>
-  <div class="modal-backdrop" data-close-translate></div>
-  <div class="modal-card settings-card" role="dialog" aria-modal="true" aria-label="屏幕翻译">
-    <button class="modal-close" data-close-translate aria-label="关闭">×</button>
-    <div class="settings-body">
-      <h3>屏幕翻译 · 实验功能</h3>
-      <p class="hint">
-        在别的应用上方把原文换成译文。原有的字体、字号、排版一律不动——
-        原理是在原文所在的位置盖一层，而不是去改那个应用。
-      </p>
-
-      <div class="tr-mode">
-        <h4>① 应用文字（无障碍）</h4>
-        <ul class="tr-steps" id="tr-steps"></ul>
-        <div class="settings-actions">
-          <button class="btn primary" id="tr-start">开始</button>
-          <button class="btn" id="tr-stop">停止</button>
-        </div>
-      </div>
-
-      <div class="tr-mode">
-        <h4>② 游戏画面（截屏 + 日文 OCR）</h4>
-        <p class="hint">
-          galgame 这类文字是画出来的，只能截屏识别。默认只认屏幕下方那条对话框区域，
-          译文贴在它下面，不会盖住原文。开始时会弹一次系统录屏授权。
-        </p>
-        <div class="settings-actions">
-          <button class="btn primary" id="tr-cap">开始截屏翻译</button>
-          <button class="btn" id="tr-cap-stop">停止</button>
-        </div>
-      </div>
-
-      <p class="hint" id="tr-status"></p>
     </div>
   </div>
 </div>

@@ -420,9 +420,9 @@ select#sort {
 .sentinel { height: 1px; }
 
 /* ---------- 详情弹窗 ---------- */
-.modal { position: fixed; inset: 0; z-index: 100; display: flex; align-items: center; justify-content: center; padding: 16px; }
+.modal { position: fixed; top: 0; right: 0; bottom: 0; left: 0; z-index: 100; display: flex; align-items: center; justify-content: center; padding: 16px; }
 .modal[hidden] { display: none; }
-.modal-backdrop { position: absolute; inset: 0; background: rgba(3, 6, 10, .78); backdrop-filter: blur(4px); }
+.modal-backdrop { position: absolute; top: 0; right: 0; bottom: 0; left: 0; background: rgba(3, 6, 10, .78); backdrop-filter: blur(4px); }
 .modal-card {
   position: relative;
   width: min(760px, 100%);
@@ -454,7 +454,7 @@ select#sort {
 .detail-hero img { width: 100%; height: 100%; object-fit: cover; }
 .detail-hero::after {
   content: "";
-  position: absolute; inset: 0;
+  position: absolute; top: 0; right: 0; bottom: 0; left: 0;
   background: linear-gradient(180deg, transparent 40%, #0f151d 100%);
 }
 .detail-body { padding: 16px 20px 22px; margin-top: -34px; position: relative; }
@@ -620,7 +620,7 @@ select#sort {
 /* ---------- 开幕动画 ---------- */
 .splash {
   position: fixed;
-  inset: 0;
+  top: 0; right: 0; bottom: 0; left: 0;
   z-index: 999;
   display: flex;
   flex-direction: column;
@@ -746,7 +746,7 @@ select#sort {
 }
 .img-placeholder {
   position: absolute;
-  inset: 0;
+  top: 0; right: 0; bottom: 0; left: 0;
   display: grid;
   place-items: center;
   padding: 10px;
@@ -826,4 +826,39 @@ select#sort {
 
 .tr-mode .hint {
   margin: 4px 0 10px;
+}
+
+/* ---------- 屏幕翻译（页签内容） ---------- */
+.tr-page {
+  padding: 4px 0 48px;
+}
+
+.ver {
+  margin-left: 8px;
+  font-size: 11px;
+  font-weight: 400;
+  letter-spacing: .5px;
+  color: var(--dim);
+  vertical-align: 2px;
+}
+
+.tr-head h2 {
+  margin: 8px 0 6px;
+  font-size: 19px;
+  letter-spacing: 1.5px;
+}
+
+.tr-card {
+  margin-top: 14px;
+  padding: 14px 14px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--bg-soft);
+}
+
+.tr-card h4 {
+  margin: 0 0 6px;
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--accent);
 }

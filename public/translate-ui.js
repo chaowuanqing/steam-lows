@@ -1,16 +1,11 @@
-/* 屏幕翻译面板：只有在 APK 里（Capacitor 注入 ScreenLingo 插件）才真的能用。
- * 网页版会显示「请在 App 内使用」。
+/* 屏幕翻译页：挂在「屏幕翻译」页签下，和其他页签同级。
+ * 只有在 APK 里（Capacitor 注入 ScreenLingo 插件）才真的能用；网页版会提示去装 App。
  */
 (function () {
   'use strict';
 
-  var plugin = function () {
-    return (window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.ScreenLingo) || null;
-  };
-
-  var btn = document.getElementById('btn-translate');
-  var panel = document.getElementById('translate-panel');
-  if (!btn || !panel) return;
+  var page = document.getElementById('tr-page');
+  if (!page) return;
 
   var stepsEl = document.getElementById('tr-steps');
   var statusEl = document.getElementById('tr-status');
@@ -19,13 +14,8 @@
   var capBtn = document.getElementById('tr-cap');
   var capStopBtn = document.getElementById('tr-cap-stop');
 
-  function open() {
-    panel.hidden = false;
-    refresh();
-  }
-
-  function close() {
-    panel.hidden = true;
+  function plugin() {
+    return (window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.ScreenLingo) || null;
   }
 
   function setStatus(text, warn) {
@@ -55,12 +45,12 @@
   }
 
   function refresh() {
-    var p = plugin();
     if (!stepsEl) return;
     stepsEl.innerHTML = '';
 
+    var p = plugin();
     if (!p) {
-      setStatus('网页版没有这个能力：屏幕翻译要读别的应用，只能在 APK 里用。', true);
+      setStatus('网页版没有这个能力：屏幕翻译要读别的应用，只能在 App 里用。', true);
       [startBtn, stopBtn, capBtn, capStopBtn].forEach(function (b) {
         if (b) b.disabled = true;
       });
@@ -101,9 +91,7 @@
           var r = st.region || {};
           lines.push('截屏翻译进行中（区域 ' + r.left + '–' + r.right + '% / ' + r.top + '–' + r.bottom + '%）');
         }
-        if (!lines.length) {
-          lines.push(st.overlay || st.accessibility ? '准备就绪' : '先把无障碍或悬浮窗权限打开');
-        }
+        if (!lines.length) lines.push('准备就绪');
         setStatus(lines.join('；'));
       })
       .catch(function (e) {
@@ -111,15 +99,13 @@
       });
   }
 
-  btn.addEventListener('click', open);
-  panel.addEventListener('click', function (e) {
-    if (e.target && e.target.hasAttribute && e.target.hasAttribute('data-close-translate')) close();
-  });
-
   function guard(fn) {
     return function () {
       var p = plugin();
-      if (!p) return;
+      if (!p) {
+        setStatus('只能在 App 里用', true);
+        return;
+      }
       fn(p);
     };
   }
@@ -176,4 +162,22 @@
       })
     );
   }
+
+  // 页签切换：进入翻译页时显示，离开时隐藏列表区
+  var listNodes = ['.stats', '.toolbar', '#grid', '#empty', '.sentinel', '#btn-more'];
+  function showPage(on) {
+    page.hidden = !on;
+    listNodes.forEach(function (sel) {
+      var el = document.querySelector(sel);
+      if (el) el.style.display = on ? 'none' : '';
+    });
+    if (on) refresh();
+  }
+
+  window.addEventListener('app:tab', function (e) {
+    showPage(e.detail === 'translate');
+  });
+
+  // 直接带着 #translate 进来
+  if (location.hash === '#translate') showPage(true);
 })();

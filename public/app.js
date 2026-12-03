@@ -279,6 +279,7 @@
   }
 
   async function load(reset = false) {
+    if (S.tab === 'translate') return; // 屏幕翻译页不拉列表
     if (S.loading) return;
     if (reset) {
       S.page = 1;
@@ -635,6 +636,10 @@
       if (!t) return;
       $$('.tab').forEach((x) => x.classList.toggle('active', x === t));
       S.tab = t.dataset.tab;
+      try {
+        window.dispatchEvent(new CustomEvent('app:tab', { detail: S.tab }));
+      } catch (err) {}
+      if (S.tab === 'translate') return;
       if (S.tab === 'watch') {
         renderWatch();
         return;
