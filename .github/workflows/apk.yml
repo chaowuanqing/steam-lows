@@ -55,7 +55,7 @@ jobs:
         run: |
           set -o pipefail
           cd twa
-          bubblewrap build --skipPwaValidation 2>&1 | tail -80
+          printf "n\nn\nn\n" | bubblewrap build --skipPwaValidation 2>&1 | tail -80
           ls -lh
           test -f app-release-signed.apk
 
