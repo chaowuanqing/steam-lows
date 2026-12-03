@@ -167,11 +167,13 @@
   }
 
   // 先试着连本地服务：连得上就让路（本地开发 / 电脑本机用）
+  // 注意：这里必须用 origFetch，不能用被替换过的 window.fetch，
+  // 否则会绕回自己的拦截器、等自己的 ready，形成死锁（静态站白屏）。
   function probeLocal() {
     return new Promise(function (resolve) {
       var ctrl = new AbortController();
       var timer = setTimeout(function () { ctrl.abort(); resolve(false); }, 1200);
-      fetch('/api/state', { signal: ctrl.signal })
+      origFetch('/api/state', { signal: ctrl.signal })
         .then(function (r) { clearTimeout(timer); resolve(r.ok); })
         .catch(function () { clearTimeout(timer); resolve(false); });
     });
@@ -217,7 +219,7 @@
           if ('serviceWorker' in navigator && location.protocol !== 'file:') {
             navigator.serviceWorker.register('./sw.js').catch(function () {});
           }
-          window.dispatchEvent(new Event('static-ready'));
+          try { window.dispatchEvent(new Event('static-ready')); } catch (e) {}
         })
         .catch(function (e) {
           console.warn('静态数据加载失败，退回直连', e);
