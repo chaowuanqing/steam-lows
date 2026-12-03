@@ -46,12 +46,22 @@ public class CaptureService extends Service {
 
     private static volatile boolean running = false;
 
+    // 自诊断：让页面能看到「抓到几帧 / OCR 跑了几次 / 认出几行」，否则黑屏一样无从下手
+    static volatile int frames;
+    static volatile int ocrRuns;
+    static volatile int lastLines;
+    static volatile String lastError;
+
+    static String debugInfo() {
+        return frames + "帧/" + ocrRuns + "次OCR/" + lastLines + "行" + (lastError == null ? "" : " · " + lastError);
+    }
+
     static boolean isRunning() {
         return running;
     }
 
-    /** 默认区域：屏幕下方一整条（galgame 对话框常在这），归一化。 */
-    private static Rect normalizedRegion = new Rect(4, 70, 96, 96);
+    /** 默认区域：屏幕下方 60%~98%（galgame 对话框常在这），归一化百分比。 */
+    private static Rect normalizedRegion = new Rect(4, 60, 96, 98);
 
     /** 设置识别区域，参数是百分比（0~100）。 */
     static void setRegion(int left, int top, int right, int bottom) {
@@ -98,6 +108,10 @@ public class CaptureService extends Service {
 
         // Android 14 起必须先把自己提成前台服务，才能拿 MediaProjection
         startAsForeground();
+        frames = 0;
+        ocrRuns = 0;
+        lastLines = 0;
+        lastError = null;
 
         MediaProjectionManager manager = (MediaProjectionManager) getSystemService(Context.MEDIA_PROJECTION_SERVICE);
         if (manager == null) {
@@ -172,10 +186,12 @@ public class CaptureService extends Service {
             virtualDisplay = projection.createVirtualDisplay(
                     "screeningo",
                     width, height, dpi,
-                    DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR,
+                    DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR
+                            | DisplayManager.VIRTUAL_DISPLAY_FLAG_PUBLIC,
                     reader.getSurface(), null, handler);
             reader.setOnImageAvailableListener(this::onFrame, handler);
         } catch (Exception e) {
+            lastError = "建屏失败:" + e.getMessage();
             stopSelf();
         }
     }
@@ -197,6 +213,7 @@ public class CaptureService extends Service {
 
             Bitmap full = imageToBitmap(image);
             if (full == null) return;
+            frames++;
 
             Rect region = regionPixels(full.getWidth(), full.getHeight());
             Bitmap crop = Bitmap.createBitmap(full, region.left, region.top,
@@ -211,8 +228,10 @@ public class CaptureService extends Service {
 
             ocr.recognize(crop, lines -> {
                 try {
+                    ocrRuns++;
+                    lastLines = lines.size();
                     if (lines.isEmpty()) {
-                        OverlayBus.hideSubtitle();
+                        OverlayBus.showSubtitle("（没认出文字：区域可能没框住对话框）", region);
                         return;
                     }
                     StringBuilder sb = new StringBuilder();

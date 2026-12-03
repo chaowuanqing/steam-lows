@@ -48,6 +48,11 @@
   <div class="progress"><div class="progress-bar" id="progress-bar"></div></div>
 </header>
 
+<nav class="mode-switch" id="mode-switch">
+  <button class="mode-btn active" data-mode="deals">史低雷达</button>
+  <button class="mode-btn" data-mode="translate">屏幕翻译</button>
+</nav>
+
 <main class="page">
   <section class="stats" id="stats">
     <div class="stat"><b id="stat-days">–</b><span>档案天数</span></div>
@@ -67,7 +72,6 @@
     <button class="tab" data-tab="tie" role="tab">平史低 <i id="c-tie">0</i></button>
     <button class="tab" data-tab="near" role="tab">接近史低 <i id="c-near">0</i></button>
     <button class="tab" data-tab="watch" role="tab">关注 <i id="c-watch">0</i></button>
-    <button class="tab" data-tab="translate" role="tab">屏幕翻译</button>
   </nav>
 
   <section class="toolbar">
@@ -98,31 +102,26 @@
   </section>
 
   <section class="tr-page" id="tr-page" hidden>
-    <div class="tr-head">
-      <h2>屏幕翻译</h2>
-      <p class="hint">在别的应用上方把原文换成译文。原有字体、字号、排版一律不动——盖一层，不去改那个应用。</p>
-    </div>
+    <h2 class="tr-title">屏幕翻译</h2>
+    <p class="tr-sub">在别的应用上方显示译文，原文的字体、字号、排版都不动。</p>
 
-    <div class="tr-card">
-      <h4>① 应用文字（无障碍）</h4>
-      <p class="hint">适合网页、聊天、设置这类标准界面，只能读到控件里的文字。</p>
-      <ul class="tr-steps" id="tr-steps"></ul>
-      <div class="settings-actions">
-        <button class="btn primary" id="tr-start">开始</button>
-        <button class="btn" id="tr-stop">停止</button>
-      </div>
-    </div>
-
-    <div class="tr-card">
-      <h4>② 游戏画面（截屏 + 日文 OCR）</h4>
-      <p class="hint">galgame 的文字是画出来的，只能截屏识别。默认只认屏幕下方那条对话框区域，译文贴在它下面，不遮原文。</p>
-      <div class="settings-actions">
-        <button class="btn primary" id="tr-cap">开始截屏翻译</button>
+    <div class="tr-block">
+      <div class="tr-perm" id="tr-perm">检查权限…</div>
+      <div class="tr-actions">
+        <button class="btn primary" id="tr-cap">开始翻译</button>
         <button class="btn" id="tr-cap-stop">停止</button>
       </div>
+      <p class="hint" id="tr-status"></p>
     </div>
 
-    <p class="hint" id="tr-status"></p>
+    <details class="tr-adv">
+      <summary>高级：应用文字（无障碍）</summary>
+      <ul class="tr-steps" id="tr-steps"></ul>
+      <div class="tr-actions">
+        <button class="btn" id="tr-start">开始</button>
+        <button class="btn" id="tr-stop">停止</button>
+      </div>
+    </details>
   </section>
 
   <div class="notice" id="notice" hidden></div>

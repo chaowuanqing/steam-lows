@@ -828,9 +828,22 @@ select#sort {
   margin: 4px 0 10px;
 }
 
-/* ---------- 屏幕翻译（页签内容） ---------- */
+/* ---------- 屏幕翻译（独立页面） ---------- */
 .tr-page {
-  padding: 4px 0 48px;
+  padding: 6px 0 48px;
+}
+
+.tr-title {
+  margin: 10px 0 6px;
+  font-size: 20px;
+  letter-spacing: 1.5px;
+}
+
+.tr-sub {
+  margin: 0 0 16px;
+  font-size: 13px;
+  color: var(--muted);
+  line-height: 1.6;
 }
 
 .ver {
@@ -842,23 +855,88 @@ select#sort {
   vertical-align: 2px;
 }
 
-.tr-head h2 {
-  margin: 8px 0 6px;
-  font-size: 19px;
-  letter-spacing: 1.5px;
-}
-
-.tr-card {
-  margin-top: 14px;
-  padding: 14px 14px 12px;
+.tr-block {
+  padding: 16px 14px 12px;
   border: 1px solid var(--line);
   border-radius: var(--radius);
   background: var(--bg-soft);
 }
 
-.tr-card h4 {
-  margin: 0 0 6px;
+.tr-perm {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--muted);
+  margin-bottom: 14px;
+}
+
+.tr-perm.ok {
+  color: var(--text);
+}
+
+.tr-dot {
+  width: 8px;
+  height: 8px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--orange);
+}
+
+.tr-perm.ok .tr-dot {
+  background: var(--green);
+}
+
+.tr-actions {
+  display: flex;
+  gap: 10px;
+}
+
+.tr-actions .btn {
+  flex: 1;
+}
+
+.tr-adv {
+  margin-top: 16px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: transparent;
+}
+
+.tr-adv summary {
+  cursor: pointer;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.tr-adv[open] summary {
+  margin-bottom: 10px;
+}
+
+.mode-switch {
+  display: flex;
+  gap: 6px;
+  padding: 8px 16px 0;
+  max-width: 1100px;
+  margin: 0 auto;
+}
+
+.mode-btn {
+  flex: 1;
+  padding: 9px 12px;
   font-size: 13.5px;
-  font-weight: 600;
-  color: var(--accent);
+  font-family: inherit;
+  color: var(--muted);
+  background: var(--bg-soft);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  cursor: pointer;
+  transition: color .16s, border-color .16s, background .16s;
+}
+
+.mode-btn.active {
+  color: var(--text);
+  border-color: rgba(102, 192, 244, .45);
+  background: linear-gradient(180deg, rgba(102, 192, 244, .16), rgba(26, 159, 255, .06));
 }

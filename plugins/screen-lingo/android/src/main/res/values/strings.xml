@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="screeningo_service_label">穗织工坊 · 屏幕翻译</string>
+    <string name="screeningo_service_label">穗织工坊</string>
     <string name="screeningo_accessibility_desc">读取当前屏幕上应用显示的文字，并在原位显示译文。只在本机处理，不上传屏幕内容；不读取密码框等敏感输入。</string>
 </resources>

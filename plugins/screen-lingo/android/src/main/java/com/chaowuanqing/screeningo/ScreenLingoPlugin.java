@@ -36,6 +36,7 @@ public class ScreenLingoPlugin extends Plugin {
         ret.put("overlay", canDrawOverlays());
         ret.put("running", TranslateAccessibilityService.isActive());
         ret.put("capturing", CaptureService.isRunning());
+        ret.put("debug", CaptureService.debugInfo());
         Rect region = CaptureService.getRegion();
         JSObject r = new JSObject();
         r.put("left", region.left);
