@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>响应式预览</title>
+<style>
+  body { margin:0; background:#15181d; font: 13px system-ui; color:#8fa0b3; }
+  .row { display:flex; gap:16px; padding:14px; align-items:flex-start; }
+  .cap { padding:4px 2px 8px; font-size:12px; letter-spacing:.5px; }
+  iframe { border:0; background:#000; display:block; box-shadow:0 6px 24px rgba(0,0,0,.45); }
+  .desktop iframe { width:1080px; height:700px; border-radius:12px; }
+  .phone iframe { width:390px; height:760px; border-radius:18px; }
+  .tablet iframe { width:744px; height:760px; border-radius:14px; }
+</style>
+</head>
+<body>
+  <div class="row desktop">
+    <div>
+      <div class="cap">桌面 · 1080×700</div>
+      <iframe src="/" scrolling="no"></iframe>
+    </div>
+  </div>
+  <div class="row">
+    <div class="phone">
+      <div class="cap">iPhone 12 Pro · 390×760</div>
+      <iframe src="/" scrolling="no"></iframe>
+    </div>
+    <div class="tablet">
+      <div class="cap">iPad Mini · 744×760</div>
+      <iframe src="/" scrolling="no"></iframe>
+    </div>
+  </div>
+</body>
+</html>
