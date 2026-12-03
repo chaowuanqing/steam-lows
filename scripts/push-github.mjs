@@ -21,9 +21,10 @@ const branch = getArg('branch', 'main');
 const message = getArg('message', 'Steam 史低雷达');
 const dryRun = args.includes('--dry-run');
 
-const SKIP_DIRS = new Set(['data', 'dist', 'node_modules', '.git', 'shots', '.tmp']);
+const SKIP_DIRS = new Set(['data', 'dist', 'node_modules', '.git', 'shots', '.tmp', 'tools', '.cache']);
 const SKIP_FILES = new Set(['SteamLows.exe', 'Steam 史低雷达.lnk', 'Thumbs.db', '.DS_Store']);
-const SKIP_EXT = new Set(['.log', '.tmp']);
+const SKIP_EXT = new Set(['.log', '.tmp', '.exe', '.dll', '.zip']);
+const MAX_BYTES = 8 * 1024 * 1024; // 单个文件超过 8MB 不传（仓库里不该有大文件）
 
 function walk(dir, base = '') {
   const out = [];
@@ -35,6 +36,9 @@ function walk(dir, base = '') {
     } else {
       if (SKIP_FILES.has(e.name)) continue;
       if (SKIP_EXT.has(path.extname(e.name).toLowerCase())) continue;
+      try {
+        if (fs.statSync(path.join(dir, e.name)).size > MAX_BYTES) continue;
+      } catch {}
       out.push(rel);
     }
   }
@@ -115,6 +119,38 @@ async function withRetry(fn, tries = 3, label = '') {
     }
   }
   throw new Error((label ? label + ' ' : '') + last.message);
+}
+
+/** 删除仓库里某个目录（Git Data API 一次性删） */
+async function pruneDir(dirName) {
+  let head;
+  try {
+    head = await gh('GET', `/repos/${owner}/${name}/git/ref/heads/${branch}`);
+  } catch {
+    console.log('仓库还没有分支，跳过清理');
+    return 0;
+  }
+  const commit = await gh('GET', `/repos/${owner}/${name}/git/commits/${head.object.sha}`);
+  const tree = await gh('GET', `/repos/${owner}/${name}/git/trees/${commit.tree.sha}?recursive=1`);
+  const victims = (tree.tree || []).filter(
+    (x) => x.type === 'blob' && (x.path === dirName || x.path.startsWith(dirName + '/'))
+  );
+  if (!victims.length) {
+    console.log(`仓库里没有 ${dirName}/ ，不用清理`);
+    return 0;
+  }
+  const del = await gh('POST', `/repos/${owner}/${name}/git/trees`, {
+    base_tree: commit.tree.sha,
+    tree: victims.map((v) => ({ path: v.path, mode: '100644', type: 'blob', sha: null })),
+  });
+  const nc = await gh('POST', `/repos/${owner}/${name}/git/commits`, {
+    message: `删除 ${dirName}/（本地工具目录，不该上传）`,
+    tree: del.sha,
+    parents: [head.object.sha],
+  });
+  await gh('PATCH', `/repos/${owner}/${name}/git/refs/heads/${branch}`, { sha: nc.sha, force: true });
+  console.log(`已删除 ${victims.length} 个文件（${dirName}/）`);
+  return victims.length;
 }
 
 /** 并发池：同时最多 n 个任务 */
@@ -225,6 +261,16 @@ async function pushViaGitData() {
     }
   }
   if (exists) console.log('仓库已存在：' + owner + '/' + name);
+
+  const prune = getArg('prune', '');
+  if (prune) {
+    console.log(`\n清理 ${prune}/ …`);
+    await pruneDir(prune);
+    if (process.argv.includes('--prune-only')) {
+      console.log('只清理，不上传。完成');
+      return;
+    }
+  }
 
   // 空仓库（还没有任何提交）时不能带 branch 参数，否则 404
   let branchExists = true;

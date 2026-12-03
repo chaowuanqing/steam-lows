@@ -1,7 +1,7 @@
 {
-  "name": "Steam 史低雷达",
-  "short_name": "史低雷达",
-  "description": "每周 Steam 新史低、史低、平史低看板，手机电脑通用",
+  "name": "穗织工坊",
+  "short_name": "穗织工坊",
+  "description": "穗织工坊 · 每周 Steam 新史低、史低、平史低看板，手机电脑通用",
   "lang": "zh-CN",
   "start_url": "/",
   "scope": "/",

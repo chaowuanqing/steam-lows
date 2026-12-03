@@ -47,6 +47,31 @@
   };
   let watch = readWatch();
 
+  // ---------- 封面图降级：header 缺图时依次换 CDN/尺寸，最后显示占位 ----------
+  const IMG_FALLBACK = [
+    (id) => `https://shared.cdn.queniuqe.com/store_item_assets/steam/apps/${id}/capsule_616x353.jpg`,
+    (id) => `https://shared.cdn.queniuqe.com/store_item_assets/steam/apps/${id}/capsule_231x87.jpg`,
+    (id) => `https://cdn.akamai.steamstatic.com/steam/apps/${id}/header.jpg`,
+  ];
+  window.szImgErr = function (img, appid) {
+    const n = Number(img.dataset.fb || 0);
+    if (n < IMG_FALLBACK.length) {
+      img.dataset.fb = String(n + 1);
+      img.src = IMG_FALLBACK[n](appid);
+      return;
+    }
+    const alt = img.getAttribute('alt') || '';
+    const box = img.parentElement;
+    img.remove();
+    if (box) {
+      box.classList.add('img-none');
+      const ph = document.createElement('div');
+      ph.className = 'img-placeholder';
+      ph.textContent = alt.slice(0, 26);
+      box.appendChild(ph);
+    }
+  };
+
   // ---------- 工具 ----------
   function money(cents, sym) {
     const c = Number(cents || 0);
@@ -184,7 +209,7 @@
     return `<article class="card" data-appid="${it.appid}" tabindex="0">
       <div class="card-img">
         <img loading="lazy" decoding="async" src="${esc(it.capsule)}" alt="${esc(it.name)}"
-             onerror="this.style.opacity='0.15'">
+             onerror="szImgErr(this, ${it.appid})">
         <span class="discount-badge">-${it.discount}%</span>
         <span class="status-badge s-${badgeStatus}">${badgeLabel}</span>
         <button class="star ${starred ? 'on' : ''}" data-star="${it.appid}" title="加入关注">★</button>
@@ -401,7 +426,7 @@
       const lowGap =
         it.low && it.low < it.finalPrice ? `比史低高 ${money(it.finalPrice - it.low, sym)}（${((it.finalPrice / it.low - 1) * 100).toFixed(1)}%）` : '正处在史低价';
       body.innerHTML = `
-        <div class="detail-hero"><img src="${esc(it.capsule)}" alt="${esc(it.name)}"></div>
+        <div class="detail-hero"><img src="${esc(it.capsule)}" alt="${esc(it.name)}" onerror="szImgErr(this, ${it.appid})"></div>
         <div class="detail-body">
           <h2>${esc(it.name)}</h2>
           <div class="detail-tags">

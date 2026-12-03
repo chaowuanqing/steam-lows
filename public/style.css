@@ -723,3 +723,36 @@ select#sort {
 @media (prefers-reduced-motion: reduce) {
   .splash-inner, .splash-title, .splash-logo, .splash-bar i, .splash-skip { animation: none !important; }
 }
+/* 开幕动画的产品名（大字下面的小字） */
+.splash-product {
+  margin: 2px 0 8px;
+  font-size: 13px;
+  letter-spacing: 4px;
+  color: #7f93a8;
+  text-transform: none;
+}
+.splash-title { font-size: 30px; }
+/* 顶部 logo 换成了工坊图标 */
+.logo { padding: 0; overflow: hidden; background: none; border-color: #2b4a68; }
+.logo img { width: 100%; height: 100%; object-fit: cover; display: block; }.splash-logo { padding: 0; overflow: hidden; }
+.splash-logo img { width: 100%; height: 100%; object-fit: cover; display: block; }
+
+/* 版本号 */
+.splash-ver { margin: 10px 0 0; font-size: 11px; letter-spacing: 2px; color: #4e5f70; }
+
+/* 封面图全挂了时的占位 */
+.card-img.img-none, .detail-hero.img-none {
+  background: linear-gradient(145deg, #17222e, #0d141b);
+}
+.img-placeholder {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 10px;
+  text-align: center;
+  font-size: 12px;
+  line-height: 1.5;
+  color: #5c7288;
+  word-break: break-word;
+}
