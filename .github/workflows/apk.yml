@@ -53,9 +53,11 @@ jobs:
           BUBBLEWRAP_KEY_PASSWORD: suizhi2026
           ANDROID_HOME: /usr/local/lib/android/sdk
         run: |
+          set -o pipefail
           cd twa
-          bubblewrap build --skipPwaValidation 2>&1 | tail -60
+          bubblewrap build --skipPwaValidation 2>&1 | tail -80
           ls -lh
+          test -f app-release-signed.apk
 
       - name: 上传产物
         uses: actions/upload-artifact@v4
@@ -66,4 +68,4 @@ jobs:
             twa/*.aab
             twa/assetlinks.json
             twa/android.keystore
-          if-no-files-found: warn
+          if-no-files-found: error
