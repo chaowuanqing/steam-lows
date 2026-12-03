@@ -1,0 +1,13 @@
+# 本地运行时数据（价格档案、日志）不进仓库
+data/
+dist/
+node_modules/
+
+# 临时文件
+*.tmp
+*.log
+.DS_Store
+Thumbs.db
+
+# 便携版 git
+tools/
