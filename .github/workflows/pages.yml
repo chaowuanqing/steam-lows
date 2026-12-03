@@ -1,0 +1,62 @@
+name: 更新史低数据并发布
+
+on:
+  schedule:
+    # 每 6 小时跑一次（UTC 时间，GitHub 可能有几分钟到一小时的延迟）
+    - cron: '17 */6 * * *'
+  workflow_dispatch: {}
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      # 价格档案是累积的，放缓存里，不占仓库体积
+      - name: 取回价格档案
+        uses: actions/cache@v4
+        with:
+          path: |
+            data/archive.json
+            data/latest.json
+          key: steam-lows-archive-${{ github.run_id }}
+          restore-keys: |
+            steam-lows-archive-
+
+      - name: 抓取一轮（失败自动重试一次）
+        run: |
+          node scripts/refresh.mjs || (echo "第一次失败，等 90 秒重试" && sleep 90 && node scripts/refresh.mjs)
+
+      - name: 打包静态站
+        run: node scripts/build-static.mjs
+
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: dist
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
