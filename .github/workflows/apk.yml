@@ -48,8 +48,15 @@ jobs:
           ls -lh android.keystore
       - name: 写入 bubblewrap 配置（跳过 JDK/SDK 交互提问）
         run: |
+          SDK="${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}"
+          if [ ! -d "$SDK/platforms" ]; then SDK="/usr/local/lib/android/sdk"; fi
+          JDK="${JAVA_HOME}"
+          echo "SDK=$SDK"; echo "JDK=$JDK"
+          ls "$SDK" | head
+          echo "ANDROID_HOME=$SDK" >> $GITHUB_ENV
+          echo "ANDROID_SDK_ROOT=$SDK" >> $GITHUB_ENV
           mkdir -p ~/.bubblewrap
-          printf '{"jdkPath":"%s","androidSdkPath":"%s"}\n' "$JAVA_HOME" "$ANDROID_HOME" > ~/.bubblewrap/config.json
+          printf '{"jdkPath":"%s","androidSdkPath":"%s"}\n' "$JDK" "$SDK" > ~/.bubblewrap/config.json
           cat ~/.bubblewrap/config.json
 
       - name: 构建 APK
