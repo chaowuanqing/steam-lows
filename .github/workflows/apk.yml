@@ -49,10 +49,25 @@ jobs:
 
       - name: 打包 debug APK
         run: |
-          set -o pipefail
           cd android
           chmod +x gradlew
-          ./gradlew assembleDebug --no-daemon --stacktrace 2>&1 | tail -120
+          set +e
+          ./gradlew assembleDebug --no-daemon --stacktrace > gradle.log 2>&1
+          code=$?
+          echo "gradle exit=$code"
+          echo "===== 关键错误 ====="
+          grep -nE "error:|What went wrong|FAILURE:|Caused by:|Could not (resolve|find|download)" gradle.log | head -60 || true
+          echo "===== 末尾 120 行 ====="
+          tail -120 gradle.log
+          exit $code
+
+      - name: 失败时保存构建日志
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: gradle-log
+          path: android/gradle.log
+          if-no-files-found: ignore
 
       - name: 确认产物
         run: |
