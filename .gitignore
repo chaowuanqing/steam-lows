@@ -2,6 +2,10 @@
 data/
 dist/
 node_modules/
+www/
+android/
+.pnpm-store/
+pnpm-lock.yaml
 
 # 临时文件
 *.tmp
@@ -11,3 +15,16 @@ Thumbs.db
 
 # 便携版 git
 tools/
+
+# 签名相关：密钥库和安装包绝不进仓库
+build/
+*.keystore
+*.jks
+*.p12
+*.pfx
+*.apk
+*.aab
+*.idsig
+
+# 私人文件（里面有 keystore 口令）
+交接说明.md

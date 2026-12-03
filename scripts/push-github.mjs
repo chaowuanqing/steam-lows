@@ -21,17 +21,54 @@ const branch = getArg('branch', 'main');
 const message = getArg('message', 'Steam 史低雷达');
 const dryRun = args.includes('--dry-run');
 
-const SKIP_DIRS = new Set(['data', 'dist', 'node_modules', '.git', 'shots', '.tmp', 'tools', '.cache']);
-const SKIP_FILES = new Set(['SteamLows.exe', 'Steam 史低雷达.lnk', 'Thumbs.db', '.DS_Store']);
-const SKIP_EXT = new Set(['.log', '.tmp', '.exe', '.dll', '.zip']);
+const SKIP_DIRS = new Set([
+  'data', 'dist', 'node_modules', '.git', 'shots', '.tmp', 'tools', '.cache',
+  'build',      // APK/密钥库
+  'www',        // Capacitor 的网页产物（构建时生成）
+  'android',    // Capacitor 生成的原生工程（CI 里现生成，仓库里不要）
+  '.pnpm-store',
+]);
+// 这些是私人文件，永远不进公开仓库：
+//   交接说明.md   —— 里面写着 keystore 口令等内部信息
+const SKIP_FILES = new Set(['SteamLows.exe', 'Steam 史低雷达.lnk', 'Thumbs.db', '.DS_Store', '交接说明.md', 'pnpm-lock.yaml']);
+// 签名产物和密钥库一律不传（宁可多拦，不能漏传）
+const SKIP_EXT = new Set([
+  '.log', '.tmp', '.exe', '.dll', '.zip',
+  '.keystore', '.jks', '.p12', '.pfx', '.apk', '.aab', '.idsig',
+]);
 const MAX_BYTES = 8 * 1024 * 1024; // 单个文件超过 8MB 不传（仓库里不该有大文件）
+
+// 文本文件里出现这些 = 把密码传到公开仓库了，直接拦下不再上传
+const SECRET_RULES = [
+  { name: '私钥', re: /-----BEGIN (?:RSA |EC |OPENSSH |DSA |PGP )?PRIVATE KEY-----/ },
+  { name: 'GitHub token', re: /gh[pousr]_[A-Za-z0-9]{20,}/ },
+  { name: 'AWS key', re: /AKIA[0-9A-Z]{16}/ },
+  // 认死的口令才算；写成 $VAR 或 ${{ secrets.X }} 的引用一律放行
+  { name: '明文口令（storepass / password / token = "…"）', re: /(?:-storepass\s+(?!["']?\$)\S+|(?:storepass|keypass|password|passwd|apikey|api_key|itadKey)\s*[:=]\s*["'](?!\$)[^"'\s]{6,}["'])/i },
+];
+const BINARY_EXT = new Set(['.png', '.jpg', '.jpeg', '.gif', '.webp', '.ico', '.pdf', '.woff', '.woff2', '.ttf', '.otf', '.mp3', '.mp4']);
+
+function scanSecrets(list) {
+  const hits = [];
+  for (const rel of list) {
+    if (BINARY_EXT.has(path.extname(rel).toLowerCase())) continue;
+    const buf = fs.readFileSync(path.join(ROOT, rel));
+    if (buf.subarray(0, 8192).includes(0)) continue; // 二进制，跳过
+    const txt = buf.toString('utf8');
+    for (const rule of SECRET_RULES) {
+      if (rule.re.test(txt)) hits.push({ rel, rule: rule.name });
+    }
+  }
+  return hits;
+}
 
 function walk(dir, base = '') {
   const out = [];
   for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
     const rel = base ? base + '/' + e.name : e.name;
     if (e.isDirectory()) {
-      if (SKIP_DIRS.has(e.name)) continue;
+      // 只忽略「根目录下」的这些目录：assets/android 这种子目录要正常上传
+      if (!base && SKIP_DIRS.has(e.name)) continue;
       out.push(...walk(path.join(dir, e.name), rel));
     } else {
       if (SKIP_FILES.has(e.name)) continue;
@@ -46,6 +83,18 @@ function walk(dir, base = '') {
 }
 
 const files = walk(ROOT);
+
+// 上传前扫一遍：宁可不传，也不能把口令/私钥推到公开仓库
+if (!args.includes('--allow-secrets')) {
+  const hits = scanSecrets(files);
+  if (hits.length) {
+    console.error('\n[x] 发现疑似敏感信息，已停止上传：\n');
+    for (const h of hits) console.error(`    ${h.rel}  ←  ${h.rule}`);
+    console.error('\n把上面的内容改成占位符（例如 ${{ secrets.XXX }}），或者把文件加进 .gitignore，再重跑。');
+    console.error('确认无风险、非要强传的话加 --allow-secrets（不建议）。');
+    process.exit(1);
+  }
+}
 
 if (!repo) {
   console.log('文件清单（' + files.length + ' 个）：');

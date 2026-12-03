@@ -1,4 +1,4 @@
-# Steam 史低雷达
+# 穗织工坊（Steam 史低雷达）
 
 一个**手机 / 电脑通用**的 Steam 特惠看板（PWA 网页应用），专门用来盯每周的 **新史低 / 史低 / 平史低**。
 
@@ -128,15 +128,25 @@ python -m http.server 8788 -d dist     # 或者任何静态服务器
 # 打开 http://localhost:8788/ ，它会在拿不到后端时自动切到 data/latest.json
 ```
 
-## 打包成 APK（PWABuilder，不用装 Android Studio）
+## 打包成 APK（Capacitor 壳，GitHub Actions 自动打）
 
-1. 先完成上面的 Pages 部署，拿到 HTTPS 地址
-2. 打开 <https://www.pwabuilder.com>，填入 `https://<用户名>.github.io/steam-lows/`
-3. **Package for stores → Android** → 它会检测 manifest / service worker → 下载**已签名**的 APK / AAB
-4. 发给别人：微信会拦 APK，压成 zip 或丢网盘发链接；对方安装时要允许「未知来源」
+APK 是一条 **WebView 壳**：界面就是 `public/` 里这套页面，打包进 APK 本地加载，
+所以**点开就是 App，没有浏览器地址栏，也不跳 Chrome**。数据仍然从线上取（不打包 7MB）。
 
-APK 本质是 Trusted Web Activity——壳里就是你的 Pages 站点，没地址栏、独立图标。
-**站点还在，APK 就一直能用**，和你的电脑开不开机无关。
+**怎么出一个 APK**（不用装 Android Studio）：
+
+1. 推一次代码到 `main`（改了 `public/`、`scripts/`、`package.json` 会自动触发）
+2. 打开仓库 **Actions** → 「打包 APK（Capacitor 壳）」→ 等约 3–5 分钟
+3. 在跑完的这次运行页面底部 **Artifacts** 下载 `suizhi-debug-apk.zip`，解压得到 `app-debug.apk`
+4. 传到手机安装（要允许「未知来源」，微信会拦 APK，用网盘或数据线）
+
+**为什么是 debug 包**：debug 包由 Gradle 自动签名（v1+v2+v3 都在），Android 11+ 直接能装；
+release 包要自己用 keystore 签，而且 TWA 那套还要求域名根目录放 assetlinks —— 都不用折腾了。
+
+**更新**：重新下载新 APK 覆盖安装即可，关注列表和设置不会丢。
+
+**能力边界**（提前知道省得踩坑）：本质还是网页，所以没有系统推送/桌面小组件；
+好处是改界面改文案**不用重新发版**，线上改完 App 里刷新就是新的。
 
 ## 配置 `data/config.json`
 

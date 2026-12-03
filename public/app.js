@@ -756,7 +756,9 @@
     const m = location.hash.match(/^#(\d+)$/);
     if (m) openDetail(m[1]);
 
-    if ('serviceWorker' in navigator && location.protocol !== 'file:') {
+    // APK 壳里（https://localhost）不注册 SW：资源本来就在本地，缓存只会让升级后还是旧代码
+    const IN_APP = /^(localhost|127\.0\.0\.1)$/.test(location.hostname) && location.protocol === 'https:';
+    if ('serviceWorker' in navigator && location.protocol !== 'file:' && !IN_APP) {
       navigator.serviceWorker.register('/sw.js').catch(() => {});
     }
   }

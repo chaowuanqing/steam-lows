@@ -1,19 +1,31 @@
-name: 打包 APK（云端 Bubblewrap）
+name: 打包 APK（Capacitor 壳）
+
+# 和旧的 TWA/Bubblewrap 方案的区别：
+#   - 不走 assetlinks、不需要 PWA 验证 → 子路径部署也能用
+#   - WebView 直接加载打进包里的 www/，没有地址栏
+#   - debug 包由 Gradle 自动签名，装得上（v1+v2+v3 都有）
 
 on:
   workflow_dispatch: {}
   push:
     paths:
-      - 'twa/**'
+      - 'package.json'
+      - 'capacitor.config.json'
+      - '.npmrc'
+      - 'public/**'
+      - 'scripts/**'
+      - 'assets/**'
       - '.github/workflows/apk.yml'
 
 jobs:
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 30
+
     steps:
       - uses: actions/checkout@v4
 
+      # Capacitor 6 用的是 AGP 8.2.1 + Gradle 8.2.1，只认 JDK 17（21 会报 unsupported class file）
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -23,61 +35,32 @@ jobs:
         with:
           node-version: '20'
 
-      - name: 检查环境
-        run: |
-          java -version
-          node -v
-          echo "ANDROID_HOME=$ANDROID_HOME"
-          echo "ANDROID_SDK_ROOT=$ANDROID_SDK_ROOT"
-          ls -d "$ANDROID_HOME" 2>/dev/null || echo "no ANDROID_HOME"
-          ls "$ANDROID_HOME" 2>/dev/null | head -20 || true
+      - name: 安装依赖
+        run: npm install --no-audit --no-fund
 
-      - name: 安装 Bubblewrap
-        run: npm i -g @bubblewrap/cli
+      - name: 生成网页资源（不带数据，运行时从线上取）
+        run: npm run build:app
 
-      - name: 生成签名密钥
-        run: |
-          cd twa
-          keytool -genkeypair -v \
-            -keystore android.keystore \
-            -alias android \
-            -keyalg RSA -keysize 2048 -validity 10000 \
-            -storepass "suizhi2026" \
-            -keypass "suizhi2026" \
-            -dname "CN=Suizhi Workshop, OU=Dev, O=Suizhi, L=CN, C=CN"
-          ls -lh android.keystore
-      - name: 写入 bubblewrap 配置（跳过 JDK/SDK 交互提问）
-        run: |
-          SDK="${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}"
-          if [ ! -d "$SDK/platforms" ]; then SDK="/usr/local/lib/android/sdk"; fi
-          JDK="${JAVA_HOME}"
-          echo "SDK=$SDK"; echo "JDK=$JDK"
-          ls "$SDK" | head
-          echo "ANDROID_HOME=$SDK" >> $GITHUB_ENV
-          echo "ANDROID_SDK_ROOT=$SDK" >> $GITHUB_ENV
-          mkdir -p ~/.bubblewrap
-          printf '{"jdkPath":"%s","androidSdkPath":"%s"}\n' "$JDK" "$SDK" > ~/.bubblewrap/config.json
-          cat ~/.bubblewrap/config.json
+      - name: 生成原生工程
+        run: npx cap add android
 
-      - name: 构建 APK
-        env:
-          BUBBLEWRAP_KEYSTORE_PASSWORD: suizhi2026
-          BUBBLEWRAP_KEY_PASSWORD: suizhi2026
-          ANDROID_HOME: /usr/local/lib/android/sdk
+      - name: 品牌资源（图标 / 启动图 / 应用名）
+        run: node scripts/android-brand.mjs
+
+      - name: 打包 debug APK
         run: |
           set -o pipefail
-          cd twa
-          bubblewrap build --skipPwaValidation 2>&1 | tail -80
-          ls -lh
-          test -f app-release-signed.apk
+          cd android
+          chmod +x gradlew
+          ./gradlew assembleDebug --no-daemon --stacktrace 2>&1 | tail -120
 
-      - name: 上传产物
-        uses: actions/upload-artifact@v4
+      - name: 确认产物
+        run: |
+          ls -lh android/app/build/outputs/apk/debug/
+          test -f android/app/build/outputs/apk/debug/app-debug.apk
+
+      - uses: actions/upload-artifact@v4
         with:
-          name: suizhi-apk
-          path: |
-            twa/*.apk
-            twa/*.aab
-            twa/assetlinks.json
-            twa/android.keystore
+          name: suizhi-debug-apk
+          path: android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error

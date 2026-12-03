@@ -1,0 +1,13 @@
+{
+  "appId": "com.chaowuanqing.suizhi",
+  "appName": "穗织工坊",
+  "webDir": "www",
+  "backgroundColor": "#0a0e13",
+  "server": {
+    "androidScheme": "https"
+  },
+  "android": {
+    "allowMixedContent": false,
+    "backgroundColor": "#0a0e13"
+  }
+}

@@ -1,0 +1,22 @@
+{
+  "name": "suizhi-workshop",
+  "version": "1.0.0",
+  "private": true,
+  "description": "穗织工坊 · Steam 史低雷达（网页版 + Capacitor 安卓壳）",
+  "scripts": {
+    "build:web": "node scripts/build-static.mjs",
+    "build:app": "node scripts/build-static.mjs --out www --no-data",
+    "android:add": "cap add android",
+    "android:sync": "npm run build:app && cap sync android",
+    "android:brand": "node scripts/android-brand.mjs",
+    "android:apk": "npm run android:sync && npm run android:brand && cd android && gradlew.bat assembleDebug"
+  },
+  "dependencies": {
+    "@capacitor/core": "6.2.4"
+  },
+  "devDependencies": {
+    "@capacitor/android": "6.2.4",
+    "@capacitor/cli": "6.2.4",
+    "semver": "^7.8.6"
+  }
+}

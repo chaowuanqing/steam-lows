@@ -1,5 +1,7 @@
 // 把 public/ + 最新数据 打包成可直接丢到 GitHub Pages / 任意静态托管的 dist/
-// 用法：node scripts/build-static.mjs
+// 用法：
+//   node scripts/build-static.mjs                          → dist/（带数据，给网页用）
+//   node scripts/build-static.mjs --out www --no-data      → www/（不带数据，给 APK 壳用，数据从线上取）
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -7,8 +9,16 @@ import { fileURLToPath } from 'node:url';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, '..');
 const PUB = path.join(ROOT, 'public');
-const DIST = path.join(ROOT, 'dist');
 const DATA = path.join(ROOT, 'data');
+
+const args = process.argv.slice(2);
+const getArg = (k, d) => {
+  const i = args.indexOf('--' + k);
+  return i >= 0 ? args[i + 1] : d;
+};
+const OUT = getArg('out', 'dist');
+const NO_DATA = args.includes('--no-data');
+const DIST = path.resolve(ROOT, OUT);
 
 const KEEP = [
   'appid', 'name', 'capsule', 'discount', 'finalPrice', 'originalPrice',
@@ -45,38 +55,44 @@ rmrf(DIST);
 copyDir(PUB, DIST);
 
 // ---------- 2. 生成 data/latest.json ----------
-const latest = readJson(path.join(DATA, 'latest.json'), null);
-if (!latest) {
-  console.error('没有 data/latest.json，先跑一次 node scripts/refresh.mjs');
-  process.exit(1);
-}
-const archive = readJson(path.join(DATA, 'archive.json'), { games: {}, firstAt: null, refreshes: 0 });
-const days = archive.firstAt ? Math.max(1, Math.floor((Date.now() - archive.firstAt) / 86400000) + 1) : 1;
+let days = 1;
 let itadCount = 0;
-for (const g of Object.values(archive.games || {})) if (g.itadLow != null) itadCount++;
+let compact = [];
+let dataFile = null;
 
-const compact = latest.items.map((it) => {
-  const o = {};
-  for (const k of KEEP) if (it[k] !== undefined) o[k] = it[k];
-  // 图片 URL 去掉 ?t= 缓存参数，每个省十几字节，1.7 万条能省 200KB+
-  if (o.capsule) o.capsule = o.capsule.replace(/\?t=\d+$/, '');
-  return o;
-});
+if (!NO_DATA) {
+  const latest = readJson(path.join(DATA, 'latest.json'), null);
+  if (!latest) {
+    console.error('没有 data/latest.json，先跑一次 node scripts/refresh.mjs');
+    process.exit(1);
+  }
+  const archive = readJson(path.join(DATA, 'archive.json'), { games: {}, firstAt: null, refreshes: 0 });
+  days = archive.firstAt ? Math.max(1, Math.floor((Date.now() - archive.firstAt) / 86400000) + 1) : 1;
+  for (const g of Object.values(archive.games || {})) if (g.itadLow != null) itadCount++;
 
-const outData = {
-  updatedAt: latest.updatedAt,
-  currency: latest.currency,
-  currencySymbol: latest.currencySymbol,
-  firstAt: archive.firstAt || null,
-  days,
-  refreshes: archive.refreshes || 0,
-  refreshHours: 6,
-  itadCount,
-  items: compact,
-};
-fs.mkdirSync(path.join(DIST, 'data'), { recursive: true });
-const dataFile = path.join(DIST, 'data', 'latest.json');
-fs.writeFileSync(dataFile, JSON.stringify(outData));
+  compact = latest.items.map((it) => {
+    const o = {};
+    for (const k of KEEP) if (it[k] !== undefined) o[k] = it[k];
+    // 图片 URL 去掉 ?t= 缓存参数，每个省十几字节，1.7 万条能省 200KB+
+    if (o.capsule) o.capsule = o.capsule.replace(/\?t=\d+$/, '');
+    return o;
+  });
+
+  const outData = {
+    updatedAt: latest.updatedAt,
+    currency: latest.currency,
+    currencySymbol: latest.currencySymbol,
+    firstAt: archive.firstAt || null,
+    days,
+    refreshes: archive.refreshes || 0,
+    refreshHours: 6,
+    itadCount,
+    items: compact,
+  };
+  fs.mkdirSync(path.join(DIST, 'data'), { recursive: true });
+  dataFile = path.join(DIST, 'data', 'latest.json');
+  fs.writeFileSync(dataFile, JSON.stringify(outData));
+}
 
 // ---------- 3. 改 index.html：相对路径 + 注入适配层 ----------
 let html = fs.readFileSync(path.join(DIST, 'index.html'), 'utf8');
@@ -141,8 +157,13 @@ self.addEventListener('fetch', (e) => {
 
 // ---------- 6. 报告 ----------
 const kb = (p) => (fs.statSync(p).size / 1024).toFixed(0);
-console.log('dist/ 已生成');
+console.log(OUT + '/ 已生成');
 console.log('  index.html        ' + kb(path.join(DIST, 'index.html')) + ' KB');
-console.log('  data/latest.json  ' + kb(dataFile) + ' KB（' + compact.length + ' 条，档案第 ' + days + ' 天，ITAD ' + itadCount + ' 条）');
+if (dataFile) {
+  console.log('  data/latest.json  ' + kb(dataFile) + ' KB（' + compact.length + ' 条，档案第 ' + days + ' 天，ITAD ' + itadCount + ' 条）');
+} else {
+  console.log('  数据             未打包（--no-data，运行时从线上取）');
+}
 console.log('  其他资源          已复制');
-console.log('部署：把 dist/ 整目录推到仓库（或用 Actions 发 Pages）即可');
+if (NO_DATA) console.log('用途：Capacitor 的 webDir（npx cap sync android）');
+else console.log('部署：把 dist/ 整目录推到仓库（或用 Actions 发 Pages）即可');

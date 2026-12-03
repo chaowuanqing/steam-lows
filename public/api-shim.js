@@ -8,6 +8,14 @@
 
   var DATA = null;
   var READY = false;
+
+  /*
+   * 打包成 APK 时（Capacitor 壳），页面 origin 是 https://localhost，
+   * 本地没有 data/ 目录，数据必须去线上取。网站在 Pages 上时仍然走同目录的 data/。
+   */
+  var REMOTE_BASE = 'https://chaowuanqing.github.io/steam-lows/';
+  var IN_APP = /^(localhost|127\.0\.0\.1)$/.test(location.hostname) && location.protocol === 'https:';
+  var DATA_BASE = IN_APP ? REMOTE_BASE : './';
   var RANK = { newLow: 0, tieLow: 1, nearLow: 2, first: 3, normal: 4 };
   var WEEK = 7 * 86400000;
 
@@ -182,7 +190,7 @@
   function loadData() {
     // 不要用 no-store：那会让每次进入都重新下载整个 7MB 数据文件。
     // 用默认缓存策略，配合下面的数据版本号做“变了才重下”。
-    return fetch('./data/latest.json', { cache: 'default' }).then(function (r) {
+    return fetch(DATA_BASE + 'data/latest.json', { cache: 'default' }).then(function (r) {
       if (!r.ok) throw new Error('HTTP ' + r.status);
       return r.json();
     });
@@ -206,6 +214,24 @@
   var origFetch = window.fetch.bind(window);
   var mode = null; // 'local' 有后端 | 'static' 纯静态
   var ready = new Promise(function (resolve) {
+    // APK 壳里没有后端，也不用去探活（WebView 的本地服务器对未知路径的响应不可靠），
+    // 直接按静态模式加载线上数据。
+    if (IN_APP) {
+      loadData()
+        .then(function (d) {
+          DATA = d;
+          mode = 'static';
+          resolve('static');
+          markStaticUiSoon(0);
+          try { window.dispatchEvent(new Event('static-ready')); } catch (e) {}
+        })
+        .catch(function (e) {
+          console.warn('壳内数据加载失败（没网？）', e);
+          mode = 'local';
+          resolve('local');
+        });
+      return;
+    }
     probeLocal().then(function (alive) {
       if (alive) {
         mode = 'local';
@@ -218,7 +244,7 @@
           mode = 'static';
           resolve('static');
           markStaticUiSoon(0);
-          if ('serviceWorker' in navigator && location.protocol !== 'file:') {
+          if ('serviceWorker' in navigator && location.protocol !== 'file:' && !IN_APP) {
             navigator.serviceWorker.register('./sw.js').catch(function () {});
           }
           try { window.dispatchEvent(new Event('static-ready')); } catch (e) {}
