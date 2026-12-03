@@ -1,0 +1,178 @@
+// 不用装 git，直接把项目传到 GitHub（走 REST API）
+// 用法：
+//   node scripts/push-github.mjs --repo 你的用户名/steam-lows --token ghp_xxx
+//   加 --dry-run 只看会传哪些文件
+// 需要 token：GitHub → Settings → Developer settings → Personal access tokens (classic) → 勾 repo（+ workflow）
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const ROOT = path.resolve(__dirname, '..');
+
+const args = process.argv.slice(2);
+const getArg = (k, d) => {
+  const i = args.indexOf('--' + k);
+  return i >= 0 ? args[i + 1] : d;
+};
+const repo = getArg('repo');
+const token = getArg('token') || process.env.GITHUB_TOKEN;
+const branch = getArg('branch', 'main');
+const message = getArg('message', 'Steam 史低雷达');
+const dryRun = args.includes('--dry-run');
+
+const SKIP_DIRS = new Set(['data', 'dist', 'node_modules', '.git', 'shots', '.tmp']);
+const SKIP_FILES = new Set(['SteamLows.exe', 'Steam 史低雷达.lnk', 'Thumbs.db', '.DS_Store']);
+const SKIP_EXT = new Set(['.log', '.tmp']);
+
+function walk(dir, base = '') {
+  const out = [];
+  for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+    const rel = base ? base + '/' + e.name : e.name;
+    if (e.isDirectory()) {
+      if (SKIP_DIRS.has(e.name)) continue;
+      out.push(...walk(path.join(dir, e.name), rel));
+    } else {
+      if (SKIP_FILES.has(e.name)) continue;
+      if (SKIP_EXT.has(path.extname(e.name).toLowerCase())) continue;
+      out.push(rel);
+    }
+  }
+  return out;
+}
+
+const files = walk(ROOT);
+
+if (!repo) {
+  console.log('文件清单（' + files.length + ' 个）：');
+  files.forEach((f) => console.log('  ' + f));
+  console.log('\n缺参数。示例：\n  node scripts/push-github.mjs --repo 你的名字/steam-lows --token ghp_xxx');
+  process.exit(0);
+}
+if (!token) {
+  console.error('缺 --token（或环境变量 GITHUB_TOKEN）');
+  process.exit(1);
+}
+
+const [owner, name] = repo.split('/');
+if (!owner || !name) {
+  console.error('--repo 要写成 用户名/仓库名');
+  process.exit(1);
+}
+
+const API = 'https://api.github.com';
+
+async function gh(method, p, body) {
+  const r = await fetch(API + p, {
+    method,
+    headers: {
+      Authorization: 'Bearer ' + token,
+      Accept: 'application/vnd.github+json',
+      'X-GitHub-Api-Version': '2022-11-28',
+      'User-Agent': 'steam-lows',
+      'Content-Type': 'application/json',
+    },
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  const txt = await r.text();
+  if (!r.ok) {
+    let msg = txt.slice(0, 300);
+    try {
+      const j = JSON.parse(txt);
+      msg = j.message || msg;
+    } catch {}
+    throw new Error(`HTTP ${r.status} ${p} → ${msg}`);
+  }
+  return txt ? JSON.parse(txt) : {};
+}
+
+async function getSha(p) {
+  try {
+    const j = await gh('GET', `/repos/${owner}/${name}/contents/${p}?ref=${branch}`);
+    return j.sha;
+  } catch {
+    return null;
+  }
+}
+
+(async () => {
+  // 当前 token 是谁
+  let me = null;
+  try {
+    me = await gh('GET', '/user');
+    console.log('token 属于：' + me.login);
+  } catch (e) {
+    console.error('token 无效：' + e.message);
+    process.exit(1);
+  }
+
+  // 仓库存在吗；不存在就自动建（绕过网页那个"查重"接口连不上的问题）
+  let exists = true;
+  try {
+    await gh('GET', `/repos/${owner}/${name}`);
+  } catch (e) {
+    exists = false;
+    if (dryRun) {
+      console.log(`[dry] 仓库 ${owner}/${name} 不存在，正式运行时会自动创建`);
+    } else if (me && owner.toLowerCase() === me.login.toLowerCase()) {
+      console.log('仓库不存在，正在自动创建…');
+      try {
+        await gh('POST', '/user/repos', {
+          name,
+          private: false,
+          auto_init: false,
+          description: 'Steam 史低雷达 · 每周新史低 / 史低 / 平史低',
+        });
+        console.log('仓库已创建：https://github.com/' + owner + '/' + name);
+        await new Promise((r) => setTimeout(r, 1500));
+      } catch (e2) {
+        console.error('自动创建失败：' + e2.message);
+        console.error('请手动在网页上建一个空仓库，再重跑本脚本');
+        process.exit(1);
+      }
+    } else {
+      console.error('仓库访问不了：' + e.message);
+      console.error('仓库不存在，且 token 不是 ' + owner + ' 本人的 → 只能先去网页建好');
+      process.exit(1);
+    }
+  }
+  if (exists) console.log('仓库已存在：' + owner + '/' + name);
+
+  // 空仓库（还没有任何提交）时不能带 branch 参数，否则 404
+  let branchExists = true;
+  try {
+    const brs = await gh('GET', `/repos/${owner}/${name}/branches`);
+    branchExists = Array.isArray(brs) && brs.length > 0;
+  } catch {}
+  console.log(branchExists ? `仓库已有分支，提交到 ${branch}` : '空仓库，第一次提交会创建 main 分支');
+
+  let ok = 0;
+  let fail = 0;
+  for (const f of files) {
+    const content = fs.readFileSync(path.join(ROOT, f)).toString('base64');
+    const sha = await getSha(f);
+    if (dryRun) {
+      console.log(`[dry] ${f} ${sha ? '(更新)' : '(新建)'}`);
+      ok++;
+      continue;
+    }
+    try {
+      await gh('PUT', `/repos/${owner}/${name}/contents/${f}`, {
+        message: `${message} · ${f}`,
+        content,
+        ...(branchExists ? { branch } : {}),
+        ...(sha ? { sha } : {}),
+      });
+      ok++;
+      console.log(`✓ ${f}`);
+    } catch (e) {
+      fail++;
+      console.error(`✗ ${f} → ${e.message}`);
+    }
+  }
+  console.log(`\n完成：成功 ${ok}，失败 ${fail}`);
+  if (fail) console.log('常见原因：token 没勾 workflow（.github/workflows 需要额外权限），或者仓库默认分支不是 main');
+})().catch((e) => {
+  console.error('出错：' + e.message);
+  process.exit(1);
+});
