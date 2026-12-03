@@ -34,7 +34,7 @@ final class OcrEngine {
     private final TextRecognizer recognizer;
 
     OcrEngine() {
-        recognizer = TextRecognition.getClient(JapaneseTextRecognizerOptions.Builder().build());
+        recognizer = TextRecognition.getClient(new JapaneseTextRecognizerOptions.Builder().build());
     }
 
     void recognize(Bitmap bitmap, final Callback callback) {
