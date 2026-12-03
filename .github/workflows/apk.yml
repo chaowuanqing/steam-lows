@@ -56,7 +56,7 @@ jobs:
           code=$?
           echo "gradle exit=$code"
           echo "===== 关键错误 ====="
-          grep -nE "error:|What went wrong|FAILURE:|Caused by:|Could not (resolve|find|download)" gradle.log | head -60 || true
+          grep -nE -A5 "error:|What went wrong|FAILURE:|Could not (resolve|find|download)" gradle.log | head -80 || true
           echo "===== 末尾 120 行 ====="
           tail -120 gradle.log
           exit $code
