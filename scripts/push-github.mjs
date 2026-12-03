@@ -95,6 +95,68 @@ async function getSha(p) {
   }
 }
 
+/** 并发池：同时最多 n 个任务 */
+async function pool(items, n, fn) {
+  const out = new Array(items.length);
+  let i = 0;
+  const workers = Array.from({ length: Math.min(n, items.length) }, async () => {
+    while (i < items.length) {
+      const idx = i++;
+      out[idx] = await fn(items[idx], idx);
+    }
+  });
+  await Promise.all(workers);
+  return out;
+}
+
+/**
+ * 快路径：Git Data API
+ * 所有文件并行上传 blob（内容寻址，不碰分支，不会冲突）→ 一棵树 → 一个 commit → 移动分支
+ */
+async function pushViaGitData() {
+  // 1. 现有分支头（空仓库没有）
+  let headSha = null;
+  let baseTree = null;
+  try {
+    const ref = await gh('GET', `/repos/${owner}/${name}/git/ref/heads/${branch}`);
+    headSha = ref.object.sha;
+    const commit = await gh('GET', `/repos/${owner}/${name}/git/commits/${headSha}`);
+    baseTree = commit.tree.sha;
+  } catch {}
+
+  // 2. 并行上传 blob
+  let done = 0;
+  const blobs = await pool(files, 6, async (f) => {
+    const content = fs.readFileSync(path.join(ROOT, f)).toString('base64');
+    const r = await gh('POST', `/repos/${owner}/${name}/git/blobs`, { content, encoding: 'base64' });
+    done++;
+    if (done % 5 === 0 || done === files.length) process.stdout.write(`  已上传 ${done}/${files.length}\r`);
+    return { path: f, mode: '100644', type: 'blob', sha: r.sha };
+  });
+  console.log(`  已上传 ${files.length}/${files.length} 个文件`);
+
+  // 3. 建树（带上 base_tree，保留仓库里已有文件）
+  const tree = await gh('POST', `/repos/${owner}/${name}/git/trees`, {
+    tree: blobs,
+    ...(baseTree ? { base_tree: baseTree } : {}),
+  });
+
+  // 4. 建 commit
+  const commit = await gh('POST', `/repos/${owner}/${name}/git/commits`, {
+    message,
+    tree: tree.sha,
+    ...(headSha ? { parents: [headSha] } : { parents: [] }),
+  });
+
+  // 5. 移动 / 创建分支
+  if (headSha) {
+    await gh('PATCH', `/repos/${owner}/${name}/git/refs/heads/${branch}`, { sha: commit.sha, force: true });
+  } else {
+    await gh('POST', `/repos/${owner}/${name}/git/refs`, { ref: `refs/heads/${branch}`, sha: commit.sha });
+  }
+  return commit.sha;
+}
+
 (async () => {
   // 当前 token 是谁
   let me = null;
@@ -146,16 +208,28 @@ async function getSha(p) {
   } catch {}
   console.log(branchExists ? `仓库已有分支，提交到 ${branch}` : '空仓库，第一次提交会创建 main 分支');
 
+  if (dryRun) {
+    for (const f of files) console.log(`[dry] ${f}`);
+    console.log(`\n[dry] 共 ${files.length} 个文件，正式运行会用 Git Data API 一次提交`);
+    return;
+  }
+
+  const t0 = Date.now();
+  try {
+    console.log(`\n开始上传（${files.length} 个文件，6 路并行）…`);
+    const sha = await pushViaGitData();
+    console.log(`\n完成：1 个 commit ${sha.slice(0, 7)}，用时 ${((Date.now() - t0) / 1000).toFixed(1)} 秒`);
+    return;
+  } catch (e) {
+    console.error(`\n快路径失败（${e.message}），改用逐个上传（慢但兼容）…\n`);
+  }
+
+  // 慢路径兜底：老版本逐个文件 PUT
   let ok = 0;
   let fail = 0;
   for (const f of files) {
     const content = fs.readFileSync(path.join(ROOT, f)).toString('base64');
     const sha = await getSha(f);
-    if (dryRun) {
-      console.log(`[dry] ${f} ${sha ? '(更新)' : '(新建)'}`);
-      ok++;
-      continue;
-    }
     try {
       await gh('PUT', `/repos/${owner}/${name}/contents/${f}`, {
         message: `${message} · ${f}`,
