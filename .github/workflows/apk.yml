@@ -46,6 +46,11 @@ jobs:
             -keypass "suizhi2026" \
             -dname "CN=Suizhi Workshop, OU=Dev, O=Suizhi, L=CN, C=CN"
           ls -lh android.keystore
+      - name: 写入 bubblewrap 配置（跳过 JDK/SDK 交互提问）
+        run: |
+          mkdir -p ~/.bubblewrap
+          printf '{"jdkPath":"%s","androidSdkPath":"%s"}\n' "$JAVA_HOME" "$ANDROID_HOME" > ~/.bubblewrap/config.json
+          cat ~/.bubblewrap/config.json
 
       - name: 构建 APK
         env:
@@ -55,7 +60,7 @@ jobs:
         run: |
           set -o pipefail
           cd twa
-          printf "n\n%s\nn\nn\n" "$JAVA_HOME" | bubblewrap build --skipPwaValidation 2>&1 | tail -80
+          bubblewrap build --skipPwaValidation 2>&1 | tail -80
           ls -lh
           test -f app-release-signed.apk
 
