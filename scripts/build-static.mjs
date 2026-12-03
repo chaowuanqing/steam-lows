@@ -1,0 +1,132 @@
+// 把 public/ + 最新数据 打包成可直接丢到 GitHub Pages / 任意静态托管的 dist/
+// 用法：node scripts/build-static.mjs
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const ROOT = path.resolve(__dirname, '..');
+const PUB = path.join(ROOT, 'public');
+const DIST = path.join(ROOT, 'dist');
+const DATA = path.join(ROOT, 'data');
+
+const KEEP = [
+  'appid', 'name', 'capsule', 'discount', 'finalPrice', 'originalPrice',
+  'reviewPercent', 'reviewCount', 'reviewText', 'release',
+  'low', 'lowAt', 'prevLow', 'lowSource', 'status', 'atLow',
+  'firstSeen', 'seen', 'itadLow', 'itadLowAt',
+];
+
+function rmrf(p) {
+  if (fs.existsSync(p)) fs.rmSync(p, { recursive: true, force: true });
+}
+
+function copyDir(src, dst) {
+  fs.mkdirSync(dst, { recursive: true });
+  for (const entry of fs.readdirSync(src, { withFileTypes: true })) {
+    if (entry.name === 'mobile-preview.html') continue; // 本地调试用，不发到线上
+    const s = path.join(src, entry.name);
+    const d = path.join(dst, entry.name);
+    if (entry.isDirectory()) copyDir(s, d);
+    else fs.copyFileSync(s, d);
+  }
+}
+
+function readJson(file, fallback) {
+  try {
+    return JSON.parse(fs.readFileSync(file, 'utf8'));
+  } catch {
+    return fallback;
+  }
+}
+
+// ---------- 1. 拷贝静态资源 ----------
+rmrf(DIST);
+copyDir(PUB, DIST);
+
+// ---------- 2. 生成 data/latest.json ----------
+const latest = readJson(path.join(DATA, 'latest.json'), null);
+if (!latest) {
+  console.error('没有 data/latest.json，先跑一次 node scripts/refresh.mjs');
+  process.exit(1);
+}
+const archive = readJson(path.join(DATA, 'archive.json'), { games: {}, firstAt: null, refreshes: 0 });
+const days = archive.firstAt ? Math.max(1, Math.floor((Date.now() - archive.firstAt) / 86400000) + 1) : 1;
+let itadCount = 0;
+for (const g of Object.values(archive.games || {})) if (g.itadLow != null) itadCount++;
+
+const compact = latest.items.map((it) => {
+  const o = {};
+  for (const k of KEEP) if (it[k] !== undefined) o[k] = it[k];
+  return o;
+});
+
+const outData = {
+  updatedAt: latest.updatedAt,
+  currency: latest.currency,
+  currencySymbol: latest.currencySymbol,
+  firstAt: archive.firstAt || null,
+  days,
+  refreshes: archive.refreshes || 0,
+  refreshHours: 6,
+  itadCount,
+  items: compact,
+};
+fs.mkdirSync(path.join(DIST, 'data'), { recursive: true });
+const dataFile = path.join(DIST, 'data', 'latest.json');
+fs.writeFileSync(dataFile, JSON.stringify(outData));
+
+// ---------- 3. 改 index.html：相对路径 + 注入适配层 ----------
+let html = fs.readFileSync(path.join(DIST, 'index.html'), 'utf8');
+html = html
+  .replace(/href="\/manifest\.webmanifest"/, 'href="manifest.webmanifest"')
+  .replace(/href="\/icons\//g, 'href="icons/')
+  .replace(/href="\/style\.css[^"]*"/, 'href="style.css"')
+  .replace(/src="\/icons\//g, 'src="icons/')
+  .replace(/src="\/app\.js[^"]*"/, 'src="api-shim.js"></script>\n<script src="app.js"')
+  .replace(/src="\/splash\.js[^"]*"/, 'src="splash.js"')
+  .replace(/<link rel="icon" href="\/icons\/icon-192\.png">/g, '<link rel="icon" href="icons/icon-192.png">');
+
+// 兜底：把残留的绝对路径改成相对
+html = html.replace(/"(?:\/)(style\.css|app\.js|sw\.js|manifest\.webmanifest|icons\/)/g, '"$1"');
+fs.writeFileSync(path.join(DIST, 'index.html'), html);
+
+// ---------- 4. manifest：改成相对作用域 ----------
+const mfPath = path.join(DIST, 'manifest.webmanifest');
+const mf = readJson(mfPath, null);
+if (mf) {
+  mf.start_url = './';
+  mf.scope = './';
+  if (Array.isArray(mf.icons)) mf.icons = mf.icons.map((i) => ({ ...i, src: i.src.replace(/^\//, '') }));
+  fs.writeFileSync(mfPath, JSON.stringify(mf, null, 2));
+}
+
+// ---------- 5. 静态版 service worker（相对路径、网络优先） ----------
+fs.writeFileSync(
+  path.join(DIST, 'sw.js'),
+  `/* 静态版 SW：网络优先，断网回退缓存 */
+const CACHE = 'steam-lows-static-v1';
+const SHELL = ['./', 'index.html', 'style.css', 'app.js', 'api-shim.js', 'manifest.webmanifest', 'icons/icon-192.png'];
+self.addEventListener('install', () => self.skipWaiting());
+self.addEventListener('activate', (e) => {
+  e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim()));
+});
+self.addEventListener('fetch', (e) => {
+  const u = new URL(e.request.url);
+  if (e.request.method !== 'GET' || u.origin !== location.origin) return;
+  e.respondWith(
+    fetch(e.request)
+      .then((r) => { if (r && r.ok) { const c = r.clone(); caches.open(CACHE).then((x) => x.put(e.request, c)).catch(() => {}); } return r; })
+      .catch(() => caches.match(e.request))
+  );
+});
+`
+);
+
+// ---------- 6. 报告 ----------
+const kb = (p) => (fs.statSync(p).size / 1024).toFixed(0);
+console.log('dist/ 已生成');
+console.log('  index.html        ' + kb(path.join(DIST, 'index.html')) + ' KB');
+console.log('  data/latest.json  ' + kb(dataFile) + ' KB（' + compact.length + ' 条，档案第 ' + days + ' 天，ITAD ' + itadCount + ' 条）');
+console.log('  其他资源          已复制');
+console.log('部署：把 dist/ 整目录推到仓库（或用 Actions 发 Pages）即可');
