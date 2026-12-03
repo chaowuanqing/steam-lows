@@ -13,8 +13,10 @@ on:
       - 'capacitor.config.json'
       - '.npmrc'
       - 'public/**'
+      - 'plugins/**'
       - 'scripts/**'
       - 'assets/**'
+      - 'version.json'
       - '.github/workflows/apk.yml'
 
 jobs:
