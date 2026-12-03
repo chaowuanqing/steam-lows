@@ -202,6 +202,30 @@ async function pruneDir(dirName) {
   return victims.length;
 }
 
+/** 删除仓库里指定的若干文件（本地已删的，远端也要删） */
+async function prunePaths(paths) {
+  let head;
+  try {
+    head = await gh('GET', `/repos/${owner}/${name}/git/ref/heads/${branch}`);
+  } catch {
+    console.log('仓库还没有分支，跳过删除');
+    return 0;
+  }
+  const commit = await gh('GET', `/repos/${owner}/${name}/git/commits/${head.object.sha}`);
+  const tree = await gh('POST', `/repos/${owner}/${name}/git/trees`, {
+    base_tree: commit.tree.sha,
+    tree: paths.map((p) => ({ path: p, mode: '100644', type: 'blob', sha: null })),
+  });
+  const nc = await gh('POST', `/repos/${owner}/${name}/git/commits`, {
+    message: `删除 ${paths.length} 个文件（本地已移除）`,
+    tree: tree.sha,
+    parents: [head.object.sha],
+  });
+  await gh('PATCH', `/repos/${owner}/${name}/git/refs/heads/${branch}`, { sha: nc.sha, force: true });
+  console.log(`已删除 ${paths.length} 个文件`);
+  return paths.length;
+}
+
 /** 并发池：同时最多 n 个任务 */
 async function pool(items, n, fn) {
   const out = new Array(items.length);
@@ -269,10 +293,10 @@ async function pushViaGitData() {
 }
 
 (async () => {
-  // 当前 token 是谁
+  // 当前 token 是谁（网络抖动时多试几次，别一失败就退出）
   let me = null;
   try {
-    me = await gh('GET', '/user');
+    me = await withRetry(() => gh('GET', '/user'), 4, 'token');
     console.log('token 属于：' + me.login);
   } catch (e) {
     console.error('token 无效：' + e.message);
@@ -318,6 +342,16 @@ async function pushViaGitData() {
     if (process.argv.includes('--prune-only')) {
       console.log('只清理，不上传。完成');
       return;
+    }
+  }
+
+  // 本地删掉的文件，远端也要删（否则会一直留着、甚至编译到旧代码）
+  const del = getArg('delete', '');
+  if (del) {
+    const paths = del.split(',').map((s) => s.trim()).filter(Boolean);
+    if (paths.length) {
+      console.log(`\n删除远端 ${paths.length} 个文件 …`);
+      await prunePaths(paths);
     }
   }
 

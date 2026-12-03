@@ -158,14 +158,31 @@
     <div class="settings-body">
       <h3>屏幕翻译 · 实验功能</h3>
       <p class="hint">
-        开启后，在别的应用上方把原文换成译文。原有的字体、字号、排版一律不动——
+        在别的应用上方把原文换成译文。原有的字体、字号、排版一律不动——
         原理是在原文所在的位置盖一层，而不是去改那个应用。
       </p>
-      <ul class="tr-steps" id="tr-steps"></ul>
-      <div class="settings-actions">
-        <button class="btn primary" id="tr-start">开始</button>
-        <button class="btn" id="tr-stop">停止</button>
+
+      <div class="tr-mode">
+        <h4>① 应用文字（无障碍）</h4>
+        <ul class="tr-steps" id="tr-steps"></ul>
+        <div class="settings-actions">
+          <button class="btn primary" id="tr-start">开始</button>
+          <button class="btn" id="tr-stop">停止</button>
+        </div>
       </div>
+
+      <div class="tr-mode">
+        <h4>② 游戏画面（截屏 + 日文 OCR）</h4>
+        <p class="hint">
+          galgame 这类文字是画出来的，只能截屏识别。默认只认屏幕下方那条对话框区域，
+          译文贴在它下面，不会盖住原文。开始时会弹一次系统录屏授权。
+        </p>
+        <div class="settings-actions">
+          <button class="btn primary" id="tr-cap">开始截屏翻译</button>
+          <button class="btn" id="tr-cap-stop">停止</button>
+        </div>
+      </div>
+
       <p class="hint" id="tr-status"></p>
     </div>
   </div>

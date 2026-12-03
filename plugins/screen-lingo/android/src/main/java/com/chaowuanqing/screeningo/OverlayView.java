@@ -19,7 +19,7 @@ final class OverlayView extends View {
     private final Paint bg = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint border = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint fg = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private List<OverlayController.Item> items = Collections.emptyList();
+    private List<OverlayBus.Item> items = Collections.emptyList();
 
     OverlayView(Context context) {
         super(context);
@@ -36,8 +36,8 @@ final class OverlayView extends View {
         fg.setSubpixelText(true);
     }
 
-    void setItems(List<OverlayController.Item> list) {
-        items = list == null ? Collections.<OverlayController.Item>emptyList() : list;
+    void setItems(List<OverlayBus.Item> list) {
+        items = list == null ? Collections.<OverlayBus.Item>emptyList() : list;
         invalidate();
     }
 
@@ -51,7 +51,7 @@ final class OverlayView extends View {
         float padH = 3f * density;
         float minSize = 7f * density;
 
-        for (OverlayController.Item item : items) {
+        for (OverlayBus.Item item : items) {
             if (item.box.width() <= 0 || item.box.height() <= 0) continue;
 
             RectF rect = new RectF(item.box);

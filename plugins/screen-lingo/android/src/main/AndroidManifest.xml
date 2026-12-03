@@ -11,6 +11,11 @@
     <application>
 
         <service
+            android:name="com.chaowuanqing.screeningo.CaptureService"
+            android:exported="false"
+            android:foregroundServiceType="mediaProjection" />
+
+        <service
             android:name="com.chaowuanqing.screeningo.TranslateAccessibilityService"
             android:exported="true"
             android:label="@string/screeningo_service_label"

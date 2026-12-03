@@ -1,0 +1,164 @@
+package com.chaowuanqing.screeningo;
+
+import android.content.Context;
+import android.graphics.PixelFormat;
+import android.graphics.Rect;
+import android.os.Build;
+import android.provider.Settings;
+import android.view.Gravity;
+import android.view.View;
+import android.view.WindowManager;
+
+import java.util.Collections;
+import java.util.List;
+
+/**
+ * 悬浮层管理。两种呈现：
+ *   - render(items)：把译文盖在原文框上（无障碍路线用，不需要截屏，所以没有回读问题）
+ *   - showSubtitle(text, anchor)：把译文贴在识别区域下方（截屏路线用，不遮原文，避免 OCR 读到自己）
+ */
+final class OverlayBus {
+
+    static final class Item {
+        final Rect box;
+        final String text;
+
+        Item(Rect box, String text) {
+            this.box = box;
+            this.text = text;
+        }
+    }
+
+    private static Context appContext;
+    private static WindowManager windowManager;
+    private static OverlayView canvasView;
+    private static SubtitleView subtitleView;
+    private static boolean attached;
+    private static int windowType = WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY;
+
+    private OverlayBus() {}
+
+    static synchronized boolean init(Context context, boolean fromAccessibility) {
+        if (attached) return true;
+        appContext = context.getApplicationContext();
+        windowManager = (WindowManager) appContext.getSystemService(Context.WINDOW_SERVICE);
+        if (windowManager == null) return false;
+
+        if (fromAccessibility) {
+            windowType = Build.VERSION.SDK_INT >= 22
+                    ? WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY
+                    : WindowManager.LayoutParams.TYPE_SYSTEM_OVERLAY;
+        } else {
+            if (Build.VERSION.SDK_INT >= 23 && !Settings.canDrawOverlays(appContext)) return false;
+            windowType = Build.VERSION.SDK_INT >= 26
+                    ? WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+                    : WindowManager.LayoutParams.TYPE_SYSTEM_OVERLAY;
+        }
+
+        int flags = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+                | WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+                | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
+                | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS;
+
+        WindowManager.LayoutParams params = new WindowManager.LayoutParams(
+                WindowManager.LayoutParams.MATCH_PARENT,
+                WindowManager.LayoutParams.MATCH_PARENT,
+                windowType, flags, PixelFormat.TRANSLUCENT);
+        params.gravity = Gravity.TOP | Gravity.START;
+
+        try {
+            OverlayView v = new OverlayView(appContext);
+            v.setClickable(false);
+            v.setFocusable(false);
+            windowManager.addView(v, params);
+            canvasView = v;
+            attached = true;
+            return true;
+        } catch (Exception e) {
+            canvasView = null;
+            attached = false;
+            return false;
+        }
+    }
+
+    private static int baseFlags() {
+        return WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+                | WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+                | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN;
+    }
+
+    static synchronized void render(List<Item> items) {
+        if (!attached || canvasView == null) return;
+        canvasView.setVisibility(View.VISIBLE);
+        canvasView.setItems(items);
+    }
+
+    static synchronized void showSubtitle(String text, Rect anchor) {
+        if (!attached || windowManager == null) return;
+        if (text == null || text.trim().isEmpty()) {
+            hideSubtitle();
+            return;
+        }
+        if (subtitleView == null) {
+            subtitleView = new SubtitleView(appContext);
+        }
+
+        int gap = Math.round(6 * appContext.getResources().getDisplayMetrics().density);
+        int width = Math.max(anchor.width(), 200);
+        WindowManager.LayoutParams params = new WindowManager.LayoutParams(
+                width,
+                WindowManager.LayoutParams.WRAP_CONTENT,
+                windowType,
+                baseFlags(),
+                PixelFormat.TRANSLUCENT);
+        params.gravity = Gravity.TOP | Gravity.START;
+
+        int below = anchor.bottom + gap;
+        int screenH = appContext.getResources().getDisplayMetrics().heightPixels;
+        // 放得下就贴下面，放不下就贴上面
+        params.y = below + 120 < screenH ? below : Math.max(0, anchor.top - 52);
+        params.x = Math.max(0, anchor.left);
+
+        subtitleView.setText(text);
+        try {
+            if (subtitleView.getParent() == null) {
+                windowManager.addView(subtitleView, params);
+            } else {
+                windowManager.updateViewLayout(subtitleView, params);
+            }
+        } catch (Exception ignored) {
+            // 权限被撤销时会抛，忽略即可
+        }
+    }
+
+    static synchronized void hideSubtitle() {
+        if (windowManager == null || subtitleView == null) return;
+        if (subtitleView.getParent() == null) return;
+        try {
+            windowManager.removeView(subtitleView);
+        } catch (Exception ignored) {
+            // ignore
+        }
+    }
+
+    static synchronized void clear() {
+        if (canvasView != null) {
+            canvasView.setItems(Collections.<Item>emptyList());
+        }
+        hideSubtitle();
+    }
+
+    static synchronized void release() {
+        hideSubtitle();
+        if (windowManager != null && canvasView != null && attached) {
+            try {
+                windowManager.removeView(canvasView);
+            } catch (Exception ignored) {
+                // ignore
+            }
+        }
+        canvasView = null;
+        subtitleView = null;
+        attached = false;
+    }
+}

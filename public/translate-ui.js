@@ -16,6 +16,8 @@
   var statusEl = document.getElementById('tr-status');
   var startBtn = document.getElementById('tr-start');
   var stopBtn = document.getElementById('tr-stop');
+  var capBtn = document.getElementById('tr-cap');
+  var capStopBtn = document.getElementById('tr-cap-stop');
 
   function open() {
     panel.hidden = false;
@@ -42,7 +44,7 @@
     span.textContent = label;
     li.appendChild(mark);
     li.appendChild(span);
-    if (!ok && actionText) {
+    if (actionText) {
       var b = document.createElement('button');
       b.className = 'btn ghost tr-act';
       b.textContent = actionText;
@@ -58,9 +60,10 @@
     stepsEl.innerHTML = '';
 
     if (!p) {
-      setStatus('网页版没有这个能力：屏幕翻译要读取别的应用，只能在 APK 里用。', true);
-      if (startBtn) startBtn.disabled = true;
-      if (stopBtn) stopBtn.disabled = true;
+      setStatus('网页版没有这个能力：屏幕翻译要读别的应用，只能在 APK 里用。', true);
+      [startBtn, stopBtn, capBtn, capStopBtn].forEach(function (b) {
+        if (b) b.disabled = true;
+      });
       return;
     }
 
@@ -79,24 +82,29 @@
         stepsEl.appendChild(
           row(
             !!st.overlay,
-            st.overlay ? '悬浮窗权限已给' : '悬浮窗权限未给',
+            st.overlay ? '悬浮窗权限已给' : '悬浮窗权限未给（截屏模式必须）',
             '去授权',
             function () {
               p.openOverlaySettings();
             }
           )
         );
-        var ready = !!st.accessibility;
-        if (startBtn) startBtn.disabled = !ready;
+
+        if (startBtn) startBtn.disabled = !st.accessibility;
         if (stopBtn) stopBtn.disabled = !st.running;
-        setStatus(
-          st.running
-            ? '正在翻译：切到别的应用试试（这一版只处理标准控件文字，游戏画面等 OCR 版本）'
-            : ready
-            ? '准备就绪，点「开始」'
-            : '先把无障碍服务打开',
-          false
-        );
+        if (capBtn) capBtn.disabled = !st.overlay || !!st.capturing;
+        if (capStopBtn) capStopBtn.disabled = !st.capturing;
+
+        var lines = [];
+        if (st.running) lines.push('无障碍翻译进行中');
+        if (st.capturing) {
+          var r = st.region || {};
+          lines.push('截屏翻译进行中（区域 ' + r.left + '–' + r.right + '% / ' + r.top + '–' + r.bottom + '%）');
+        }
+        if (!lines.length) {
+          lines.push(st.overlay || st.accessibility ? '准备就绪' : '先把无障碍或悬浮窗权限打开');
+        }
+        setStatus(lines.join('；'));
       })
       .catch(function (e) {
         setStatus('读不到状态：' + (e && e.message ? e.message : e), true);
@@ -108,32 +116,64 @@
     if (e.target && e.target.hasAttribute && e.target.hasAttribute('data-close-translate')) close();
   });
 
-  if (startBtn) {
-    startBtn.addEventListener('click', function () {
+  function guard(fn) {
+    return function () {
       var p = plugin();
       if (!p) return;
-      setStatus('启动中…');
-      p.start()
-        .then(function () {
-          refresh();
-        })
-        .catch(function (e) {
-          setStatus((e && e.message) || '启动失败', true);
-        });
-    });
+      fn(p);
+    };
+  }
+
+  if (startBtn) {
+    startBtn.addEventListener(
+      'click',
+      guard(function (p) {
+        setStatus('启动中…');
+        p.start()
+          .then(refresh)
+          .catch(function (e) {
+            setStatus((e && e.message) || '启动失败', true);
+          });
+      })
+    );
   }
 
   if (stopBtn) {
-    stopBtn.addEventListener('click', function () {
-      var p = plugin();
-      if (!p) return;
-      p.stop()
-        .then(function () {
-          refresh();
-        })
-        .catch(function () {
-          refresh();
-        });
-    });
+    stopBtn.addEventListener(
+      'click',
+      guard(function (p) {
+        p.stop()
+          .then(refresh)
+          .catch(refresh);
+      })
+    );
+  }
+
+  if (capBtn) {
+    capBtn.addEventListener(
+      'click',
+      guard(function (p) {
+        setStatus('等系统授权…');
+        p.requestCapture()
+          .then(function () {
+            setStatus('已开始：切到游戏里试试（译文会出现在对话框下方）');
+            setTimeout(refresh, 800);
+          })
+          .catch(function (e) {
+            setStatus((e && e.message) || '启动失败', true);
+          });
+      })
+    );
+  }
+
+  if (capStopBtn) {
+    capStopBtn.addEventListener(
+      'click',
+      guard(function (p) {
+        p.stopCapture()
+          .then(refresh)
+          .catch(refresh);
+      })
+    );
   }
 })();

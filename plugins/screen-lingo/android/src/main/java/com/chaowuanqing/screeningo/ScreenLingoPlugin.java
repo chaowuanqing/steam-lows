@@ -1,21 +1,30 @@
 package com.chaowuanqing.screeningo;
 
+import android.app.Activity;
 import android.content.Context;
 import android.content.Intent;
+import android.graphics.Rect;
+import android.media.projection.MediaProjectionManager;
 import android.net.Uri;
 import android.provider.Settings;
 import android.text.TextUtils;
+
+import androidx.activity.result.ActivityResult;
+import androidx.core.content.ContextCompat;
 
 import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
+import com.getcapacitor.annotation.ActivityCallback;
 import com.getcapacitor.annotation.CapacitorPlugin;
 
 /**
  * 屏幕翻译的 JS 桥。页面里用 window.Capacitor.Plugins.ScreenLingo 调。
  *
- * 里程碑 1：只做「无障碍取字 + 悬浮层贴译文」，翻译引擎先返回占位文本。
+ * 两条路：
+ *   start()/stop()              无障碍取字（只对标准控件有效）
+ *   requestCapture()/stopCapture()  截屏 + OCR（游戏画面用；要先给悬浮窗权限）
  */
 @CapacitorPlugin(name = "ScreenLingo")
 public class ScreenLingoPlugin extends Plugin {
@@ -26,6 +35,14 @@ public class ScreenLingoPlugin extends Plugin {
         ret.put("accessibility", isAccessibilityEnabled());
         ret.put("overlay", canDrawOverlays());
         ret.put("running", TranslateAccessibilityService.isActive());
+        ret.put("capturing", CaptureService.isRunning());
+        Rect region = CaptureService.getRegion();
+        JSObject r = new JSObject();
+        r.put("left", region.left);
+        r.put("top", region.top);
+        r.put("right", region.right);
+        r.put("bottom", region.bottom);
+        ret.put("region", r);
         call.resolve(ret);
     }
 
@@ -74,11 +91,82 @@ public class ScreenLingoPlugin extends Plugin {
         call.resolve(ret);
     }
 
-    private boolean canDrawOverlays() {
-        if (android.os.Build.VERSION.SDK_INT < 23) {
-            // Android 5.x 没有「在其他应用上层显示」这个开关，装了就默认可以
-            return true;
+    /** 请求录屏权限：系统会弹一次授权框，授权后启动截屏翻译服务。 */
+    @PluginMethod
+    public void requestCapture(PluginCall call) {
+        if (!canDrawOverlays()) {
+            call.reject("先给「显示在其他应用上层」权限，否则译文没地方画");
+            return;
         }
+        MediaProjectionManager manager =
+                (MediaProjectionManager) getContext().getSystemService(Context.MEDIA_PROJECTION_SERVICE);
+        if (manager == null) {
+            call.reject("系统不支持录屏");
+            return;
+        }
+        try {
+            startActivityForResult(call, manager.createScreenCaptureIntent(), "onCapturePermission");
+        } catch (Exception e) {
+            call.reject("打不开录屏授权：" + e.getMessage());
+        }
+    }
+
+    @ActivityCallback
+    private void onCapturePermission(PluginCall call, ActivityResult result) {
+        if (call == null) return;
+        if (result.getResultCode() != Activity.RESULT_OK || result.getData() == null) {
+            call.reject("取消了录屏授权");
+            return;
+        }
+        Intent intent = new Intent(getContext(), CaptureService.class);
+        intent.putExtra(CaptureService.EXTRA_RESULT_CODE, result.getResultCode());
+        intent.putExtra(CaptureService.EXTRA_RESULT_DATA, result.getData());
+        try {
+            ContextCompat.startForegroundService(getContext(), intent);
+        } catch (Exception e) {
+            call.reject("启动截屏服务失败：" + e.getMessage());
+            return;
+        }
+        JSObject ret = new JSObject();
+        ret.put("capturing", true);
+        call.resolve(ret);
+    }
+
+    @PluginMethod
+    public void stopCapture(PluginCall call) {
+        try {
+            getContext().stopService(new Intent(getContext(), CaptureService.class));
+        } catch (Exception e) {
+            call.reject("停止失败：" + e.getMessage());
+            return;
+        }
+        OverlayBus.clear();
+        JSObject ret = new JSObject();
+        ret.put("capturing", false);
+        call.resolve(ret);
+    }
+
+    /** 设置识别区域，参数是整屏百分比（0~100）。 */
+    @PluginMethod
+    public void setRegion(PluginCall call) {
+        Integer left = call.getInt("left", 4);
+        Integer top = call.getInt("top", 70);
+        Integer right = call.getInt("right", 96);
+        Integer bottom = call.getInt("bottom", 96);
+        Rect before = CaptureService.getRegion();
+        CaptureService.setRegion(left, top, right, bottom);
+        Rect after = CaptureService.getRegion();
+        JSObject ret = new JSObject();
+        ret.put("left", after.left);
+        ret.put("top", after.top);
+        ret.put("right", after.right);
+        ret.put("bottom", after.bottom);
+        ret.put("changed", !before.equals(after));
+        call.resolve(ret);
+    }
+
+    private boolean canDrawOverlays() {
+        if (android.os.Build.VERSION.SDK_INT < 23) return true;
         return Settings.canDrawOverlays(getContext());
     }
 

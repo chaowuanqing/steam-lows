@@ -12,7 +12,7 @@ import java.util.List;
 
 /**
  * 无障碍服务：读前台应用的控件文字，交给悬浮层在原位显示译文。
- * 只做读取 + 画在别的窗口上，不修改目标应用本身，所以字体字号布局都不会被改。
+ * 只读取 + 画在别的窗口上，不修改目标应用，所以字体字号布局都不会被改。
  */
 public class TranslateAccessibilityService extends AccessibilityService {
 
@@ -25,7 +25,6 @@ public class TranslateAccessibilityService extends AccessibilityService {
 
     private final Handler handler = new Handler(Looper.getMainLooper());
     private Runnable pending;
-    private OverlayController overlay;
 
     static boolean isActive() {
         return active;
@@ -38,8 +37,8 @@ public class TranslateAccessibilityService extends AccessibilityService {
         service.handler.post(() -> {
             if (value) {
                 service.scheduleScan(0);
-            } else if (service.overlay != null) {
-                service.overlay.clear();
+            } else {
+                OverlayBus.clear();
             }
         });
     }
@@ -48,7 +47,7 @@ public class TranslateAccessibilityService extends AccessibilityService {
     protected void onServiceConnected() {
         super.onServiceConnected();
         instance = this;
-        overlay = new OverlayController(this);
+        OverlayBus.init(this, true);
     }
 
     @Override
@@ -69,7 +68,7 @@ public class TranslateAccessibilityService extends AccessibilityService {
     }
 
     private void scan() {
-        if (!active || overlay == null) return;
+        if (!active) return;
         AccessibilityNodeInfo root;
         try {
             root = getRootInActiveWindow();
@@ -78,16 +77,16 @@ public class TranslateAccessibilityService extends AccessibilityService {
         }
         if (root == null) return;
 
-        List<OverlayController.Item> items = new ArrayList<>();
+        List<OverlayBus.Item> items = new ArrayList<>();
         try {
             collect(root, items, 0);
         } catch (Exception e) {
             return;
         }
-        overlay.render(items);
+        OverlayBus.render(items);
     }
 
-    private void collect(AccessibilityNodeInfo node, List<OverlayController.Item> out, int depth) {
+    private void collect(AccessibilityNodeInfo node, List<OverlayBus.Item> out, int depth) {
         if (node == null || depth > MAX_DEPTH || out.size() >= MAX_ITEMS) return;
 
         if (!node.isPassword()) {
@@ -95,9 +94,8 @@ public class TranslateAccessibilityService extends AccessibilityService {
             if (text != null && text.length() > 0 && node.isVisibleToUser()) {
                 Rect box = new Rect();
                 node.getBoundsInScreen(box);
-                // 太小的多半是角标/图标上的字，跳过
                 if (box.width() > 24 && box.height() > 14) {
-                    out.add(new OverlayController.Item(box, TranslateEngine.translate(text.toString())));
+                    out.add(new OverlayBus.Item(box, TranslateEngine.translate(text.toString())));
                 }
             }
         }
@@ -124,13 +122,13 @@ public class TranslateAccessibilityService extends AccessibilityService {
 
     @Override
     public void onInterrupt() {
-        if (overlay != null) overlay.clear();
+        OverlayBus.clear();
     }
 
     @Override
     public void onDestroy() {
         instance = null;
-        if (overlay != null) overlay.clear();
+        OverlayBus.clear();
         super.onDestroy();
     }
 }

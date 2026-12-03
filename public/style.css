@@ -810,3 +810,20 @@ select#sort {
 .hint.warn {
   color: var(--orange);
 }
+
+.tr-mode {
+  margin-top: 18px;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+}
+
+.tr-mode h4 {
+  margin: 0 0 8px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--accent);
+}
+
+.tr-mode .hint {
+  margin: 4px 0 10px;
+}

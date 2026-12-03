@@ -44,5 +44,7 @@ dependencies {
     implementation project(':capacitor-android')
     implementation "androidx.appcompat:appcompat:$androidxAppCompatVersion"
     implementation "androidx.core:core:$androidxCoreVersion"
+    // 日文 OCR（离线模型，随 APK 打包）
+    implementation "com.google.mlkit:text-recognition-japanese:16.0.0"
     testImplementation "junit:junit:$junitVersion"
 }
