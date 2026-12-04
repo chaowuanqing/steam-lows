@@ -364,7 +364,7 @@ public class CaptureService extends Service {
 
         if (lines.isEmpty()) {
             busy = false;
-            OverlayBus.showAbove("（没认出文字）", region);
+            OverlayBus.hideSubtitle();
             return;
         }
 
@@ -373,11 +373,12 @@ public class CaptureService extends Service {
         for (OcrEngine.Line line : lines) {
             String t = line.text == null ? "" : line.text.trim();
             if (t.length() < 4) continue;
+            if (!hasKana(t)) continue;   // 没有假名 = 不是日文（多半是我们自己的译文）
             if (best == null || t.length() > best.text.trim().length()) best = line;
         }
         if (best == null) {
             busy = false;
-            OverlayBus.showAbove("（没认出可翻译的文字）", region);
+            OverlayBus.hideSubtitle();
             return;
         }
 
@@ -401,11 +402,23 @@ public class CaptureService extends Service {
             lastTranslated = translated;
             RunLog.add(this, "译[" + Translator.lastEngine + "]:" + brief(text));
             // 只盖住这一行，透明底 + 白字黑边
-            OverlayBus.showAbove(text, region);
+            if (translated) {
+                OverlayBus.showAbove(text, region);
+            } else {
+                OverlayBus.hideSubtitle();
+            }
         });
     }
 
     private static String lastLogged = "";
+
+    private static boolean hasKana(String text) {
+        for (int i = 0; i < text.length(); i++) {
+            char c = text.charAt(i);
+            if ((c >= 0x3041 && c <= 0x309F) || (c >= 0x30A0 && c <= 0x30FF)) return true;
+        }
+        return false;
+    }
 
     private static String brief(String text) {
         if (text == null) return "";
