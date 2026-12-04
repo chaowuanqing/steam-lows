@@ -27,6 +27,7 @@ const SKIP_DIRS = new Set([
   'www',        // Capacitor 的网页产物（构建时生成）
   'android',    // Capacitor 生成的原生工程（CI 里现生成，仓库里不要）
   '.pnpm-store',
+  'secrets',    // 固定签名的 keystore + 口令（只在本机）
 ]);
 // 这些是私人文件，永远不进公开仓库：
 //   交接说明.md   —— 里面写着 keystore 口令等内部信息

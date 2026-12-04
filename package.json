@@ -9,7 +9,9 @@
     "android:add": "cap add android",
     "android:sync": "npm run build:app && cap sync android",
     "android:brand": "node scripts/android-brand.mjs",
-    "android:apk": "npm run android:sync && npm run android:brand && cd android && gradlew.bat assembleDebug"
+    "android:sign": "node scripts/android-sign.mjs --allow-missing",
+    "keystore": "node scripts/make-keystore.mjs",
+    "android:apk": "npm run android:sync && npm run android:brand && npm run android:sign && cd android && gradlew.bat assembleDebug"
   },
   "dependencies": {
     "@capacitor/core": "6.2.4",

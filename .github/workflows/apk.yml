@@ -49,6 +49,18 @@ jobs:
       - name: 品牌资源（图标 / 启动图 / 应用名）
         run: node scripts/android-brand.mjs
 
+      # 固定签名：以前每个 runner 的 debug.keystore 都是现生成的，签名每个版本都不同，
+      # 装新版必须先卸载（数据全丢）。下面这步把仓库 Secret 里的 keystore 注进去，
+      # debug / release 都拿它签名 → 签名永远一致，以后可以直接覆盖安装。
+      # 没配 Secret 会报错停下（想临时跳过：给脚本加 --allow-missing）。
+      - name: 注入固定签名
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: node scripts/android-sign.mjs
+
       - name: 打包 debug APK
         run: |
           cd android
@@ -75,6 +87,11 @@ jobs:
         run: |
           ls -lh android/app/build/outputs/apk/debug/
           test -f android/app/build/outputs/apk/debug/app-debug.apk
+
+      # 打印证书指纹：和上一版对一下，一致就说明固定签名生效了
+      - name: 打印签名指纹
+        continue-on-error: true
+        run: keytool -printcert -jarfile android/app/build/outputs/apk/debug/app-debug.apk
 
       - uses: actions/upload-artifact@v4
         with:
