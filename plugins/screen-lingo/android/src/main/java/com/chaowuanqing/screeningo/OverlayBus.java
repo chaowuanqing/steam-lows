@@ -31,6 +31,7 @@ final class OverlayBus {
 
     private static Context appContext;
     private static WindowManager windowManager;
+    private static final android.os.Handler MAIN = new android.os.Handler(android.os.Looper.getMainLooper());
     private static OverlayView canvasView;
     private static SubtitleView subtitleView;
     private static boolean attached;
@@ -127,14 +128,18 @@ final class OverlayBus {
         }
     }
 
-    /** 截屏前把自己的译文藏起来，避免把「自己画的字」再 OCR 一遍。 */
-    static synchronized void setSuppressed(boolean value) {
-        if (canvasView != null) {
-            canvasView.setVisibility(value ? View.INVISIBLE : View.VISIBLE);
-        }
-        if (subtitleView != null) {
-            subtitleView.setVisibility(value ? View.INVISIBLE : View.VISIBLE);
-        }
+    /** 截屏前把自己译文藏起来（可能从截屏线程调用，必须切回主线程再动 View）。 */
+    static void setSuppressed(boolean value) {
+        MAIN.post(() -> {
+            synchronized (OverlayBus.class) {
+                if (canvasView != null) {
+                    canvasView.setVisibility(value ? View.INVISIBLE : View.VISIBLE);
+                }
+                if (subtitleView != null) {
+                    subtitleView.setVisibility(value ? View.INVISIBLE : View.VISIBLE);
+                }
+            }
+        });
     }
 
     static synchronized void showSubtitle(String text, Rect anchor) {

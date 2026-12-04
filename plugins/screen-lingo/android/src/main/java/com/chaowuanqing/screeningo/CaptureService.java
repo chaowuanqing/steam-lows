@@ -319,7 +319,7 @@ public class CaptureService extends Service {
                 OverlayBus.setSuppressed(true);
                 return;
             }
-            if (now - suppressAt < 60) return;   // 等一帧干净的
+            if (now - suppressAt < 140) return;   // 等一帧干净的
             suppressing = false;
             OverlayBus.setSuppressed(false);
 
