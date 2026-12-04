@@ -392,12 +392,25 @@ public class CaptureService extends Service {
                 .replace("\u300e", "").replace("\u300f", "")
                 .trim();
         final Rect cover = target;
+        if (!source.equals(lastLogged)) {
+            lastLogged = source;
+            RunLog.add(this, "OCR:" + brief(source));
+        }
         Translator.translate(this, source, (text, translated) -> {
             busy = false;
             lastTranslated = translated;
+            RunLog.add(this, "译[" + Translator.lastEngine + "]:" + brief(text));
             // 只盖住这一行，透明底 + 白字黑边
             OverlayBus.showAbove(text, region);
         });
+    }
+
+    private static String lastLogged = "";
+
+    private static String brief(String text) {
+        if (text == null) return "";
+        String t = text.replace("\n", " ").trim();
+        return t.length() > 24 ? t.substring(0, 24) : t;
     }
 
     private Rect regionPixels(int width, int height) {

@@ -91,9 +91,10 @@ final class Translator {
      */
     private static String requestFree(String text) {
         String out = bingTranslate(text);
-        if (out != null && !out.trim().isEmpty()) return out;
+        if (out != null && !out.trim().isEmpty()) { lastEngine = "bing"; return out; }
         out = myMemoryTranslate(text);
-        if (out != null && !out.trim().isEmpty()) return out;
+        if (out != null && !out.trim().isEmpty()) { lastEngine = "mymemory"; return out; }
+        lastEngine = "google";
         return googleTranslate(text);
     }
 
@@ -103,6 +104,7 @@ final class Translator {
     private static volatile String bingToken;
     private static volatile String bingKey;
     private static volatile long bingAt;
+    static volatile String lastEngine = "";
     private static final String UA =
             "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
 
