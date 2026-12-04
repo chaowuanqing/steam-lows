@@ -41,7 +41,7 @@ public class CaptureService extends Service {
 
     private static final String CHANNEL_ID = "screeningo_capture";
     private static final int NOTIFY_ID = 4701;
-    private static final long MIN_INTERVAL_MS = 900;
+    private static final long MIN_INTERVAL_MS = 1400;
     private static final long MIN_START_GAP_MS = 350;
 
     private static volatile boolean running = false;
@@ -319,7 +319,7 @@ public class CaptureService extends Service {
                 OverlayBus.setSuppressed(true);
                 return;
             }
-            if (now - suppressAt < 140) return;   // 等一帧干净的
+            if (now - suppressAt < 45) return;   // 等一帧干净的
             suppressing = false;
             OverlayBus.setSuppressed(false);
 
