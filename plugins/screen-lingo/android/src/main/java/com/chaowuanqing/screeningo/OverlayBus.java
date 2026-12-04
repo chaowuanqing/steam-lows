@@ -104,7 +104,14 @@ final class OverlayBus {
         }
 
         int gap = Math.round(6 * appContext.getResources().getDisplayMetrics().density);
+        float dp = appContext.getResources().getDisplayMetrics().density;
         int width = Math.max(anchor.width(), 200);
+
+        int lines = 1;
+        for (int i = 0; i < text.length(); i++) if (text.charAt(i) == '\n') lines++;
+        // 估算一下条高度（14sp 字 + 内边距），用来判断上面放不放得下
+        int estimated = Math.round((22 * Math.min(lines, 4) + 12) * dp);
+
         WindowManager.LayoutParams params = new WindowManager.LayoutParams(
                 width,
                 WindowManager.LayoutParams.WRAP_CONTENT,
@@ -113,10 +120,14 @@ final class OverlayBus {
                 PixelFormat.TRANSLUCENT);
         params.gravity = Gravity.TOP | Gravity.START;
 
-        int below = anchor.bottom + gap;
         int screenH = appContext.getResources().getDisplayMetrics().heightPixels;
-        // 放得下就贴下面，放不下就贴上面
-        params.y = below + 120 < screenH ? below : Math.max(0, anchor.top - 52);
+        int below = anchor.bottom + gap;
+        if (below + estimated <= screenH) {
+            params.y = below;
+        } else {
+            // 区域贴着屏幕底，就放到它上面，避免盖住原文
+            params.y = Math.max(0, anchor.top - gap - estimated);
+        }
         params.x = Math.max(0, anchor.left);
 
         subtitleView.setText(text);

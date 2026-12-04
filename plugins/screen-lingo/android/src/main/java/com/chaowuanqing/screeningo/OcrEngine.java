@@ -18,7 +18,7 @@ import java.util.List;
 final class OcrEngine {
 
     interface Callback {
-        void onDone(List<Line> lines);
+        void onDone(List<Line> lines, int rawChars);
     }
 
     static final class Line {
@@ -39,7 +39,7 @@ final class OcrEngine {
 
     void recognize(Bitmap bitmap, final Callback callback) {
         if (bitmap == null) {
-            callback.onDone(Collections.<Line>emptyList());
+            callback.onDone(Collections.<Line>emptyList(), 0);
             return;
         }
         InputImage image = InputImage.fromBitmap(bitmap, 0);
@@ -57,9 +57,9 @@ final class OcrEngine {
                             out.add(new Line(box, content));
                         }
                     }
-                    callback.onDone(out);
+                    callback.onDone(out, text.getText().length());
                 })
-                .addOnFailureListener(e -> callback.onDone(Collections.<Line>emptyList()));
+                .addOnFailureListener(e -> callback.onDone(Collections.<Line>emptyList(), 0));
     }
 
     void close() {

@@ -50,10 +50,18 @@ public class CaptureService extends Service {
     static volatile int frames;
     static volatile int ocrRuns;
     static volatile int lastLines;
+    static volatile int lastRaw;
     static volatile String lastError;
 
     static String debugInfo() {
-        return frames + "帧/" + ocrRuns + "次OCR/" + lastLines + "行" + (lastError == null ? "" : " · " + lastError);
+        return captureInfo() + " · " + frames + "帧/" + ocrRuns + "次OCR/" + lastRaw + "字/" + lastLines + "行"
+                + (lastError == null ? "" : " · " + lastError);
+    }
+
+    private static volatile String captureSize = "";
+
+    static String captureInfo() {
+        return captureSize.isEmpty() ? "未建屏" : captureSize;
     }
 
     static boolean isRunning() {
@@ -84,6 +92,10 @@ public class CaptureService extends Service {
     private HandlerThread thread;
     private Handler handler;
     private OcrEngine ocr;
+    private DisplayManager displayManager;
+    private DisplayManager.DisplayListener displayListener;
+    private int captureWidth;
+    private int captureHeight;
 
     private long lastOcrAt = 0;
     private long lastStartAt = 0;
@@ -176,16 +188,43 @@ public class CaptureService extends Service {
         handler = new Handler(thread.getLooper());
         ocr = new OcrEngine();
 
-        DisplayMetrics metrics = getResources().getDisplayMetrics();
-        int width = metrics.widthPixels;
-        int height = metrics.heightPixels;
-        int dpi = metrics.densityDpi;
+        createVirtualDisplay();
+        watchDisplayChanges();
+    }
+
+    /** 当前旋转下屏幕的真实像素尺寸（竖屏/横屏不一样，必须用 WindowMetrics 取） */
+    private int[] currentDisplaySize() {
+        try {
+            android.view.WindowManager wm = (android.view.WindowManager) getSystemService(WINDOW_SERVICE);
+            if (wm == null) return null;
+            if (Build.VERSION.SDK_INT >= 30) {
+                android.graphics.Rect bounds = wm.getCurrentWindowMetrics().getBounds();
+                return new int[]{bounds.width(), bounds.height()};
+            }
+            android.graphics.Point p = new android.graphics.Point();
+            wm.getDefaultDisplay().getRealSize(p);
+            return new int[]{p.x, p.y};
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    private void createVirtualDisplay() {
+        int[] size = currentDisplaySize();
+        if (size == null) {
+            DisplayMetrics metrics = getResources().getDisplayMetrics();
+            size = new int[]{metrics.widthPixels, metrics.heightPixels};
+        }
+        captureWidth = size[0];
+        captureHeight = size[1];
+        captureSize = captureWidth + "x" + captureHeight;
+        lastError = null;
 
         try {
-            reader = ImageReader.newInstance(width, height, PixelFormat.RGBA_8888, 3);
+            reader = ImageReader.newInstance(captureWidth, captureHeight, PixelFormat.RGBA_8888, 3);
             virtualDisplay = projection.createVirtualDisplay(
                     "screeningo",
-                    width, height, dpi,
+                    captureWidth, captureHeight, getResources().getDisplayMetrics().densityDpi,
                     DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR
                             | DisplayManager.VIRTUAL_DISPLAY_FLAG_PUBLIC,
                     reader.getSurface(), null, handler);
@@ -193,6 +232,60 @@ public class CaptureService extends Service {
         } catch (Exception e) {
             lastError = "建屏失败:" + e.getMessage();
             stopSelf();
+        }
+    }
+
+    private void releaseCapture() {
+        try {
+            if (reader != null) reader.setOnImageAvailableListener(null, null);
+        } catch (Exception ignored) {
+            // ignore
+        }
+        try {
+            if (virtualDisplay != null) virtualDisplay.release();
+        } catch (Exception ignored) {
+            // ignore
+        }
+        try {
+            if (reader != null) reader.close();
+        } catch (Exception ignored) {
+            // ignore
+        }
+        reader = null;
+        virtualDisplay = null;
+    }
+
+    /**
+     * 竖屏点「开始」、切到横屏 galgame 时，屏幕旋转会换尺寸；
+     * 不跟着重建虚拟屏，截到的画面就会是错位的/拉伸的，OCR 自然什么都读不出。
+     */
+    private void watchDisplayChanges() {
+        try {
+            displayManager = (DisplayManager) getSystemService(DISPLAY_SERVICE);
+            if (displayManager == null || displayListener != null) return;
+            displayListener = new DisplayManager.DisplayListener() {
+                @Override
+                public void onDisplayAdded(int displayId) {}
+
+                @Override
+                public void onDisplayRemoved(int displayId) {}
+
+                @Override
+                public void onDisplayChanged(int displayId) {
+                    if (handler == null) return;
+                    handler.post(() -> {
+                        int[] size = currentDisplaySize();
+                        if (size == null) return;
+                        if (size[0] == captureWidth && size[1] == captureHeight) return;
+                        lastError = null;
+                        releaseCapture();
+                        createVirtualDisplay();
+                    });
+                }
+            };
+            displayManager.registerDisplayListener(displayListener, handler);
+        } catch (Exception ignored) {
+            // 拿不到就算了，至少还有原始尺寸
         }
     }
 
@@ -226,31 +319,57 @@ public class CaptureService extends Service {
             lastOcrAt = now;
             busy = true;
 
-            ocr.recognize(crop, lines -> {
-                try {
-                    ocrRuns++;
-                    lastLines = lines.size();
-                    if (lines.isEmpty()) {
-                        OverlayBus.showSubtitle("（没认出文字：区域可能没框住对话框）", region);
-                        return;
-                    }
-                    StringBuilder sb = new StringBuilder();
-                    int lineCount = 0;
-                    for (OcrEngine.Line line : lines) {
-                        if (lineCount > 0) sb.append('\n');
-                        sb.append(TranslateEngine.translate(line.text));
-                        lineCount++;
-                        if (lineCount >= 4) break;
-                    }
-                    OverlayBus.showSubtitle(sb.toString(), region);
-                } finally {
-                    busy = false;
-                }
-            });
+            runOcr(crop, region);
         } catch (Exception e) {
             busy = false;
         } finally {
-            image.close();
+            // 关服务时 reader 已经关了，这里 close 会抛 IllegalStateException，
+            // 不裹住的话异常会从帧回调线程冒出去 → 整个进程崩溃（就是「点停止闪退」）
+            try {
+                image.close();
+            } catch (Exception ignored) {
+                // reader 已关闭，忽略
+            }
+        }
+    }
+
+    /**
+     * 先跑预处理版（放大+灰度+按需反相）；如果一个字都没读到，
+     * 再用原图重试一次 —— 有些字体反相后反而更难认。
+     */
+    private void runOcr(Bitmap crop, Rect region) {
+        Bitmap prepared = ImagePreprocessor.prepare(crop);
+        ocr.recognize(prepared, (lines, rawChars) -> {
+            if (rawChars == 0 && prepared != crop) {
+                ocr.recognize(crop, (lines2, raw2) -> finishOcr(lines2, raw2, region));
+            } else {
+                finishOcr(lines, rawChars, region);
+            }
+        });
+    }
+
+    private void finishOcr(List<OcrEngine.Line> lines, int rawChars, Rect region) {
+        try {
+            ocrRuns++;
+            lastRaw = rawChars;
+            lastLines = lines.size();
+
+            if (lines.isEmpty()) {
+                OverlayBus.showSubtitle("（没认出文字：区域可能没框住对话框）", region);
+                return;
+            }
+
+            StringBuilder sb = new StringBuilder();
+            int lineCount = 0;
+            for (OcrEngine.Line line : lines) {
+                if (lineCount > 0) sb.append('\n');
+                sb.append(TranslateEngine.translate(line.text));
+                lineCount++;
+                if (lineCount >= 4) break;
+            }
+            OverlayBus.showSubtitle(sb.toString(), region);
+        } finally {
+            busy = false;
         }
     }
 
@@ -303,23 +422,36 @@ public class CaptureService extends Service {
         running = false;
         busy = false;
         OverlayBus.clear();
+
+        // 先摘掉帧回调，再关资源；顺序反了会在回调线程里抛异常导致闪退
         try {
-            if (virtualDisplay != null) virtualDisplay.release();
+            if (displayManager != null && displayListener != null) {
+                displayManager.unregisterDisplayListener(displayListener);
+            }
         } catch (Exception ignored) {
             // ignore
         }
-        try {
-            if (reader != null) reader.close();
-        } catch (Exception ignored) {
-            // ignore
-        }
+        releaseCapture();
         try {
             if (projection != null) projection.stop();
         } catch (Exception ignored) {
             // ignore
         }
-        if (ocr != null) ocr.close();
-        if (thread != null) thread.quitSafely();
+        try {
+            if (ocr != null) ocr.close();
+        } catch (Exception ignored) {
+            // ignore
+        }
+        try {
+            if (thread != null) thread.quitSafely();
+        } catch (Exception ignored) {
+            // ignore
+        }
+        try {
+            stopForeground(true);
+        } catch (Exception ignored) {
+            // ignore
+        }
         super.onDestroy();
     }
 }
