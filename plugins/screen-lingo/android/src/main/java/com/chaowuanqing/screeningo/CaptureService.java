@@ -412,10 +412,12 @@ public class CaptureService extends Service {
 
     private static String lastLogged = "";
 
+    /** 至少 2 个平假名才算日文（中文界面误读出的片假名不算）。 */
     private static boolean hasKana(String text) {
+        int count = 0;
         for (int i = 0; i < text.length(); i++) {
             char c = text.charAt(i);
-            if ((c >= 0x3041 && c <= 0x309F) || (c >= 0x30A0 && c <= 0x30FF)) return true;
+            if (c >= 0x3041 && c <= 0x309F) { count++; if (count >= 2) return true; }
         }
         return false;
     }
