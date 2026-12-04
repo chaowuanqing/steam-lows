@@ -131,6 +131,7 @@
 
     $('#c-all').textContent = st.totalSpecials || 0;
     $('#c-deals').textContent = c.deals || 0;
+    $('#c-gal').textContent = c.gal || 0;
     $('#c-low').textContent = c.atLow || 0;
     $('#c-week').textContent = c.weekNew || 0;
     $('#c-popular').textContent = c.popular || 0;
@@ -266,6 +267,9 @@
       h += '<p>评测数来自 Steam 搜索页，完整刷新一轮后这一页就有了。</p>';
     } else if (S.tab === 'cheap') {
       h += '<p>当前筛选下没有 ≤¥10 的游戏，放宽一下价格条件试试。</p>';
+    } else if (S.tab === 'gal') {
+      h += '<p>现在没有打折的 galgame。</p>';
+      h += '<p>这一页只收 Steam 打了「视觉小说」标签、并且正在特惠的作品，等下一波特惠再来看看。</p>';
     } else if (S.tab === 'deals') {
       const days = S.state?.archive?.days || 1;
       h += `<p>现在没有「正处在史低」的游戏。</p>`;
@@ -275,7 +279,12 @@
       h += `<p>档案才第 ${days} 天，还没有能对比的历史价格。</p>`;
       h += '<p>先看「全部特惠」，按「折扣最高」排；每天自动刷新，一周后就有的比了。</p>';
     } else if (S.q) {
-      h += `<p>没有匹配「${esc(S.q)}」的结果，换个关键词试试（也可以直接搜 AppID）。</p>`;
+      // 搜不到时要说清楚为什么：雷达只收录「正在打折」的游戏，没打折的搜不到是正常的
+      h += `<p>没有匹配「${esc(S.q)}」的结果。</p>`;
+      h += `<p>这一页只收录<b>正在打折</b>的游戏；如果它这会儿没有特惠，就搜不到 —— 没打折的游戏这里不存。</p>`;
+      h += `<p><a class="btn" href="https://store.steampowered.com/search/?term=${encodeURIComponent(
+        S.q
+      )}" target="_blank" rel="noopener">去 Steam 商店搜「${esc(S.q)}」</a></p>`;
     } else if (S.minDiscount || S.maxPrice) {
       h += '<p>当前筛选条件下没有结果，放宽一下折扣/价格条件。</p>';
     } else {

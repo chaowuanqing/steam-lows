@@ -24,7 +24,7 @@ const KEEP = [
   'appid', 'name', 'capsule', 'discount', 'finalPrice', 'originalPrice',
   'reviewPercent', 'reviewCount', 'reviewText', 'release',
   'low', 'lowAt', 'prevLow', 'lowSource', 'status', 'atLow',
-  'firstSeen', 'seen',
+  'firstSeen', 'seen', 'gal',
 ];
 
 function rmrf(p) {

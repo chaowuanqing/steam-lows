@@ -99,9 +99,72 @@
     return out;
   }
 
+  /**
+   * 明显不是「游戏本体」的那一类：原声集 / 美术集 / 皮肤服装包 / DLC / 季票…
+   * 雷达首页不该被这些淹掉（Train Sim World 一个系列能刷出 100 多张卡）。
+   * 想找这些的人去「全部特惠」。
+   */
+  var NOISE = /(soundtrack|artbook|art book|original score|\bost\b|add-?on|season pass|expansion pass|\bdlc\b|costume|outfit pack|livery|skin pack|starter pack|booster pack|character pack|weapon pack|route add)/i;
+
+  function isNoise(it) {
+    return NOISE.test(String((it && it.name) || ''));
+  }
+
+  function dropNoise(items) {
+    var out = [];
+    for (var i = 0; i < items.length; i++) if (!isNoise(items[i])) out.push(items[i]);
+    return out;
+  }
+
+  /** 系列前缀：'Train Sim World® 7: xxx Add-On' → 'train sim world 7' */
+  function seriesKey(name) {
+    var s = String(name || '');
+    var i = s.search(/[:：]| - | – /);
+    var p = (i > 0 ? s.slice(0, i) : s).replace(/[®™]/g, '').trim();
+    return p.length >= 6 ? p.toLowerCase() : '';
+  }
+
+  /**
+   * 同一系列刷屏的折叠：一组里只留最划算的一张，标「系列 N 个」。
+   * 只折叠 3 条以上的组，免得把「本体 + 一个 DLC」也吃掉。
+   */
+  function collapseSeries(items, minCount) {
+    var need = minCount || 3;
+    var groups = Object.create(null);
+    var order = [];
+    var solo = [];
+    for (var i = 0; i < items.length; i++) {
+      var it = items[i];
+      var k = seriesKey(it.name);
+      if (!k) { solo.push(it); continue; }
+      if (!groups[k]) { groups[k] = []; order.push(k); }
+      groups[k].push(it);
+    }
+    var out = solo.slice();
+    for (var g = 0; g < order.length; g++) {
+      var list = groups[order[g]];
+      if (list.length < need) {
+        for (var j = 0; j < list.length; j++) out.push(list[j]);
+        continue;
+      }
+      var best = list[0];
+      for (var m = 1; m < list.length; m++) {
+        var a = list[m];
+        var better = (RANK[a.status] || 9) < (RANK[best.status] || 9) ||
+          ((RANK[a.status] || 9) === (RANK[best.status] || 9) &&
+            ((a.discount || 0) > (best.discount || 0) ||
+              ((a.discount || 0) === (best.discount || 0) && (a.finalPrice || 0) < (best.finalPrice || 0))));
+        if (better) best = a;
+      }
+      best.seriesCount = list.length;
+      out.push(best);
+    }
+    return out;
+  }
+
   /** 页签筛选 */
   function tabFilter(items, tab) {
-    if (!tab || tab === 'all' || tab === 'deals' || tab === 'watch') return items.slice();
+    if (!tab || tab === 'all' || tab === 'deals' || tab === 'gal' || tab === 'watch') return items.slice();
     var now = Date.now();
     return items.filter(function (it) {
       if (tab === 'low') return it.atLow === true;
@@ -122,8 +185,57 @@
    * key 是中文（可写多个写法，用 | 分隔），value 是英文关键字。
    */
   var ALIAS = {
+    // ---- galgame / 视觉小说 ----
+    '千恋万花': 'senren banka',
+    '魔女的夜宴': 'sanoba witch',
+    '苍之彼方的四重奏|苍彼': 'aokana',
+    '缘之空|悠之空': 'yosuga',
+    '白色相簿': 'white album',
+    '秋之回忆': 'memories off',
+    '命运石之门|石头门': 'steins gate',
+    '月姬': 'tsukihime',
+    '命运之夜|fate': 'fate stay night',
+    '团子大家族|clannad': 'clannad',
+    '雪之少女|kanon': 'kanon',
+    '青空|air': 'air',
+    'little busters|リトルバスターズ': 'little busters',
+    'rewrite|改写': 'rewrite',
+    '灰色的果实|灰色的迷宫|灰色的乐园': 'grisaia',
+    '传颂之物': 'utawarerumono',
+    '夏日口袋|summer pockets': 'summer pockets',
+    '樱之诗': 'sakura no uta',
+    '巧克力与香子兰|艹猫': 'nekopara',
+    '星之梦|planetarian': 'planetarian',
+    '纸上的魔法使': 'kamigakari',
+    '景之海': 'apeiria',
+    '9-nine': '9-nine',
+    '梦色转校生|梦境转校生': 'yumeutsutsu',
+    '灰姑娘': 'cinderella',
+    '与你相恋的恋爱': 'koikari',
+    '恋爱绮谭': 'love paradox',
+    '三色绘恋': 'tricolour lovestory',
+    '高考恋爱一百天': 'gaokao love',
+    '不恋爱就出不去的房间': 'no exit',
+    '美少女万华镜': 'majokoi',
+    '恋姬': 'koihime',
+    '海猫鸣泣之时|海猫': 'umineko',
+    '寒蝉鸣泣之时|寒蝉': 'higurashi',
+    '妄想学生会': 'seitokai',
+    'ef': 'ef a fairy tale',
+    'eden': 'eden they were only two',
+    '夜明前的琉璃色': 'yoakena',
+    '初雪樱': 'hatsuyuki sakura',
+    '时钟机关的ley-line': 'ley-line',
+    '魔法使之夜|魔夜': 'witch on the holy night',
+    '月影魅像': 'tsukikage',
+    '春开，意遥遥|阿特拉克': 'harumade',
+    '晴霁之后定是菜花盛开的好天气': 'hare',
+    'if 之诗': 'if',
+
+    // ---- 常见 Steam 名作 ----
     '艾尔登法环': 'elden ring',
     '黑神话': 'black myth',
+    '杀戮尖塔': 'slay the spire',
     '空洞骑士': 'hollow knight',
     '星露谷物语|星露谷': 'stardew valley',
     '泰拉瑞亚': 'terraria',
@@ -154,7 +266,6 @@
     '死亡细胞': 'dead cells',
     '潜水员戴夫': 'dave the diver',
     '幻兽帕鲁|帕鲁': 'palworld',
-    '地心护核者|地心': 'core keeper',
     '森林之子': 'sons of the forest',
     '方舟生存进化|方舟': 'ark survival',
     '彩虹六号': 'rainbow six',
@@ -169,8 +280,6 @@
     '使命召唤': 'call of duty',
     '战地': 'battlefield',
     '暗黑破坏神': 'diablo',
-    '星际争霸': 'starcraft',
-    '魔兽争霸': 'warcraft',
     '幽灵行者': 'ghostrunner',
     '动物井': 'animal well',
     '寂静岭': 'silent hill',
@@ -182,6 +291,57 @@
     '鬼谷八荒': 'tale of immortal',
     '暖雪': 'warm snow',
     '中国式家长': 'chinese parents',
+    '怪物猎人': 'monster hunter',
+    '黑暗之魂|黑魂': 'dark souls',
+    '古墓丽影': 'tomb raider',
+    '刺客信条': 'assassins creed',
+    '孤岛惊魂': 'far cry',
+    '看门狗': 'watch dogs',
+    '幽灵行动': 'ghost recon',
+    '细胞分裂': 'splinter cell',
+    '模拟人生': 'the sims',
+    '模拟城市': 'simcity',
+    '双点医院': 'two point hospital',
+    '监狱建筑师': 'prison architect',
+    '异星工厂': 'factorio',
+    '无人深空': 'no mans sky',
+    '放逐之城': 'banished',
+    '我的战争': 'this war of mine',
+    '群星': 'stellaris',
+    '帝国时代': 'age of empires',
+    '星际拓荒': 'outer wilds',
+    '传送门': 'portal',
+    '半条命|半衰期': 'half-life',
+    '军团要塞': 'team fortress',
+    '胡闹厨房': 'overcooked',
+    '人类一败涂地': 'human fall flat',
+    '糖豆人': 'fall guys',
+    '恐鬼症': 'phasmophobia',
+    '小小梦魇': 'little nightmares',
+    '蔚蓝': 'celeste',
+    '传说之下|undertale': 'undertale',
+    '以撒的结合': 'binding of isaac',
+    '挺进地牢': 'enter the gungeon',
+    '怪物火车': 'monster train',
+    '骰子地下城': 'dicey dungeons',
+    '潜伏|sunless': 'sunless',
+    '异度神剑': 'xenoblade',
+    '牧场物语': 'story of seasons',
+    '符文工厂': 'rune factory',
+    '女神异闻录5|p5': 'persona 5',
+    '真女神转生': 'shin megami',
+    '勇者斗恶龙': 'dragon quest',
+    '幻想水浒传': 'suikoden',
+    '伊苏': 'ys',
+    '轨迹|英雄传说': 'trails',
+    '闪之轨迹': 'trails of cold steel',
+    '空之轨迹': 'trails in the sky',
+    '炼金工房|炼金术士': 'atelier',
+    '尼尔自动人形|尼尔机械纪元': 'nier',
+    '龙腾世纪': 'dragon age',
+    '质量效应': 'mass effect',
+    '戴森球': 'dyson sphere',
+    '饥荒联机|饥荒联机版': 'don\u2019t starve together',
   };
 
   /** 把中文查询扩展成可能对应的英文关键字 */
@@ -263,7 +423,12 @@
   /** 排序（原地改数组副本） */
   function sortList(list, sort, tab) {
     var arr = list.slice();
-    if (tab === 'popular') {
+    if (tab === 'gal' && (!sort || sort === 'smart')) {
+      // galgame 分区默认按知名度排：不然一屏全是素材包式"视觉小说"
+      arr.sort(function (a, b) {
+        return (b.reviewCount || 0) - (a.reviewCount || 0) || b.discount - a.discount || a.finalPrice - b.finalPrice;
+      });
+    } else if (tab === 'popular') {
       arr.sort(function (a, b) {
         return (b.atLow ? 1 : 0) - (a.atLow ? 1 : 0) || b.discount - a.discount || (b.reviewCount || 0) - (a.reviewCount || 0);
       });
@@ -295,9 +460,19 @@
     var tab = p.tab || 'deals';
     var items = dedupe(p.items || []);
 
-    // 默认（deals）只保留真降价的：没降价的游戏不该占着雷达首页
-    if (tab === 'deals') items = filterDeals(items);
-    else items = tabFilter(items, tab);
+    if (tab === 'gal') {
+      // galgame 分区：Steam 的 Visual Novel 标签（抓取时打上 gal 标记）
+      items = items.filter(function (it) { return !!it.gal; });
+      items = dropNoise(items);
+      items = collapseSeries(items, 4);
+    } else if (tab === 'deals') {
+      // 默认只保留真降价的：没降价的游戏不该占着雷达首页；
+      // 再去掉 OST/DLC/皮肤这类杂项，最后把同系列刷屏的折起来
+      items = dropNoise(filterDeals(items));
+      items = collapseSeries(items, 3);
+    } else {
+      items = tabFilter(items, tab);
+    }
 
     var q = String(p.q == null ? '' : p.q).trim();
     var searching = false;
@@ -328,11 +503,12 @@
   /** 给首页统计用的计数（去重后的口径，和列表一致） */
   function counts(items) {
     var list = dedupe(items);
-    var c = { all: list.length, deals: 0, newLow: 0, tieLow: 0, nearLow: 0, first: 0, atLow: 0, weekNew: 0, popular: 0, cheap: 0, free: 0 };
+    var c = { all: list.length, deals: 0, gal: 0, newLow: 0, tieLow: 0, nearLow: 0, first: 0, atLow: 0, weekNew: 0, popular: 0, cheap: 0, free: 0 };
     var now = Date.now();
     for (var i = 0; i < list.length; i++) {
       var it = list[i];
       if (it.status === 'newLow' || it.status === 'tieLow') c.deals++;
+      if (it.gal) c.gal++;
       if (c[it.status] != null) c[it.status]++;
       if (it.atLow) c.atLow++;
       if (it.status === 'newLow' && (it.lowAt || 0) >= now - WEEK) c.weekNew++;
@@ -345,6 +521,7 @@
 
   return {
     norm: norm, dice: dice, dedupe: dedupe, filterDeals: filterDeals,
+    dropNoise: dropNoise, isNoise: isNoise, collapseSeries: collapseSeries, seriesKey: seriesKey,
     tabFilter: tabFilter, search: search, sortList: sortList, query: query, counts: counts,
     RANK: RANK,
   };
