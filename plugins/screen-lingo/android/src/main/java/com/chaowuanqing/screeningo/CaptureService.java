@@ -382,30 +382,32 @@ public class CaptureService extends Service {
             return;
         }
 
-        StringBuilder sb = new StringBuilder();
-        int lineCount = 0;
-        Rect union = null;
+        // 只翻「最长的那一行」：galgame 里台词最长，人名/拟声词短句翻出来容易变胡说
+        OcrEngine.Line best = null;
         for (OcrEngine.Line line : lines) {
-            if (lineCount > 0) sb.append('\n');
-            sb.append(line.text);
-            if (line.box != null) {
-                // OCR 的坐标是相对裁剪区域的，补上偏移才是屏幕坐标
-                Rect box = new Rect(line.box);
-                box.offset(region.left, region.top);
-                if (union == null) union = box;
-                else union.union(box);
-            }
-            lineCount++;
-            if (lineCount >= 3) break;
+            String t = line.text == null ? "" : line.text.trim();
+            if (t.length() < 4) continue;
+            if (best == null || t.length() > best.text.trim().length()) best = line;
+        }
+        if (best == null) {
+            busy = false;
+            OverlayBus.showCover("（没认出可翻译的文字）", region);
+            return;
         }
 
-        final String source = sb.toString();
-        final Rect target = (union != null) ? union : region;
+        Rect target = region;
+        if (best.box != null) {
+            target = new Rect(best.box);
+            target.offset(region.left, region.top);
+        }
+
+        final String source = best.text.trim();
+        final Rect cover = target;
         Translator.translate(this, source, (text, translated) -> {
             busy = false;
             lastTranslated = translated;
-            // 只盖住文字实际占的那几行，不要一大块黑
-            OverlayBus.showCover(text, target);
+            // 只盖住这一行，透明底 + 白字黑边
+            OverlayBus.showCover(text, cover);
         });
     }
 
