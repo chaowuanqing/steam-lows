@@ -103,8 +103,6 @@ public class CaptureService extends Service {
     private long lastStartAt = 0;
     private int lastSignature = 0;
     private boolean busy = false;
-    private boolean suppressing = false;
-    private long suppressAt = 0;
 
     @Override
     public IBinder onBind(Intent intent) {
@@ -313,16 +311,6 @@ public class CaptureService extends Service {
              * 越滚越乱。所以：先把悬浮层藏起来 → 等下一帧（不含译文）→ 用这一帧 → 立刻显示回来。
              * 藏的时间只有一两帧（约 30–60ms），基本看不出来。
              */
-            if (!suppressing) {
-                suppressing = true;
-                suppressAt = now;
-                OverlayBus.setSuppressed(true);
-                return;
-            }
-            if (now - suppressAt < 45) return;   // 等一帧干净的
-            suppressing = false;
-            OverlayBus.setSuppressed(false);
-
             Bitmap full = imageToBitmap(image);
             if (full == null) return;
             if (frames == 0) RunLog.add(this, "首帧到手");
@@ -342,8 +330,6 @@ public class CaptureService extends Service {
             runOcr(crop, region);
         } catch (Exception e) {
             busy = false;
-            suppressing = false;
-            OverlayBus.setSuppressed(false);
         } finally {
             // 关服务时 reader 已经关了，这里 close 会抛 IllegalStateException，
             // 不裹住的话异常会从帧回调线程冒出去 → 整个进程崩溃（就是「点停止闪退」）
@@ -378,7 +364,7 @@ public class CaptureService extends Service {
 
         if (lines.isEmpty()) {
             busy = false;
-            OverlayBus.showCover("（没认出文字）", region);
+            OverlayBus.showAbove("（没认出文字）", region);
             return;
         }
 
@@ -391,7 +377,7 @@ public class CaptureService extends Service {
         }
         if (best == null) {
             busy = false;
-            OverlayBus.showCover("（没认出可翻译的文字）", region);
+            OverlayBus.showAbove("（没认出可翻译的文字）", region);
             return;
         }
 
@@ -410,7 +396,7 @@ public class CaptureService extends Service {
             busy = false;
             lastTranslated = translated;
             // 只盖住这一行，透明底 + 白字黑边
-            OverlayBus.showCover(text, cover);
+            OverlayBus.showAbove(text, region);
         });
     }
 

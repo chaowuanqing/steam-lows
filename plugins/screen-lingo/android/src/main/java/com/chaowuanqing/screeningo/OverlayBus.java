@@ -94,6 +94,46 @@ final class OverlayBus {
         canvasView.setItems(items);
     }
 
+    /**
+     * 把译文贴在识别区域「上方」，落在 OCR 裁剪范围之外。
+     * 这样不用为了避开自己而隐藏悬浮层 → 不会闪。
+     */
+    static synchronized void showAbove(String text, Rect region) {
+        if (!attached || windowManager == null) return;
+        if (text == null || text.trim().isEmpty()) {
+            hideSubtitle();
+            return;
+        }
+        if (subtitleView == null) {
+            subtitleView = new SubtitleView(appContext);
+        }
+        subtitleView.setCoverMode(true);
+        subtitleView.setText(text);
+
+        float dp = appContext.getResources().getDisplayMetrics().density;
+        int width = Math.max(region.width(), 240);
+        WindowManager.LayoutParams params = new WindowManager.LayoutParams(
+                width,
+                WindowManager.LayoutParams.WRAP_CONTENT,
+                windowType,
+                baseFlags(),
+                PixelFormat.TRANSLUCENT);
+        params.gravity = Gravity.TOP | Gravity.START;
+        params.x = Math.max(0, region.left);
+        // 往上放：留出两行的高度，保证整块都在识别区域之外
+        params.y = Math.max(0, region.top - Math.round(64 * dp));
+
+        try {
+            if (subtitleView.getParent() == null) {
+                windowManager.addView(subtitleView, params);
+            } else {
+                windowManager.updateViewLayout(subtitleView, params);
+            }
+        } catch (Exception ignored) {
+            // ignore
+        }
+    }
+
     /** 把译文盖在原文所在的整块区域上（默认模式）。 */
     static synchronized void showCover(String text, Rect region) {
         if (!attached || windowManager == null) return;
