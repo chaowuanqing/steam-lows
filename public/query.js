@@ -505,10 +505,12 @@
     var list = dedupe(items);
     var c = { all: list.length, deals: 0, gal: 0, newLow: 0, tieLow: 0, nearLow: 0, first: 0, atLow: 0, weekNew: 0, popular: 0, cheap: 0, free: 0 };
     var now = Date.now();
+    var dealList = [];
+    var galList = [];
     for (var i = 0; i < list.length; i++) {
       var it = list[i];
-      if (it.status === 'newLow' || it.status === 'tieLow') c.deals++;
-      if (it.gal) c.gal++;
+      if (it.status === 'newLow' || it.status === 'tieLow') dealList.push(it);
+      if (it.gal) galList.push(it);
       if (c[it.status] != null) c[it.status]++;
       if (it.atLow) c.atLow++;
       if (it.status === 'newLow' && (it.lowAt || 0) >= now - WEEK) c.weekNew++;
@@ -516,6 +518,9 @@
       if (it.finalPrice > 0 && it.finalPrice <= 1000) c.cheap++;
       if (it.discount >= 100) c.free++;
     }
+    // 页签上的数字必须和点进去看到的一致：同样过一遍去噪和系列折叠
+    c.deals = collapseSeries(dropNoise(dealList), 3).length;
+    c.gal = collapseSeries(dropNoise(galList), 4).length;
     return c;
   }
 
