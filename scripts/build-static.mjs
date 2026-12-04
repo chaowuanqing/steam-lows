@@ -59,6 +59,7 @@ let days = 1;
 let itadCount = 0;
 let compact = [];
 let dataFile = null;
+let catalogCount = 0;
 
 if (!NO_DATA) {
   const latest = readJson(path.join(DATA, 'latest.json'), null);
@@ -92,6 +93,24 @@ if (!NO_DATA) {
   fs.mkdirSync(path.join(DIST, 'data'), { recursive: true });
   dataFile = path.join(DIST, 'data', 'latest.json');
   fs.writeFileSync(dataFile, JSON.stringify(outData));
+
+  // 全库目录（搜索兜底：能搜到没在打折的游戏）。没有就跳过，不影响别的
+  const catalogSrc = path.join(DATA, 'catalog.json');
+  if (fs.existsSync(catalogSrc)) {
+    const raw = readJson(catalogSrc, null);
+    if (raw && Array.isArray(raw.items) && raw.items.length) {
+      fs.writeFileSync(
+        path.join(DIST, 'data', 'catalog.json'),
+        JSON.stringify({
+          updatedAt: raw.updatedAt,
+          tag: raw.tag,
+          total: raw.total,
+          items: raw.items,
+        })
+      );
+      catalogCount = raw.items.length;
+    }
+  }
 }
 
 // ---------- 3. 改 index.html：相对路径 + 注入适配层 + 版本号 ----------
@@ -173,5 +192,6 @@ if (dataFile) {
   console.log('  数据             未打包（--no-data，运行时从线上取）');
 }
 console.log('  其他资源          已复制');
+if (catalogCount) console.log('  数据/目录       ' + catalogCount + ' 条（未打折也能搜到）');
 if (NO_DATA) console.log('用途：Capacitor 的 webDir（npx cap sync android）');
 else console.log('部署：把 dist/ 整目录推到仓库（或用 Actions 发 Pages）即可');

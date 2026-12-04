@@ -77,6 +77,44 @@
     };
   }
 
+  // 全库目录（含未打折的 galgame）：只在搜索落空时才懒加载，别拖慢首屏
+  var CATALOG = null;
+  var catalogPromise = null;
+
+  function loadCatalog() {
+    if (catalogPromise) return catalogPromise;
+    catalogPromise = fetch(DATA_BASE + 'data/catalog.json', { cache: 'default' })
+      .then(function (r) {
+        if (!r.ok) throw new Error('HTTP ' + r.status);
+        return r.json();
+      })
+      .then(function (j) {
+        CATALOG = (j.items || []).map(function (a) {
+          return {
+            appid: a[0], name: a[1], finalPrice: a[2],
+            discount: a[3] || 0, reviewPercent: a[4] || 0, reviewCount: a[5] || 0,
+            catalog: 1,
+          };
+        });
+        return CATALOG;
+      })
+      .catch(function () {
+        CATALOG = [];
+        return CATALOG;
+      });
+    return catalogPromise;
+  }
+
+  function catalogSearch(q, limit) {
+    if (!q) return { items: [], total: 0 };
+    return loadCatalog().then(function (items) {
+      if (!items.length) return { items: [], total: 0 };
+      var hits = Q.search(items, q).sort(function (a, b) { return (b._score || 0) - (a._score || 0); });
+      return { items: hits.slice(0, Math.max(1, Math.min(50, limit || 12))), total: hits.length };
+    });
+  }
+
+
   function buildList(p) {
     var r = Q.query({
       items: DATA.items.slice(),
@@ -135,6 +173,10 @@
 
     if (path === '/api/state') return json(buildState());
     if (path === '/api/list') return json(buildList(qs));
+    if (path === '/api/catalog-search') {
+      // 全库目录搜索是异步的（要懒加载 catalog.json），这里单独返回 Promise
+      return catalogSearch((qs.q || '').trim(), Number(qs.limit) || 12).then(json);
+    }
     if (path.indexOf('/api/game/') === 0) {
       var g = buildGame(Number(path.split('/')[3]));
       return g ? json(g) : json({ error: '没有这个游戏的数据' });

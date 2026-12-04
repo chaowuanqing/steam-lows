@@ -293,6 +293,33 @@
     el.innerHTML = h;
   }
 
+  /**
+   * 搜不到时的兜底：去「全库目录」里找（含没在打折的游戏）。
+   * 雷达只放特惠，但用户想搜什么游戏都应该有个交代。
+   */
+  async function showCatalogResults(q) {
+    const el = $('#empty');
+    try {
+      const d = await api('/api/catalog-search?q=' + encodeURIComponent(q) + '&limit=12');
+      if (!d.items || !d.items.length) return;
+      const rows = d.items
+        .map(
+          (it) => `<a class="off-sale-item" href="https://store.steampowered.com/app/${it.appid}/" target="_blank" rel="noopener">
+            <span class="osi-name">${esc(it.name)}</span>
+            <span class="osi-price">${it.discount > 0 ? '<b>-' + it.discount + '%</b> ' : ''}${money(it.finalPrice)}</span>
+          </a>`
+        )
+        .join('');
+      el.innerHTML =
+        `<h3>「${esc(q)}」现在没有特惠</h3>` +
+        `<p>雷达只收录<b>正在打折</b>的游戏。下面是在 Steam 库里搜到的同名作品，当前是原价，点进去能看到详情和心愿单。</p>` +
+        `<div class="off-sale-list">${rows}</div>`;
+      el.hidden = false;
+    } catch (e) {
+      // 兜底失败就保持原来的空状态文案
+    }
+  }
+
   async function load(reset = false) {
     if (S.tab === 'translate') return; // 屏幕翻译页不拉列表
     if (S.loading) return;
@@ -323,6 +350,7 @@
       S.items = reset ? data.items : S.items.concat(data.items);
       S.finished = S.items.length >= S.total || data.items.length === 0;
       renderList(!reset);
+      if (reset && S.q.trim() && S.total === 0) showCatalogResults(S.q.trim());
       if (S.tab === 'watch') renderWatch();
     } catch (e) {
       if (reset) $('#grid').innerHTML = '';

@@ -417,6 +417,32 @@ select#sort {
 .empty h3 { color: var(--text); margin: 0 0 8px; font-size: 16px; }
 .empty p { margin: 4px 0; font-size: 13px; line-height: 1.7; }
 
+/* 搜不到时兜底：全库目录里找到的「没在打折」的游戏 */
+.off-sale-list {
+  max-width: 560px;
+  margin: 16px auto 0;
+  text-align: left;
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  border-radius: 10px;
+  overflow: hidden;
+}
+.off-sale-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 14px;
+  color: var(--text);
+  text-decoration: none;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+  font-size: 13px;
+}
+.off-sale-item:last-child { border-bottom: 0; }
+.off-sale-item:hover { background: rgba(255, 255, 255, 0.05); }
+.osi-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.osi-price { color: var(--muted); flex: none; }
+.osi-price b { color: #a4d007; font-weight: 600; }
+
 .sentinel { height: 1px; }
 
 /* ---------- 详情弹窗 ---------- */

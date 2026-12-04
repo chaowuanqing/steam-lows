@@ -35,6 +35,7 @@ jobs:
           path: |
             data/archive.json
             data/latest.json
+            data/catalog.json
           key: steam-lows-archive-${{ github.run_id }}
           restore-keys: |
             steam-lows-archive-
@@ -42,6 +43,10 @@ jobs:
       - name: 抓取一轮（失败自动重试一次）
         run: |
           node scripts/refresh.mjs || (echo "第一次失败，等 90 秒重试" && sleep 90 && node scripts/refresh.mjs)
+
+      # 全库目录（含没打折的游戏）：搜索兜底用。抓失败不影响发版，跳过就行
+      - name: 抓全库目录（galgame 全库，可搜到原价游戏）
+        run: node scripts/build-catalog.mjs || echo "目录抓取失败，本次跳过（搜索仍可用，只是搜不到没打折的游戏）"
 
       - name: 打包静态站
         run: node scripts/build-static.mjs

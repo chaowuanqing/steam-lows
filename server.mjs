@@ -19,6 +19,7 @@ import {
   enrichNow,
   flushArchive,
   itadStatus,
+  searchCatalog,
 } from './lib/engine.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -142,6 +143,11 @@ const server = http.createServer(async (req, res) => {  const url = new URL(req.
       const ids = list.map((x) => x.appid);
       const r = await enrichNow(ids, { budget: ids.length });
       return sendJson(res, 200, { ...r, requested: ids.length, itad: itadStatus() });
+    }
+    if (p === '/api/catalog-search') {
+      // 全库目录搜索：雷达只放特惠，但用户想搜什么游戏都能搜到（没打折的标"未在特惠中"）
+      const q = url.searchParams.get('q') || '';
+      return sendJson(res, 200, searchCatalog(q, Number(url.searchParams.get('limit')) || 12));
     }
     if (p === '/api/list') {
       const q = Object.fromEntries(url.searchParams.entries());
