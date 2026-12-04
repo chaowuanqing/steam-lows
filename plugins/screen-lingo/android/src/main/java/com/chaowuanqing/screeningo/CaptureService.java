@@ -401,7 +401,10 @@ public class CaptureService extends Service {
             target.offset(region.left, region.top);
         }
 
-        final String source = best.text.trim();
+        final String source = best.text.trim()
+                .replace("\u300c", "").replace("\u300d", "")
+                .replace("\u300e", "").replace("\u300f", "")
+                .trim();
         final Rect cover = target;
         Translator.translate(this, source, (text, translated) -> {
             busy = false;

@@ -76,9 +76,11 @@ final class Translator {
                 out = null;
             }
             boolean ok = out != null && !out.trim().isEmpty();
-            final String result = ok ? out.trim() : ("【译】" + text);
-            if (ok) CACHE.put(text, result);
-            final boolean translated = ok;
+            String cleaned = ok ? clean(out) : null;
+            boolean usable = cleaned != null && !cleaned.isEmpty();
+            final String result = usable ? cleaned : ("【译】" + text);
+            if (usable) CACHE.put(text, result);
+            final boolean translated = usable;
             MAIN.post(() -> callback.onDone(result, translated));
         });
     }
@@ -122,7 +124,18 @@ final class Translator {
         }
     }
 
-    /** MyMemory 会把引号转成 HTML 实体，翻回来 */
+    /** MyMemory 会把多段结果用换行拼起来，还爱带一串无关的译名；只留第一行。 */
+    private static String clean(String raw) {
+        if (raw == null) return null;
+        String text = raw.replace("\r", "").trim();
+        int nl = text.indexOf('\n');
+        if (nl > 0) text = text.substring(0, nl).trim();
+        // 去掉首尾多余的引号/括号
+        text = text.replaceAll("^[「『\"'\\s]+", "").replaceAll("[」』\"'\\s]+$", "");
+        // 全角/半角混排的垃圾行：含大量空白分隔的单字，直接判不可用
+        if (text.matches("^(\\S{1,3}\\s+){4,}\\S{1,3}$")) return null;
+        return text.trim();
+    }
     private static String unescape(String text) {
         if (text == null) return null;
         return text.replace("&quot;", "\"")
