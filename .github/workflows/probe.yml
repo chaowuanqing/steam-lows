@@ -1,6 +1,6 @@
 name: 探针（决定全量目录怎么抓）
 
-# 只手动触发：跑一次，把「从 GitHub runner 能不能拿到全量商店 / applist / storesearch」打印出来
+# 只手动触发：看全量搜索的排序参数效果（决定目录先抓哪些游戏）
 on:
   workflow_dispatch: {}
 
@@ -20,33 +20,26 @@ jobs:
           const H = { 'User-Agent': UA, 'Accept-Language': 'zh-CN,zh;q=0.9' };
           const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 
-          async function probe(label, url) {
+          async function probe(label, qs) {
+            const url = 'https://store.steampowered.com/search/results/?' + qs + '&infinite=1&cc=cn&l=schinese';
             try {
               const r = await fetch(url, { headers: H });
               const t = await r.text();
-              const isJson = t.trim().startsWith('{');
-              let extra = '';
-              if (isJson) {
-                try {
-                  const j = JSON.parse(t);
-                  if (j.total_count != null) extra = `total_count=${j.total_count}`;
-                  else if (j.applist) extra = `apps=${j.applist.apps.length}`;
-                  else if (j.total != null) extra = `total=${j.total}`;
-                } catch {}
-              }
-              console.log(`[${label}] status=${r.status} json=${isJson} len=${t.length} ${extra}`);
-              if (!isJson) console.log(`   head: ${t.slice(0, 100).replace(/\s+/g, ' ')}`);
+              if (!t.trim().startsWith('{')) { console.log(`[${label}] status=${r.status} 非 JSON`); return; }
+              const j = JSON.parse(t);
+              const html = j.results_html || '';
+              const names = [...html.matchAll(/<span class="title">([\s\S]*?)<\/span>/g)].slice(0, 4).map(m => m[1].replace(/&amp;/g, '&'));
+              console.log(`[${label}] total=${j.total_count} 前几个: ${names.join(' | ')}`);
             } catch (e) {
-              console.log(`[${label}] 失败 ${e.message} ${e.cause && e.cause.code || ''}`);
+              console.log(`[${label}] 失败 ${e.message}`);
             }
-            await sleep(1500);
+            await sleep(1200);
           }
 
-          const base = 'https://store.steampowered.com/search/results/?query&start=0&count=100&infinite=1&cc=cn&l=schinese';
-          await probe('特惠（对照）', base + '&specials=1');
-          await probe('全量（无 specials）', base);
-          await probe('全量 category1=998', base + '&category1=998');
-          await probe('GetAppList v2 https', 'https://api.steampowered.com/ISteamApps/GetAppList/v2/');
-          await probe('GetAppList v2 http', 'http://api.steampowered.com/ISteamApps/GetAppList/v2/?format=json');
-          await probe('storesearch', 'https://store.steampowered.com/api/storesearch/?term=' + encodeURIComponent('千恋万花') + '&l=schinese&cc=cn');
+          const base = 'query&start=0&count=20&category1=998';
+          await probe('默认顺序', base);
+          await probe('Reviews_DESC', base + '&sort_by=Reviews_DESC');
+          await probe('Released_DESC', base + '&sort_by=Released_DESC');
+          await probe('Price_DESC', base + '&sort_by=Price_DESC');
+          await probe('Name_ASC', base + '&sort_by=Name_ASC');
           EOF
