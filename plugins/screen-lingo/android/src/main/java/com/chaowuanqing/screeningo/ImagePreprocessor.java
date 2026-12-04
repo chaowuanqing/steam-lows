@@ -15,7 +15,7 @@ import android.graphics.Paint;
  */
 final class ImagePreprocessor {
 
-    private static final int MAX_WIDTH = 2000;
+    private static final int MAX_WIDTH = 3000;
 
     private ImagePreprocessor() {}
 
@@ -25,8 +25,9 @@ final class ImagePreprocessor {
         int w = src.getWidth();
         int h = src.getHeight();
 
-        // 1. 放大：本来就很宽的就不再放，避免内存爆
-        float scale = w < MAX_WIDTH / 2 ? 2f : Math.max(1f, (float) MAX_WIDTH / w);
+        // 1. 放大：galgame 的对话行在横屏下只有 20px 左右，不放大 OCR 会认错字
+        float scale = 2f;
+        if (w * scale > MAX_WIDTH) scale = Math.max(1f, (float) MAX_WIDTH / w);
         Bitmap scaled = scale > 1.01f
                 ? Bitmap.createScaledBitmap(src, Math.round(w * scale), Math.round(h * scale), true)
                 : src;
