@@ -740,6 +740,19 @@ select#sort {
 /* 版本号 */
 .splash-ver { margin: 10px 0 0; font-size: 11px; letter-spacing: 2px; color: #4e5f70; }
 
+.splash-qq {
+  margin: 8px 0 0;
+  font-size: 13px;
+  color: #8fb8dd;
+  letter-spacing: .5px;
+}
+
+.splash-qq b {
+  color: #cfe6ff;
+  font-weight: 600;
+  letter-spacing: .5px;
+}
+
 /* 封面图全挂了时的占位 */
 .card-img.img-none, .detail-hero.img-none {
   background: linear-gradient(145deg, #17222e, #0d141b);
