@@ -211,12 +211,25 @@ final class Translator {
         }
     }
 
-    /** MyMemory 会把多段结果用换行拼起来，还爱带一串无关的译名；只留第一行。 */
+    /**
+     * 清理译文。
+     * 注意：**不能在这里只留第一行** —— 多行台词翻出来本身就是多行，
+     * 以前一刀切掉换行后面的内容，就是「多行只显示一行」的另一半原因。
+     * 现在的做法：去掉空行、每行 trim、最多留 3 行。
+     */
     private static String clean(String raw) {
         if (raw == null) return null;
         String text = raw.replace("\r", "").trim();
-        int nl = text.indexOf('\n');
-        if (nl > 0) text = text.substring(0, nl).trim();
+        StringBuilder sb = new StringBuilder();
+        int kept = 0;
+        for (String part : text.split("\n")) {
+            String line = part.trim();
+            if (line.isEmpty()) continue;
+            if (kept > 0) sb.append('\n');
+            sb.append(line);
+            if (++kept >= 3) break;
+        }
+        text = sb.toString();
         // 去掉首尾多余的引号/括号
         text = text.replaceAll("^[「『\"'\\s]+", "").replaceAll("[」』\"'\\s]+$", "");
         // 全角/半角混排的垃圾行：含大量空白分隔的单字，直接判不可用

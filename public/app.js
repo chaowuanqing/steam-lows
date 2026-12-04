@@ -16,7 +16,7 @@
   };
 
   const S = {
-    tab: 'all',
+    tab: 'deals',
     q: '',
     sort: 'smart',
     page: 1,
@@ -130,6 +130,7 @@
     $('#stat-tracked').textContent = a.gamesTracked || 0;
 
     $('#c-all').textContent = st.totalSpecials || 0;
+    $('#c-deals').textContent = c.deals || 0;
     $('#c-low').textContent = c.atLow || 0;
     $('#c-week').textContent = c.weekNew || 0;
     $('#c-popular').textContent = c.popular || 0;
@@ -158,7 +159,7 @@
       notice.className = 'notice';
       notice.innerHTML =
         '<b>档案正在建立（第 1 天）。</b>「史低 / 新史低」要拿历史价格来比，所以今天先把在售特惠全部存档 —— ' +
-        '现在看到的是<b>首次入档</b>，同一款游戏下次比上一次更便宜，就会被标成 <b>新史低</b>。' +
+        '默认这一页只显示<b>正处在史低</b>的游戏，其他的去「全部特惠」页签看。' +
         '<br>每天自动刷新一次，一周后就能看到第一份「本周新史低」清单。' +
         '<br>想<b>立刻</b>看到权威史低：点右上角 <b>⚙</b> 填一个免费的 IsThereAnyDeal key，卡片会带 <b>ITAD</b> 标签。';
     } else if ((c.newLow || 0) === 0) {
@@ -203,6 +204,7 @@
       hint = `史低 <b>${money(it.low)}</b>`;
     }
     hint += srcTag;
+    const dupNote = it.dupes ? `<span class="source-tag" title="Steam 上同名同折扣的其他条目已合并">同名合并 ${it.dupes}</span>` : '';
     const starred = !!watch[it.appid];
     const badgeStatus = isFree ? 'free' : it.status === 'normal' && it.atLow ? 'tieLow' : it.status;
     const badgeLabel = isFree ? '喜加一' : it.status === 'normal' && it.atLow ? '史低' : STATUS_LABEL[it.status] || '';
@@ -224,7 +226,7 @@
           <span class="price-now">${isFree ? '免费' : money(it.finalPrice)}</span>
           <span class="price-old">${money(it.originalPrice)}</span>
         </div>
-        <div class="low-hint"><span>${hint}</span>${atLow ? '' : ''}</div>
+        <div class="low-hint"><span>${hint}</span>${dupNote}</div>
       </div>
     </article>`;
   }
@@ -264,6 +266,10 @@
       h += '<p>评测数来自 Steam 搜索页，完整刷新一轮后这一页就有了。</p>';
     } else if (S.tab === 'cheap') {
       h += '<p>当前筛选下没有 ≤¥10 的游戏，放宽一下价格条件试试。</p>';
+    } else if (S.tab === 'deals') {
+      const days = S.state?.archive?.days || 1;
+      h += `<p>现在没有「正处在史低」的游戏。</p>`;
+      h += `<p>档案才第 ${days} 天，价格要多抓几轮才有得比 —— 没降价的不再往雷达上堆了，想看全部特惠点上面那个页签。</p>`;
     } else if (S.tab === 'week' || S.tab === 'low' || S.tab === 'tie' || S.tab === 'near') {
       const days = S.state?.archive?.days || 1;
       h += `<p>档案才第 ${days} 天，还没有能对比的历史价格。</p>`;
@@ -291,8 +297,10 @@
     if (S.finished) return;
     S.loading = true;
     try {
+      // 搜索时跨全部特惠搜（不然在「史低雷达」里搜一个没降价的游戏会搜不到）
+      const tabForQuery = S.q.trim() ? 'all' : S.tab;
       const q = new URLSearchParams({
-        tab: S.tab,
+        tab: tabForQuery,
         q: S.q,
         sort: S.sort,
         page: String(S.page),

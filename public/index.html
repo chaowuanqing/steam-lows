@@ -66,7 +66,8 @@
   </section>
 
   <nav class="tabs" id="tabs" role="tablist">
-    <button class="tab active" data-tab="all" role="tab">全部特惠 <i id="c-all">0</i></button>
+    <button class="tab active" data-tab="deals" role="tab">史低雷达 <i id="c-deals">0</i></button>
+    <button class="tab" data-tab="all" role="tab">全部特惠 <i id="c-all">0</i></button>
     <button class="tab" data-tab="low" role="tab">史低 <i id="c-low">0</i></button>
     <button class="tab" data-tab="week" role="tab">本周新史低 <i id="c-week">0</i></button>
     <button class="tab" data-tab="popular" role="tab">热门史低 <i id="c-popular">0</i></button>
@@ -80,7 +81,7 @@
   <section class="toolbar">
     <div class="search">
       <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path fill="currentColor" d="M15.5 14h-.79l-.28-.27a6.5 6.5 0 1 0-.7.7l.27.28v.79l5 4.99L20.49 19l-4.99-5Zm-6 0A4.5 4.5 0 1 1 14 9.5 4.5 4.5 0 0 1 9.5 14Z"/></svg>
-      <input id="search" type="search" placeholder="搜游戏名 / AppID" autocomplete="off">
+      <input id="search" type="search" placeholder="搜游戏名（中文/英文都行，支持少打字模糊搜）/ AppID" autocomplete="off">
     </div>
     <select id="sort" aria-label="排序">
       <option value="smart">智能排序</option>
@@ -215,7 +216,8 @@
 </footer>
 
 <script src="/splash.js?v=2"></script>
-<script src="/app.js?v=18"></script>
+<script src="/query.js?v=1"></script>
+<script src="/app.js?v=19"></script>
 <script src="/translate-ui.js?v=1"></script>
 <script src="/update-check.js?v=1"></script>
 </body>

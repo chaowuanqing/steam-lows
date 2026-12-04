@@ -97,6 +97,7 @@ final class OverlayBus {
     /**
      * 把译文贴在识别区域「上方」，落在 OCR 裁剪范围之外。
      * 这样不用为了避开自己而隐藏悬浮层 → 不会闪。
+     * 高度先量出来再定位：多行译文不能压到识别区域上（那会被下一帧 OCR 读到）。
      */
     static synchronized void showAbove(String text, Rect region) {
         if (!attached || windowManager == null) return;
@@ -112,6 +113,21 @@ final class OverlayBus {
 
         float dp = appContext.getResources().getDisplayMetrics().density;
         int width = Math.max(region.width(), 240);
+        int gap = Math.round(6 * dp);
+
+        // 按实际排版量高度（最多 4 行），这样多行译文也能整齐地贴在区域上方
+        int measured;
+        try {
+            subtitleView.measure(
+                    View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
+                    View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
+            measured = Math.max(subtitleView.getMeasuredHeight(), Math.round(24 * dp));
+        } catch (Exception e) {
+            int lines = 1;
+            for (int i = 0; i < text.length(); i++) if (text.charAt(i) == '\n') lines++;
+            measured = Math.round((24 * Math.min(lines, 4) + 12) * dp);
+        }
+
         WindowManager.LayoutParams params = new WindowManager.LayoutParams(
                 width,
                 WindowManager.LayoutParams.WRAP_CONTENT,
@@ -120,8 +136,8 @@ final class OverlayBus {
                 PixelFormat.TRANSLUCENT);
         params.gravity = Gravity.TOP | Gravity.START;
         params.x = Math.max(0, region.left);
-        // 往上放：留出两行的高度，保证整块都在识别区域之外
-        params.y = Math.max(0, region.top - Math.round(64 * dp));
+        // 整个字幕条都放在识别区域上方；上面确实放不下时允许压住区域一点点
+        params.y = Math.max(0, region.top - gap - measured);
 
         try {
             if (subtitleView.getParent() == null) {

@@ -19,6 +19,27 @@
   var RANK = { newLow: 0, tieLow: 1, nearLow: 2, first: 3, normal: 4 };
   var WEEK = 7 * 86400000;
 
+  // 查询逻辑（去重 / 筛选 / 中文+模糊搜索 / 排序）都在这份共用模块里，
+  // 和本地后端的 lib/engine.mjs 用同一套代码，保证线上搜到的和本地一样。
+  // 万一 query.js 没加载成功（老缓存），退化成一个"只分页"的兜底，页面不至于白屏。
+  var Q = window.SZQuery || {
+    query: function (p) {
+      var items = (p.items || []).slice();
+      var pageSize = Math.min(120, Math.max(12, Number(p.pageSize) || 48));
+      var page = Math.max(1, Number(p.page) || 1);
+      return { items: items.slice((page - 1) * pageSize, page * pageSize), total: items.length, page: page, pageSize: pageSize };
+    },
+    counts: function (items) {
+      var c = { all: (items || []).length, deals: 0, newLow: 0, tieLow: 0, nearLow: 0, first: 0, atLow: 0, weekNew: 0, popular: 0, cheap: 0, free: 0 };
+      for (var i = 0; i < (items || []).length; i++) {
+        var it = items[i];
+        if (c[it.status] != null) c[it.status]++;
+        if (it.atLow) c.atLow++;
+      }
+      return c;
+    },
+  };
+
   function json(obj) {
     return new Response(JSON.stringify(obj), {
       status: 200,
@@ -34,17 +55,8 @@
 
   function buildState() {
     var items = DATA.items;
-    var c = { newLow: 0, tieLow: 0, nearLow: 0, first: 0, normal: 0, atLow: 0, weekNew: 0, popular: 0, cheap: 0, free: 0 };
-    var now = Date.now();
-    for (var i = 0; i < items.length; i++) {
-      var it = items[i];
-      c[it.status] = (c[it.status] || 0) + 1;
-      if (it.atLow) c.atLow++;
-      if (it.status === 'newLow' && (it.lowAt || 0) >= now - WEEK) c.weekNew++;
-      if ((it.reviewCount || 0) >= 1000) c.popular++;
-      if (it.finalPrice > 0 && it.finalPrice <= 1000) c.cheap++;
-      if (it.discount >= 100) c.free++;
-    }
+    // 口径和列表一致：先同名去重，再统计（否则卡片数对不上 tab 上的数字）
+    var c = Q.counts(items);
     return {
       updatedAt: DATA.updatedAt,
       currency: DATA.currency || 'CNY',
@@ -66,61 +78,22 @@
   }
 
   function buildList(p) {
-    var items = DATA.items.slice();
-    var tab = p.tab || 'all';
-    var q = (p.q || '').trim().toLowerCase();
-    var sort = p.sort || 'smart';
-    var minDiscount = Number(p.minDiscount || 0);
-    var maxPrice = Number(p.maxPrice || 0);
-
-    if (q) {
-      var words = q.split(/\s+/);
-      items = items.filter(function (it) {
-        var hay = (it.name + ' ' + it.appid).toLowerCase();
-        return words.every(function (w) { return hay.indexOf(w) >= 0; });
-      });
-    }
-    if (minDiscount > 0) items = items.filter(function (it) { return it.discount >= minDiscount; });
-    if (maxPrice > 0) items = items.filter(function (it) { return it.finalPrice <= maxPrice * 100; });
-
-    if (tab === 'low') items = items.filter(function (it) { return it.atLow === true; });
-    else if (tab === 'week') items = items.filter(function (it) { return it.status === 'newLow' && (it.lowAt || 0) >= Date.now() - WEEK; });
-    else if (tab === 'tie') items = items.filter(function (it) { return it.status === 'tieLow'; });
-    else if (tab === 'near') items = items.filter(function (it) { return it.status === 'nearLow'; });
-    else if (tab === 'popular') items = items.filter(function (it) { return (it.reviewCount || 0) >= 1000; });
-    else if (tab === 'cheap') items = items.filter(function (it) { return it.finalPrice > 0 && it.finalPrice <= 1000; });
-    else if (tab === 'free') items = items.filter(function (it) { return it.discount >= 100 || (it.finalPrice === 0 && it.discount >= 99); });
-
-    if (tab === 'popular') {
-      items.sort(function (a, b) {
-        return (b.atLow ? 1 : 0) - (a.atLow ? 1 : 0) || b.discount - a.discount || (b.reviewCount || 0) - (a.reviewCount || 0);
-      });
-    } else if (tab === 'cheap' || tab === 'free') {
-      if (sort === 'price') items.sort(function (a, b) { return a.finalPrice - b.finalPrice || b.discount - a.discount; });
-      else items.sort(function (a, b) { return tier(a) - tier(b) || a.finalPrice - b.finalPrice || b.discount - a.discount; });
-    } else if (sort === 'discount') items.sort(function (a, b) { return b.discount - a.discount || a.finalPrice - b.finalPrice; });
-    else if (sort === 'price') items.sort(function (a, b) { return a.finalPrice - b.finalPrice; });
-    else if (sort === 'newest') items.sort(function (a, b) { return (b.lowAt || 0) - (a.lowAt || 0); });
-    else if (sort === 'review') items.sort(function (a, b) { return (b.reviewPercent || 0) - (a.reviewPercent || 0); });
-    else if (sort === 'name') items.sort(function (a, b) { return a.name.localeCompare(b.name, 'zh-CN'); });
-    else {
-      items.sort(function (a, b) {
-        return (RANK[a.status] || 9) - (RANK[b.status] || 9) || tier(a) - tier(b) ||
-          b.discount * (0.45 + 0.55 * ((b.reviewPercent || 60) / 100)) - a.discount * (0.45 + 0.55 * ((a.reviewPercent || 60) / 100));
-      });
-    }
-
-    var pageSize = Math.min(120, Math.max(12, Number(p.pageSize) || 48));
-    var page = Math.max(1, Number(p.page) || 1);
-    return {
-      items: items.slice((page - 1) * pageSize, page * pageSize),
-      total: items.length,
-      page: page,
-      pageSize: pageSize,
-      updatedAt: DATA.updatedAt,
-      currency: DATA.currency,
-      currencySymbol: DATA.currencySymbol,
-    };
+    var r = Q.query({
+      items: DATA.items.slice(),
+      tab: p.tab || 'deals',
+      q: p.q || '',
+      sort: p.sort || 'smart',
+      minDiscount: p.minDiscount || 0,
+      maxPrice: p.maxPrice || 0,
+      onlyWithLow: p.onlyWithLow === '1' || p.onlyWithLow === true,
+      page: p.page,
+      pageSize: p.pageSize,
+      now: Date.now(),
+    });
+    r.updatedAt = DATA.updatedAt;
+    r.currency = DATA.currency;
+    r.currencySymbol = DATA.currencySymbol;
+    return r;
   }
 
   function buildGame(appid) {

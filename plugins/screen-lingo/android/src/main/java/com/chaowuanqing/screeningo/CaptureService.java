@@ -26,6 +26,8 @@ import android.util.DisplayMetrics;
 import androidx.core.app.NotificationCompat;
 import androidx.core.app.ServiceCompat;
 
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 
 /**
@@ -368,40 +370,86 @@ public class CaptureService extends Service {
             return;
         }
 
-        // 只翻「最长的那一行」：galgame 里台词最长，人名/拟声词短句翻出来容易变胡说
-        OcrEngine.Line best = null;
+        // 收集「像台词的行」：有假名、长度够
+        List<OcrEngine.Line> cand = new ArrayList<>();
         for (OcrEngine.Line line : lines) {
             String t = line.text == null ? "" : line.text.trim();
-            if (t.length() < 4) continue;
+            if (t.length() < 2) continue;
             if (!hasKana(t)) continue;   // 没有假名 = 不是日文（多半是我们自己的译文）
-            if (best == null || t.length() > best.text.trim().length()) best = line;
+            cand.add(line);
         }
-        if (best == null) {
+        if (cand.isEmpty()) {
             busy = false;
             OverlayBus.hideSubtitle();
             return;
         }
+        Collections.sort(cand, (a, b) -> a.box.top - b.box.top);
 
-        Rect target = region;
-        if (best.box != null) {
-            target = new Rect(best.box);
-            target.offset(region.left, region.top);
+        /*
+         * 以前只翻「最长的那一行」，结果 galgame 里一句台词被排成两三行时，译文只剩半句。
+         * 现在按「竖直方向挨得够近」把同一对话框的换行归成一组，拼成整段再翻。
+         */
+        List<List<OcrEngine.Line>> groups = new ArrayList<>();
+        List<OcrEngine.Line> cur = new ArrayList<>();
+        for (OcrEngine.Line line : cand) {
+            if (cur.isEmpty()) {
+                cur.add(line);
+                continue;
+            }
+            OcrEngine.Line prev = cur.get(cur.size() - 1);
+            int h = Math.max(1, Math.min(prev.box.height(), line.box.height()));
+            int gap = line.box.top - prev.box.bottom;
+            // 行距不超过 0.9 行高 → 同一段；一段最多 4 行（再多就超出对话框了）
+            if (gap <= Math.round(h * 0.9f) && cur.size() < 4) cur.add(line);
+            else {
+                groups.add(cur);
+                cur = new ArrayList<>();
+                cur.add(line);
+            }
+        }
+        if (!cur.isEmpty()) groups.add(cur);
+
+        // 挑「总字数最多」的那一组：galgame 里台词永远比人名/按钮长
+        List<OcrEngine.Line> best = groups.get(0);
+        int bestLen = -1;
+        for (List<OcrEngine.Line> g : groups) {
+            int n = 0;
+            for (OcrEngine.Line l : g) n += l.text.trim().length();
+            if (n > bestLen) {
+                bestLen = n;
+                best = g;
+            }
         }
 
-        final String source = best.text.trim()
+        StringBuilder sb = new StringBuilder();
+        Rect union = null;
+        for (OcrEngine.Line l : best) {
+            String t = l.text.trim();
+            if (t.isEmpty()) continue;
+            // 日文的换行是句子中间断开，直接拼（不加空格），翻出来才连贯
+            sb.append(t);
+            Rect b = new Rect(l.box);
+            b.offset(region.left, region.top);
+            if (union == null) union = b;
+            else union.union(b);
+            if (sb.length() > 240) break;
+        }
+        Rect target = union == null ? region : union;
+
+        final String source = sb.toString()
                 .replace("\u300c", "").replace("\u300d", "")
                 .replace("\u300e", "").replace("\u300f", "")
                 .trim();
         final Rect cover = target;
         if (!source.equals(lastLogged)) {
             lastLogged = source;
-            RunLog.add(this, "OCR:" + brief(source));
+            RunLog.add(this, "OCR(" + best.size() + "行):" + brief(source));
         }
         Translator.translate(this, source, (text, translated) -> {
             busy = false;
             lastTranslated = translated;
             RunLog.add(this, "译[" + Translator.lastEngine + "]:" + brief(text));
-            // 只盖住这一行，透明底 + 白字黑边
+            // 贴在识别区域上方，透明底 + 白字黑边（多行也能显示）
             if (translated) {
                 OverlayBus.showAbove(text, region);
             } else {
