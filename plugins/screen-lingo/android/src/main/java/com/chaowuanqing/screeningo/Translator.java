@@ -84,54 +84,53 @@ final class Translator {
     }
 
     /**
-     * 不用 key 的翻译：先试微软 Edge 的免费接口（国内一般能通），
-     * 不行再试 Google 的 gtx 接口。都失败就返回 null，上层退回显示原文。
+     * 不用 key 的翻译：先用 MyMemory（实测国内可达、日→中质量够用），
+     * 不行再退 Google gtx（国内多半不通，国外可用）。
      */
     private static String requestFree(String text) {
-        String out = edgeTranslate(text);
+        String out = myMemoryTranslate(text);
         if (out != null && !out.trim().isEmpty()) return out;
         return googleTranslate(text);
     }
 
-    /** 微软 Edge 翻译：先拿一个匿名 token，再调 translate 接口。 */
-    private static String edgeTranslate(String text) {
-        HttpURLConnection tokenConn = null;
+    /**
+     * MyMemory 免费接口：不需要 key，匿名每天约 1000 词配额（填邮箱可到 1 万）。
+     * 返回 {"responseData":{"translatedText":"…"},"responseStatus":200}
+     */
+    private static String myMemoryTranslate(String text) {
+        HttpURLConnection conn = null;
         try {
-            URL url = new URL("https://edge.microsoft.com/translate/auth");
-            tokenConn = (HttpURLConnection) url.openConnection();
-            tokenConn.setConnectTimeout(5000);
-            tokenConn.setReadTimeout(6000);
-            tokenConn.setRequestMethod("GET");
-            tokenConn.setRequestProperty("User-Agent", "Mozilla/5.0");
-            if (tokenConn.getResponseCode() >= 400) return null;
-            String token = readAll(tokenConn.getInputStream()).trim();
-            if (token.isEmpty()) return null;
-
-            URL api = new URL("https://api-edge.cognitive.microsofttranslator.com/translate"
-                    + "?api-version=3.0&from=ja&to=zh-Hans");
-            HttpURLConnection conn = (HttpURLConnection) api.openConnection();
-            conn.setConnectTimeout(6000);
+            String q = java.net.URLEncoder.encode(text, "UTF-8");
+            URL url = new URL("https://api.mymemory.translated.net/get?q=" + q + "&langpair=ja|zh-CN");
+            conn = (HttpURLConnection) url.openConnection();
+            conn.setConnectTimeout(5000);
             conn.setReadTimeout(12000);
-            conn.setRequestMethod("POST");
-            conn.setRequestProperty("Authorization", "Bearer " + token);
-            conn.setRequestProperty("Content-Type", "application/json");
+            conn.setRequestMethod("GET");
             conn.setRequestProperty("User-Agent", "Mozilla/5.0");
-            conn.setDoOutput(true);
-
-            org.json.JSONArray body = new org.json.JSONArray();
-            body.put(new JSONObject().put("Text", text));
-            try (OutputStream os = conn.getOutputStream()) {
-                os.write(body.toString().getBytes(StandardCharsets.UTF_8));
-            }
             if (conn.getResponseCode() >= 400) return null;
 
-            org.json.JSONArray arr = new org.json.JSONArray(readAll(conn.getInputStream()));
-            return arr.getJSONObject(0).getJSONArray("translations").getJSONObject(0).getString("text");
+            JSONObject json = new JSONObject(readAll(conn.getInputStream()));
+            if (json.optInt("responseStatus", 200) != 200) return null;
+            Object data = json.opt("responseData");
+            if (!(data instanceof JSONObject)) return null;
+            String out = ((JSONObject) data).optString("translatedText", "");
+            return unescape(out);
         } catch (Exception e) {
             return null;
         } finally {
-            if (tokenConn != null) tokenConn.disconnect();
+            if (conn != null) conn.disconnect();
         }
+    }
+
+    /** MyMemory 会把引号转成 HTML 实体，翻回来 */
+    private static String unescape(String text) {
+        if (text == null) return null;
+        return text.replace("&quot;", "\"")
+                .replace("&#39;", "'")
+                .replace("&apos;", "'")
+                .replace("&amp;", "&")
+                .replace("&lt;", "<")
+                .replace("&gt;", ">");
     }
 
     /** Google gtx：老牌免费接口，返回嵌套数组。 */

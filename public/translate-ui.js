@@ -153,7 +153,9 @@
         endpointEl.value = c.endpoint || '';
         modelEl.value = c.model || '';
         if (cfgStatusEl) {
-          cfgStatusEl.textContent = c.hasKey ? '本地模型就绪（已填 Key）' : '未填 Key：走免费接口（可能不稳定）';
+          cfgStatusEl.textContent = c.hasKey
+            ? '已填 Key：翻译走你的接口'
+            : '未填 Key：用免费接口（每天约 1000 词，玩得多建议填 Key）';
         }
         if (keyEl) keyEl.placeholder = c.hasKey ? '已保存（留空=不改）' : 'sk-...';
       })
