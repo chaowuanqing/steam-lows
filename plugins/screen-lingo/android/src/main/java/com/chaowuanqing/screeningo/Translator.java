@@ -86,13 +86,98 @@ final class Translator {
     }
 
     /**
-     * 不用 key 的翻译：先用 MyMemory（实测国内可达、日→中质量够用），
-     * 不行再退 Google gtx（国内多半不通，国外可用）。
+     * 不用 key 的翻译：优先 Bing 中国站（实测质量最好），
+     * 不行退 MyMemory，再不行退 Google（国内通常不通）。
      */
     private static String requestFree(String text) {
-        String out = myMemoryTranslate(text);
+        String out = bingTranslate(text);
+        if (out != null && !out.trim().isEmpty()) return out;
+        out = myMemoryTranslate(text);
         if (out != null && !out.trim().isEmpty()) return out;
         return googleTranslate(text);
+    }
+
+    // ---- Bing 会话缓存：IG / IID / token，10 分钟内复用 ----
+    private static volatile String bingIg;
+    private static volatile String bingIid;
+    private static volatile String bingToken;
+    private static volatile String bingKey;
+    private static volatile long bingAt;
+    private static final String UA =
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
+
+    private static synchronized boolean bingSession() {
+        if (bingToken != null && System.currentTimeMillis() - bingAt < 10 * 60 * 1000L) return true;
+        HttpURLConnection conn = null;
+        try {
+            java.net.CookieManager cookies = new java.net.CookieManager();
+            java.net.CookieHandler.setDefault(cookies);
+
+            conn = (HttpURLConnection) new URL("https://cn.bing.com/translator").openConnection();
+            conn.setConnectTimeout(6000);
+            conn.setReadTimeout(10000);
+            conn.setRequestProperty("User-Agent", UA);
+            conn.setRequestProperty("Accept-Language", "zh-CN,zh;q=0.9");
+            if (conn.getResponseCode() >= 400) return false;
+            String html = readAll(conn.getInputStream());
+
+            java.util.regex.Matcher ig =
+                    java.util.regex.Pattern.compile("IG:\"([^\"]+)\"").matcher(html);
+            java.util.regex.Matcher iid =
+                    java.util.regex.Pattern.compile("data-iid=\"([^\"]+)\"").matcher(html);
+            java.util.regex.Matcher abuse = java.util.regex.Pattern
+                    .compile("params_AbusePreventionHelper\\s*=\\s*\\[([0-9]+),\"([^\"]+)\"")
+                    .matcher(html);
+            if (!ig.find() || !iid.find() || !abuse.find()) return false;
+
+            bingIg = ig.group(1);
+            bingIid = iid.group(1);
+            bingKey = abuse.group(1);
+            bingToken = abuse.group(2);
+            bingAt = System.currentTimeMillis();
+            return true;
+        } catch (Exception e) {
+            return false;
+        } finally {
+            if (conn != null) conn.disconnect();
+        }
+    }
+
+    /** Bing 中国站：页面里取 IG/IID/token，再调 ttranslatev3。质量比 MyMemory 好一档。 */
+    private static String bingTranslate(String text) {
+        if (!bingSession()) return null;
+        HttpURLConnection conn = null;
+        try {
+            String url = "https://cn.bing.com/ttranslatev3?isVertical=1&&IG=" + bingIg + "&IID=" + bingIid + ".1";
+            conn = (HttpURLConnection) new URL(url).openConnection();
+            conn.setConnectTimeout(6000);
+            conn.setReadTimeout(12000);
+            conn.setRequestMethod("POST");
+            conn.setDoOutput(true);
+            conn.setRequestProperty("Content-Type", "application/x-www-form-urlencoded");
+            conn.setRequestProperty("User-Agent", UA);
+            conn.setRequestProperty("Referer", "https://cn.bing.com/translator");
+            conn.setRequestProperty("Accept-Language", "zh-CN,zh;q=0.9");
+
+            String body = "fromLang=ja&to=zh-Hans&text=" + java.net.URLEncoder.encode(text, "UTF-8")
+                    + "&token=" + java.net.URLEncoder.encode(bingToken, "UTF-8")
+                    + "&key=" + bingKey;
+            try (OutputStream os = conn.getOutputStream()) {
+                os.write(body.getBytes(StandardCharsets.UTF_8));
+            }
+
+            if (conn.getResponseCode() >= 400) {
+                bingToken = null;
+                return null;
+            }
+            JSONArray arr = new JSONArray(readAll(conn.getInputStream()));
+            return arr.getJSONObject(0).getJSONArray("translations").getJSONObject(0).getString("text");
+        } catch (Exception e) {
+            bingToken = null;
+            return null;
+        } finally {
+            if (conn != null) conn.disconnect();
+        }
     }
 
     /**
