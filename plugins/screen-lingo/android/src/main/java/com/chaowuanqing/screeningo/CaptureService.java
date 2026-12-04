@@ -51,16 +51,18 @@ public class CaptureService extends Service {
     static volatile int ocrRuns;
     static volatile int lastLines;
     static volatile int lastRaw;
+    static volatile boolean lastTranslated;
     static volatile String lastError;
 
     static String debugInfo() {
-        return captureInfo() + " · " + frames + "帧/" + ocrRuns + "次OCR/" + lastRaw + "字/" + lastLines + "行"
+        return captureSize2() + " · " + frames + "帧/" + ocrRuns + "次OCR/" + lastRaw + "字/" + lastLines + "行"
+                + (lastTranslated ? " · 已翻译" : " · 未接翻译")
                 + (lastError == null ? "" : " · " + lastError);
     }
 
     private static volatile String captureSize = "";
 
-    static String captureInfo() {
+    static String captureSize2() {
         return captureSize.isEmpty() ? "未建屏" : captureSize;
     }
 
@@ -101,6 +103,8 @@ public class CaptureService extends Service {
     private long lastStartAt = 0;
     private int lastSignature = 0;
     private boolean busy = false;
+    private boolean suppressing = false;
+    private long suppressAt = 0;
 
     @Override
     public IBinder onBind(Intent intent) {
@@ -300,9 +304,22 @@ public class CaptureService extends Service {
 
         try {
             long now = SystemClock.elapsedRealtime();
-            if (busy || now - lastOcrAt < MIN_INTERVAL_MS || now - lastStartAt < MIN_START_GAP_MS) {
+            if (busy || now - lastOcrAt < MIN_INTERVAL_MS) return;
+
+            /*
+             * 译文是盖在原文上的，如果直接截，下一帧会把「我们自己画的字」也 OCR 进去，
+             * 越滚越乱。所以：先把悬浮层藏起来 → 等下一帧（不含译文）→ 用这一帧 → 立刻显示回来。
+             * 藏的时间只有一两帧（约 30–60ms），基本看不出来。
+             */
+            if (!suppressing) {
+                suppressing = true;
+                suppressAt = now;
+                OverlayBus.setSuppressed(true);
                 return;
             }
+            if (now - suppressAt < 60) return;   // 等一帧干净的
+            suppressing = false;
+            OverlayBus.setSuppressed(false);
 
             Bitmap full = imageToBitmap(image);
             if (full == null) return;
@@ -322,6 +339,8 @@ public class CaptureService extends Service {
             runOcr(crop, region);
         } catch (Exception e) {
             busy = false;
+            suppressing = false;
+            OverlayBus.setSuppressed(false);
         } finally {
             // 关服务时 reader 已经关了，这里 close 会抛 IllegalStateException，
             // 不裹住的话异常会从帧回调线程冒出去 → 整个进程崩溃（就是「点停止闪退」）
@@ -349,28 +368,31 @@ public class CaptureService extends Service {
     }
 
     private void finishOcr(List<OcrEngine.Line> lines, int rawChars, Rect region) {
-        try {
-            ocrRuns++;
-            lastRaw = rawChars;
-            lastLines = lines.size();
+        ocrRuns++;
+        lastRaw = rawChars;
+        lastLines = lines.size();
 
-            if (lines.isEmpty()) {
-                OverlayBus.showSubtitle("（没认出文字：区域可能没框住对话框）", region);
-                return;
-            }
-
-            StringBuilder sb = new StringBuilder();
-            int lineCount = 0;
-            for (OcrEngine.Line line : lines) {
-                if (lineCount > 0) sb.append('\n');
-                sb.append(TranslateEngine.translate(line.text));
-                lineCount++;
-                if (lineCount >= 4) break;
-            }
-            OverlayBus.showSubtitle(sb.toString(), region);
-        } finally {
+        if (lines.isEmpty()) {
             busy = false;
+            OverlayBus.showCover("（没认出文字）", region);
+            return;
         }
+
+        StringBuilder sb = new StringBuilder();
+        int lineCount = 0;
+        for (OcrEngine.Line line : lines) {
+            if (lineCount > 0) sb.append('\n');
+            sb.append(line.text);
+            lineCount++;
+            if (lineCount >= 3) break;
+        }
+
+        final String source = sb.toString();
+        Translator.translate(this, source, (text, translated) -> {
+            busy = false;
+            lastTranslated = translated;
+            OverlayBus.showCover(text, region);
+        });
     }
 
     private Rect regionPixels(int width, int height) {

@@ -940,3 +940,32 @@ select#sort {
   border-color: rgba(102, 192, 244, .45);
   background: linear-gradient(180deg, rgba(102, 192, 244, .16), rgba(26, 159, 255, .06));
 }
+
+.update-bar {
+  margin: 8px 16px 0;
+  padding: 10px 14px;
+  border-radius: 10px;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: #cfe6ff;
+  background: rgba(26, 159, 255, .12);
+  border: 1px solid rgba(102, 192, 244, .35);
+}
+
+.update-bar b {
+  color: #fff;
+}
+
+.tr-crash {
+  margin: 8px 0 0;
+  max-height: 220px;
+  overflow: auto;
+  padding: 10px;
+  font-size: 11px;
+  line-height: 1.5;
+  color: #ffb3a0;
+  background: #0b1017;
+  border-radius: 8px;
+  white-space: pre-wrap;
+  word-break: break-all;
+}

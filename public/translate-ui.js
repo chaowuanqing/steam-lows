@@ -15,6 +15,13 @@
   var stopBtn = document.getElementById('tr-stop');
   var capBtn = document.getElementById('tr-cap');
   var capStopBtn = document.getElementById('tr-cap-stop');
+  var endpointEl = document.getElementById('tr-endpoint');
+  var keyEl = document.getElementById('tr-key');
+  var modelEl = document.getElementById('tr-model');
+  var saveBtn = document.getElementById('tr-save');
+  var cfgStatusEl = document.getElementById('tr-cfg-status');
+  var crashBox = document.getElementById('tr-crash-box');
+  var crashEl = document.getElementById('tr-crash');
 
   var DEALS_NODES = ['.tabs', '.toolbar', '.stats', '#grid', '#empty', '.sentinel', '#btn-more', '#notice'];
   var TOP_NODES = ['#btn-export', '#btn-refresh', '#btn-settings'];
@@ -62,7 +69,14 @@
     Array.prototype.forEach.call(switcher.querySelectorAll('.mode-btn'), function (b) {
       b.classList.toggle('active', b.dataset.mode === mode);
     });
-    if (translate) refresh();
+    if (translate) {
+      refresh();
+      var p = plugin();
+      if (p) {
+        loadConfig(p);
+        loadCrash(p);
+      }
+    }
   }
 
   switcher.addEventListener('click', function (e) {
@@ -135,6 +149,55 @@
       }
       fn(p);
     };
+  }
+
+  function loadConfig(p) {
+    if (!endpointEl) return;
+    p.getTranslateConfig()
+      .then(function (c) {
+        endpointEl.value = c.endpoint || '';
+        modelEl.value = c.model || '';
+        if (cfgStatusEl) {
+          cfgStatusEl.textContent = c.hasKey ? '翻译已启用' : '还没填 Key：只显示日文原文';
+        }
+        if (keyEl) keyEl.placeholder = c.hasKey ? '已保存（留空=不改）' : 'sk-...';
+      })
+      .catch(function () {});
+  }
+
+  function loadCrash(p) {
+    if (!crashBox) return;
+    p.getLastCrash()
+      .then(function (r) {
+        if (r && r.text && r.text.trim()) {
+          crashBox.hidden = false;
+          crashEl.textContent = r.text;
+        }
+      })
+      .catch(function () {});
+  }
+
+  if (saveBtn) {
+    saveBtn.addEventListener(
+      'click',
+      guard(function (p) {
+        var payload = {
+          endpoint: endpointEl ? endpointEl.value.trim() : '',
+          model: modelEl ? modelEl.value.trim() : '',
+        };
+        var typed = keyEl ? keyEl.value.trim() : '';
+        if (typed) payload.apiKey = typed;
+        p.setTranslateConfig(payload)
+          .then(function () {
+            if (cfgStatusEl) cfgStatusEl.textContent = '已保存';
+            if (keyEl) keyEl.value = '';
+            loadConfig(p);
+          })
+          .catch(function (e) {
+            if (cfgStatusEl) cfgStatusEl.textContent = '保存失败：' + (e && e.message ? e.message : e);
+          });
+      })
+    );
   }
 
   if (capBtn) {

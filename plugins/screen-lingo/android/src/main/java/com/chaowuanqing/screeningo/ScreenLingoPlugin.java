@@ -29,6 +29,78 @@ import com.getcapacitor.annotation.CapacitorPlugin;
 @CapacitorPlugin(name = "ScreenLingo")
 public class ScreenLingoPlugin extends Plugin {
 
+    @Override
+    public void load() {
+        installCrashHandler();
+    }
+
+    /** 闪退查不到原因时，至少把崩溃栈落到文件里，下次能读出来。 */
+    private void installCrashHandler() {
+        final Thread.UncaughtExceptionHandler previous = Thread.getDefaultUncaughtExceptionHandler();
+        Thread.setDefaultUncaughtExceptionHandler((thread, error) -> {
+            try {
+                java.io.File file = new java.io.File(getContext().getFilesDir(), "last-crash.txt");
+                java.io.StringWriter buffer = new java.io.StringWriter();
+                error.printStackTrace(new java.io.PrintWriter(buffer));
+                java.io.FileWriter writer = new java.io.FileWriter(file, false);
+                writer.write(new java.util.Date().toString() + " · " + thread.getName() + "\n" + buffer);
+                writer.close();
+            } catch (Throwable ignored) {
+                // 连崩溃都写不下来就算了
+            }
+            if (previous != null) previous.uncaughtException(thread, error);
+        });
+    }
+
+    @PluginMethod
+    public void getLastCrash(PluginCall call) {
+        JSObject ret = new JSObject();
+        try {
+            java.io.File file = new java.io.File(getContext().getFilesDir(), "last-crash.txt");
+            if (!file.exists()) {
+                ret.put("text", "");
+                call.resolve(ret);
+                return;
+            }
+            java.io.BufferedReader reader = new java.io.BufferedReader(new java.io.FileReader(file));
+            StringBuilder sb = new StringBuilder();
+            String line;
+            while ((line = reader.readLine()) != null) sb.append(line).append('\n');
+            reader.close();
+            ret.put("text", sb.toString());
+        } catch (Exception e) {
+            ret.put("text", "读取失败：" + e.getMessage());
+        }
+        call.resolve(ret);
+    }
+
+    @PluginMethod
+    public void getTranslateConfig(PluginCall call) {
+        JSObject ret = new JSObject();
+        ret.put("endpoint", Translator.endpoint(getContext()));
+        ret.put("model", Translator.model(getContext()));
+        ret.put("hasKey", !Translator.apiKey(getContext()).isEmpty());
+        call.resolve(ret);
+    }
+
+    @PluginMethod
+    public void setTranslateConfig(PluginCall call) {
+        String endpoint = call.getString("endpoint", "");
+        String model = call.getString("model", "");
+        android.content.SharedPreferences.Editor editor = Translator.prefs(getContext()).edit();
+        editor.putString("endpoint", endpoint == null ? "" : endpoint.trim());
+        editor.putString("model", model == null ? "" : model.trim());
+        // 只有真的传了 key 才覆盖，否则「只改接口地址」会把已存的 key 清掉
+        if (call.hasOption("apiKey")) {
+            String key = call.getString("apiKey", "");
+            editor.putString("apiKey", key == null ? "" : key.trim());
+        }
+        editor.apply();
+        JSObject ret = new JSObject();
+        ret.put("ok", true);
+        call.resolve(ret);
+    }
+
     @PluginMethod
     public void status(PluginCall call) {
         JSObject ret = new JSObject();

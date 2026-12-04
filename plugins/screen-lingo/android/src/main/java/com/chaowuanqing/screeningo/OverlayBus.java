@@ -93,6 +93,50 @@ final class OverlayBus {
         canvasView.setItems(items);
     }
 
+    /** 把译文盖在原文所在的整块区域上（默认模式）。 */
+    static synchronized void showCover(String text, Rect region) {
+        if (!attached || windowManager == null) return;
+        if (text == null || text.trim().isEmpty()) {
+            hideSubtitle();
+            return;
+        }
+        if (subtitleView == null) {
+            subtitleView = new SubtitleView(appContext);
+        }
+        subtitleView.setCoverMode(true);
+        subtitleView.setText(text);
+
+        WindowManager.LayoutParams params = new WindowManager.LayoutParams(
+                Math.max(1, region.width()),
+                Math.max(1, region.height()),
+                windowType,
+                baseFlags(),
+                PixelFormat.TRANSLUCENT);
+        params.gravity = Gravity.TOP | Gravity.START;
+        params.x = Math.max(0, region.left);
+        params.y = Math.max(0, region.top);
+
+        try {
+            if (subtitleView.getParent() == null) {
+                windowManager.addView(subtitleView, params);
+            } else {
+                windowManager.updateViewLayout(subtitleView, params);
+            }
+        } catch (Exception ignored) {
+            // 权限被撤销/服务销毁时会抛，忽略
+        }
+    }
+
+    /** 截屏前把自己的译文藏起来，避免把「自己画的字」再 OCR 一遍。 */
+    static synchronized void setSuppressed(boolean value) {
+        if (canvasView != null) {
+            canvasView.setVisibility(value ? View.INVISIBLE : View.VISIBLE);
+        }
+        if (subtitleView != null) {
+            subtitleView.setVisibility(value ? View.INVISIBLE : View.VISIBLE);
+        }
+    }
+
     static synchronized void showSubtitle(String text, Rect anchor) {
         if (!attached || windowManager == null) return;
         if (text == null || text.trim().isEmpty()) {

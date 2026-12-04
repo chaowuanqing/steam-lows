@@ -53,6 +53,8 @@
   <button class="mode-btn" data-mode="translate">屏幕翻译</button>
 </nav>
 
+<div class="update-bar" id="update-bar" hidden></div>
+
 <main class="page">
   <section class="stats" id="stats">
     <div class="stat"><b id="stat-days">–</b><span>档案天数</span></div>
@@ -114,6 +116,26 @@
       <p class="hint" id="tr-status"></p>
     </div>
 
+    <details class="tr-adv" id="tr-cfg">
+      <summary>翻译接口（不填就只显示日文原文）</summary>
+      <label class="field">
+        <span>接口地址</span>
+        <input id="tr-endpoint" type="text" placeholder="https://api.deepseek.com/v1/chat/completions" autocomplete="off" spellcheck="false">
+      </label>
+      <label class="field">
+        <span>API Key</span>
+        <input id="tr-key" type="text" placeholder="sk-..." autocomplete="off" spellcheck="false">
+      </label>
+      <label class="field">
+        <span>模型</span>
+        <input id="tr-model" type="text" placeholder="deepseek-chat" autocomplete="off" spellcheck="false">
+      </label>
+      <div class="tr-actions">
+        <button class="btn primary" id="tr-save">保存</button>
+      </div>
+      <p class="hint" id="tr-cfg-status"></p>
+    </details>
+
     <details class="tr-adv">
       <summary>高级：应用文字（无障碍）</summary>
       <ul class="tr-steps" id="tr-steps"></ul>
@@ -121,6 +143,11 @@
         <button class="btn" id="tr-start">开始</button>
         <button class="btn" id="tr-stop">停止</button>
       </div>
+    </details>
+
+    <details class="tr-adv" id="tr-crash-box" hidden>
+      <summary>上次崩溃日志</summary>
+      <pre class="tr-crash" id="tr-crash"></pre>
     </details>
   </section>
 
@@ -189,5 +216,6 @@
 <script src="/splash.js?v=2"></script>
 <script src="/app.js?v=18"></script>
 <script src="/translate-ui.js?v=1"></script>
+<script src="/update-check.js?v=1"></script>
 </body>
 </html>
