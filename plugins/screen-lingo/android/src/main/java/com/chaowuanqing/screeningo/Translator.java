@@ -68,14 +68,10 @@ final class Translator {
             return;
         }
         final String key = apiKey(context);
-        if (key.isEmpty()) {
-            callback.onDone("【译】" + text, false);
-            return;
-        }
         POOL.execute(() -> {
             String out = null;
             try {
-                out = request(context, key, text);
+                out = key.isEmpty() ? requestFree(text) : request(context, key, text);
             } catch (Exception e) {
                 out = null;
             }
@@ -85,6 +81,94 @@ final class Translator {
             final boolean translated = ok;
             MAIN.post(() -> callback.onDone(result, translated));
         });
+    }
+
+    /**
+     * 不用 key 的翻译：先试微软 Edge 的免费接口（国内一般能通），
+     * 不行再试 Google 的 gtx 接口。都失败就返回 null，上层退回显示原文。
+     */
+    private static String requestFree(String text) {
+        String out = edgeTranslate(text);
+        if (out != null && !out.trim().isEmpty()) return out;
+        return googleTranslate(text);
+    }
+
+    /** 微软 Edge 翻译：先拿一个匿名 token，再调 translate 接口。 */
+    private static String edgeTranslate(String text) {
+        HttpURLConnection tokenConn = null;
+        try {
+            URL url = new URL("https://edge.microsoft.com/translate/auth");
+            tokenConn = (HttpURLConnection) url.openConnection();
+            tokenConn.setConnectTimeout(5000);
+            tokenConn.setReadTimeout(6000);
+            tokenConn.setRequestMethod("GET");
+            tokenConn.setRequestProperty("User-Agent", "Mozilla/5.0");
+            if (tokenConn.getResponseCode() >= 400) return null;
+            String token = readAll(tokenConn.getInputStream()).trim();
+            if (token.isEmpty()) return null;
+
+            URL api = new URL("https://api-edge.cognitive.microsofttranslator.com/translate"
+                    + "?api-version=3.0&from=ja&to=zh-Hans");
+            HttpURLConnection conn = (HttpURLConnection) api.openConnection();
+            conn.setConnectTimeout(6000);
+            conn.setReadTimeout(12000);
+            conn.setRequestMethod("POST");
+            conn.setRequestProperty("Authorization", "Bearer " + token);
+            conn.setRequestProperty("Content-Type", "application/json");
+            conn.setRequestProperty("User-Agent", "Mozilla/5.0");
+            conn.setDoOutput(true);
+
+            org.json.JSONArray body = new org.json.JSONArray();
+            body.put(new JSONObject().put("Text", text));
+            try (OutputStream os = conn.getOutputStream()) {
+                os.write(body.toString().getBytes(StandardCharsets.UTF_8));
+            }
+            if (conn.getResponseCode() >= 400) return null;
+
+            org.json.JSONArray arr = new org.json.JSONArray(readAll(conn.getInputStream()));
+            return arr.getJSONObject(0).getJSONArray("translations").getJSONObject(0).getString("text");
+        } catch (Exception e) {
+            return null;
+        } finally {
+            if (tokenConn != null) tokenConn.disconnect();
+        }
+    }
+
+    /** Google gtx：老牌免费接口，返回嵌套数组。 */
+    private static String googleTranslate(String text) {
+        try {
+            String q = java.net.URLEncoder.encode(text, "UTF-8");
+            URL url = new URL("https://translate.googleapis.com/translate_a/single"
+                    + "?client=gtx&sl=ja&tl=zh-CN&dt=t&q=" + q);
+            HttpURLConnection conn = (HttpURLConnection) url.openConnection();
+            conn.setConnectTimeout(5000);
+            conn.setReadTimeout(10000);
+            conn.setRequestProperty("User-Agent", "Mozilla/5.0");
+            if (conn.getResponseCode() >= 400) return null;
+
+            org.json.JSONArray arr = new org.json.JSONArray(readAll(conn.getInputStream()));
+            org.json.JSONArray parts = arr.getJSONArray(0);
+            StringBuilder sb = new StringBuilder();
+            for (int i = 0; i < parts.length(); i++) {
+                Object line = parts.get(i);
+                if (line instanceof org.json.JSONArray) {
+                    String chunk = ((org.json.JSONArray) line).optString(0, "");
+                    if (!chunk.isEmpty()) sb.append(chunk);
+                }
+            }
+            return sb.toString();
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    private static String readAll(java.io.InputStream stream) throws Exception {
+        BufferedReader br = new BufferedReader(new InputStreamReader(stream, StandardCharsets.UTF_8));
+        StringBuilder sb = new StringBuilder();
+        String line;
+        while ((line = br.readLine()) != null) sb.append(line);
+        br.close();
+        return sb.toString();
     }
 
     private static String request(Context context, String key, String text) throws Exception {

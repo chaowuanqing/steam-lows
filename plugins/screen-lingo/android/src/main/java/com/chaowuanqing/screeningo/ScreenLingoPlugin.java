@@ -75,11 +75,52 @@ public class ScreenLingoPlugin extends Plugin {
     }
 
     @PluginMethod
+    public void getRunLog(PluginCall call) {
+        JSObject ret = new JSObject();
+        ret.put("text", RunLog.read(getContext()));
+        ret.put("crash", readCrashFile());
+        call.resolve(ret);
+    }
+
+    private String readCrashFile() {
+        try {
+            java.io.File file = new java.io.File(getContext().getFilesDir(), "last-crash.txt");
+            if (!file.exists()) return "";
+            java.io.BufferedReader reader = new java.io.BufferedReader(new java.io.FileReader(file));
+            StringBuilder sb = new StringBuilder();
+            String line;
+            while ((line = reader.readLine()) != null) sb.append(line).append('\n');
+            reader.close();
+            return sb.toString();
+        } catch (Throwable e) {
+            return "";
+        }
+    }
+
+    @PluginMethod
+    public void clearRunLog(PluginCall call) {
+        RunLog.clear(getContext());
+        try {
+            java.io.File file = new java.io.File(getContext().getFilesDir(), "last-crash.txt");
+            if (file.exists()) file.delete();
+        } catch (Throwable ignored) {
+            // ignore
+        }
+        call.resolve();
+    }
+
+    @PluginMethod
     public void getTranslateConfig(PluginCall call) {
         JSObject ret = new JSObject();
-        ret.put("endpoint", Translator.endpoint(getContext()));
-        ret.put("model", Translator.model(getContext()));
-        ret.put("hasKey", !Translator.apiKey(getContext()).isEmpty());
+        try {
+            ret.put("endpoint", Translator.endpoint(getContext()));
+            ret.put("model", Translator.model(getContext()));
+            ret.put("hasKey", !Translator.apiKey(getContext()).isEmpty());
+        } catch (Throwable e) {
+            ret.put("endpoint", "");
+            ret.put("model", "");
+            ret.put("hasKey", false);
+        }
         call.resolve(ret);
     }
 
@@ -104,18 +145,22 @@ public class ScreenLingoPlugin extends Plugin {
     @PluginMethod
     public void status(PluginCall call) {
         JSObject ret = new JSObject();
-        ret.put("accessibility", isAccessibilityEnabled());
-        ret.put("overlay", canDrawOverlays());
-        ret.put("running", TranslateAccessibilityService.isActive());
-        ret.put("capturing", CaptureService.isRunning());
-        ret.put("debug", CaptureService.debugInfo());
-        Rect region = CaptureService.getRegion();
-        JSObject r = new JSObject();
-        r.put("left", region.left);
-        r.put("top", region.top);
-        r.put("right", region.right);
-        r.put("bottom", region.bottom);
-        ret.put("region", r);
+        try {
+            ret.put("accessibility", isAccessibilityEnabled());
+            ret.put("overlay", canDrawOverlays());
+            ret.put("running", TranslateAccessibilityService.isActive());
+            ret.put("capturing", CaptureService.isRunning());
+            ret.put("debug", CaptureService.debugInfo());
+            Rect region = CaptureService.getRegion();
+            JSObject r = new JSObject();
+            r.put("left", region.left);
+            r.put("top", region.top);
+            r.put("right", region.right);
+            r.put("bottom", region.bottom);
+            ret.put("region", r);
+        } catch (Throwable e) {
+            ret.put("error", String.valueOf(e.getMessage()));
+        }
         call.resolve(ret);
     }
 
@@ -207,15 +252,15 @@ public class ScreenLingoPlugin extends Plugin {
 
     @PluginMethod
     public void stopCapture(PluginCall call) {
-        try {
-            getContext().stopService(new Intent(getContext(), CaptureService.class));
-        } catch (Exception e) {
-            call.reject("停止失败：" + e.getMessage());
-            return;
-        }
-        OverlayBus.clear();
         JSObject ret = new JSObject();
-        ret.put("capturing", false);
+        try {
+            RunLog.add(getContext(), "页面请求停止");
+            getContext().stopService(new Intent(getContext(), CaptureService.class));
+            ret.put("capturing", false);
+        } catch (Throwable e) {
+            ret.put("capturing", false);
+            ret.put("error", String.valueOf(e.getMessage()));
+        }
         call.resolve(ret);
     }
 

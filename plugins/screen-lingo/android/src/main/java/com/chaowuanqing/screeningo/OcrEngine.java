@@ -31,9 +31,22 @@ final class OcrEngine {
         }
     }
 
+    private static OcrEngine instance;
+
+    /**
+     * 全局单例。ML Kit 的识别器在 native 层初始化/销毁时偶发崩溃（进程直接死，Java 接不住），
+     * 所以只建一个、整个进程生命周期都不 close。
+     */
+    static synchronized OcrEngine get() {
+        if (instance == null) {
+            instance = new OcrEngine();
+        }
+        return instance;
+    }
+
     private final TextRecognizer recognizer;
 
-    OcrEngine() {
+    private OcrEngine() {
         recognizer = TextRecognition.getClient(new JapaneseTextRecognizerOptions.Builder().build());
     }
 
@@ -62,11 +75,8 @@ final class OcrEngine {
                 .addOnFailureListener(e -> callback.onDone(Collections.<Line>emptyList(), 0));
     }
 
+    /** 故意不关：单例常驻，避免反复 close 触发 native 崩溃。 */
     void close() {
-        try {
-            recognizer.close();
-        } catch (Exception ignored) {
-            // 关不掉也无所谓，服务销毁时进程会回收
-        }
+        // no-op
     }
 }

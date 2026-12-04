@@ -226,6 +226,22 @@ async function prunePaths(paths) {
   return paths.length;
 }
 
+/** 手动触发一个 workflow（API 强推有时不产生 push 事件，跑一次更稳） */
+async function dispatchWorkflow(suffix) {
+  try {
+    const list = await gh('GET', `/repos/${owner}/${name}/actions/workflows`);
+    const wf = (list.workflows || []).find((x) => x.path.endsWith(suffix));
+    if (!wf) {
+      console.log(`没找到 ${suffix} 对应的 workflow`);
+      return;
+    }
+    await gh('POST', `/repos/${owner}/${name}/actions/workflows/${wf.id}/dispatches`, { ref: branch });
+    console.log(`已触发 ${wf.name}`);
+  } catch (e) {
+    console.log('触发 workflow 失败：' + e.message);
+  }
+}
+
 /** 并发池：同时最多 n 个任务 */
 async function pool(items, n, fn) {
   const out = new Array(items.length);
@@ -374,6 +390,9 @@ async function pushViaGitData() {
     console.log(`\n开始上传（${files.length} 个文件，6 路并行）…`);
     const sha = await pushViaGitData();
     console.log(`\n完成：1 个 commit ${sha.slice(0, 7)}，用时 ${((Date.now() - t0) / 1000).toFixed(1)} 秒`);
+    if (args.includes('--dispatch')) {
+      await dispatchWorkflow('apk.yml');
+    }
     return;
   } catch (e) {
     console.error(`\n快路径失败（${e.message}），改用逐个上传（慢但兼容）…\n`);

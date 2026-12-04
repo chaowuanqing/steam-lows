@@ -190,7 +190,8 @@ public class CaptureService extends Service {
         thread = new HandlerThread("screeningo-capture");
         thread.start();
         handler = new Handler(thread.getLooper());
-        ocr = new OcrEngine();
+        ocr = OcrEngine.get();
+        RunLog.add(this, "服务启动");
 
         createVirtualDisplay();
         watchDisplayChanges();
@@ -222,6 +223,7 @@ public class CaptureService extends Service {
         captureWidth = size[0];
         captureHeight = size[1];
         captureSize = captureWidth + "x" + captureHeight;
+        RunLog.add(this, "建屏 " + captureSize);
         lastError = null;
 
         try {
@@ -323,6 +325,7 @@ public class CaptureService extends Service {
 
             Bitmap full = imageToBitmap(image);
             if (full == null) return;
+            if (frames == 0) RunLog.add(this, "首帧到手");
             frames++;
 
             Rect region = regionPixels(full.getWidth(), full.getHeight());
@@ -368,6 +371,7 @@ public class CaptureService extends Service {
     }
 
     private void finishOcr(List<OcrEngine.Line> lines, int rawChars, Rect region) {
+        if (ocrRuns == 0) RunLog.add(this, "首次OCR " + rawChars + "字");
         ocrRuns++;
         lastRaw = rawChars;
         lastLines = lines.size();
@@ -441,6 +445,7 @@ public class CaptureService extends Service {
 
     @Override
     public void onDestroy() {
+        RunLog.add(this, "服务销毁");
         running = false;
         busy = false;
         OverlayBus.clear();

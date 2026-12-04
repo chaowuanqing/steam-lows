@@ -71,11 +71,6 @@
     });
     if (translate) {
       refresh();
-      var p = plugin();
-      if (p) {
-        loadConfig(p);
-        loadCrash(p);
-      }
     }
   }
 
@@ -158,28 +153,32 @@
         endpointEl.value = c.endpoint || '';
         modelEl.value = c.model || '';
         if (cfgStatusEl) {
-          cfgStatusEl.textContent = c.hasKey ? '翻译已启用' : '还没填 Key：只显示日文原文';
+          cfgStatusEl.textContent = c.hasKey ? '本地模型就绪（已填 Key）' : '未填 Key：走免费接口（可能不稳定）';
         }
         if (keyEl) keyEl.placeholder = c.hasKey ? '已保存（留空=不改）' : 'sk-...';
       })
       .catch(function () {});
   }
 
-  function loadCrash(p) {
+  function loadRunLog(p) {
     if (!crashBox) return;
-    p.getLastCrash()
+    p.getRunLog()
       .then(function (r) {
-        if (r && r.text && r.text.trim()) {
+        var text = '';
+        if (r && r.crash && r.crash.trim()) text += '【上次崩溃】\n' + r.crash.trim() + '\n\n';
+        if (r && r.text && r.text.trim()) text += '【运行日志】\n' + r.text.trim();
+        if (text) {
           crashBox.hidden = false;
-          crashEl.textContent = r.text;
+          crashEl.textContent = text;
+        } else {
+          crashEl.textContent = '（还没有日志：先开始一次翻译再看）';
         }
       })
       .catch(function () {});
   }
 
   if (saveBtn) {
-    saveBtn.addEventListener(
-      'click',
+    saveBtn.addEventListener(      'click',
       guard(function (p) {
         var payload = {
           endpoint: endpointEl ? endpointEl.value.trim() : '',
@@ -255,6 +254,21 @@
           .catch(refresh);
       })
     );
+  }
+
+  // 只在展开时才去读原生（少一次页面打开时的原生调用，闪退概率更低）
+  var cfgDetails = document.getElementById('tr-cfg');
+  if (cfgDetails) {
+    cfgDetails.addEventListener('toggle', function () {
+      var p = plugin();
+      if (cfgDetails.open && p) loadConfig(p);
+    });
+  }
+  if (crashBox) {
+    crashBox.addEventListener('toggle', function () {
+      var p = plugin();
+      if (crashBox.open && p) loadRunLog(p);
+    });
   }
 
   if (location.hash === '#translate') setMode('translate');
