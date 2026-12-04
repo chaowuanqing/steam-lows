@@ -384,18 +384,28 @@ public class CaptureService extends Service {
 
         StringBuilder sb = new StringBuilder();
         int lineCount = 0;
+        Rect union = null;
         for (OcrEngine.Line line : lines) {
             if (lineCount > 0) sb.append('\n');
             sb.append(line.text);
+            if (line.box != null) {
+                // OCR 的坐标是相对裁剪区域的，补上偏移才是屏幕坐标
+                Rect box = new Rect(line.box);
+                box.offset(region.left, region.top);
+                if (union == null) union = box;
+                else union.union(box);
+            }
             lineCount++;
             if (lineCount >= 3) break;
         }
 
         final String source = sb.toString();
+        final Rect target = (union != null) ? union : region;
         Translator.translate(this, source, (text, translated) -> {
             busy = false;
             lastTranslated = translated;
-            OverlayBus.showCover(text, region);
+            // 只盖住文字实际占的那几行，不要一大块黑
+            OverlayBus.showCover(text, target);
         });
     }
 
