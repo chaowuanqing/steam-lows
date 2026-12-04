@@ -13,7 +13,7 @@ on:
 jobs:
   catalog:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 60
 
     steps:
       - uses: actions/checkout@v4
@@ -31,7 +31,10 @@ jobs:
           restore-keys: |
             steam-lows-catalog-
 
-      - name: 抓全量目录（约 19 万游戏 / 1900 页，中途会每 200 页落盘）
+      # 关键：给这一步单独设上限。撞上限 = 这一步失败（不是整个 job 被砍），
+      # 这样后面的 Post 缓存步骤照样跑 → 抓到的部分数据能存下来，下次接着补。
+      - name: 抓全量目录（每 200 页落盘，抓不完也没关系）
+        timeout-minutes: 25
         continue-on-error: true
         run: node scripts/build-catalog.mjs --max-pages 2400 --concurrency 3
 
