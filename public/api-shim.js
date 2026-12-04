@@ -77,7 +77,7 @@
     };
   }
 
-  // 全库目录（含未打折的 galgame）：只在搜索落空时才懒加载，别拖慢首屏
+  // 全库目录（19 万条）：只在搜索落空时才懒加载，别拖慢首屏
   var CATALOG = null;
   var catalogPromise = null;
 
@@ -89,17 +89,15 @@
         return r.json();
       })
       .then(function (j) {
-        CATALOG = (j.items || []).map(function (a) {
-          return {
-            appid: a[0], name: a[1], finalPrice: a[2],
-            discount: a[3] || 0, reviewPercent: a[4] || 0, reviewCount: a[5] || 0,
-            catalog: 1,
-          };
-        });
+        // 紧凑行格式 "appid|名字|价格"：用 prepareCatalog 一次性预归一化，
+        // 不建 19 万个对象（手机内存扛不住、也慢）
+        var rows = (j.items || []).filter(function (x) { return typeof x === 'string'; });
+        CATALOG = Q.prepareCatalog(rows);
+        CATALOG.updatedAt = j.updatedAt || null;
         return CATALOG;
       })
       .catch(function () {
-        CATALOG = [];
+        CATALOG = { n: 0, lines: [], appids: new Int32Array(0), norms: [], names: [], prices: [] };
         return CATALOG;
       });
     return catalogPromise;
@@ -107,10 +105,9 @@
 
   function catalogSearch(q, limit) {
     if (!q) return { items: [], total: 0 };
-    return loadCatalog().then(function (items) {
-      if (!items.length) return { items: [], total: 0 };
-      var hits = Q.search(items, q).sort(function (a, b) { return (b._score || 0) - (a._score || 0); });
-      return { items: hits.slice(0, Math.max(1, Math.min(50, limit || 12))), total: hits.length };
+    return loadCatalog().then(function (prep) {
+      var items = Q.searchCatalogIndex(prep, q, limit || 12);
+      return { items: items, total: items.length, updatedAt: prep.updatedAt || null };
     });
   }
 

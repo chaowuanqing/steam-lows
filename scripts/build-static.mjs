@@ -102,8 +102,8 @@ if (!NO_DATA) {
       fs.writeFileSync(
         path.join(DIST, 'data', 'catalog.json'),
         JSON.stringify({
+          mode: raw.mode || 'full',
           updatedAt: raw.updatedAt,
-          tag: raw.tag,
           total: raw.total,
           items: raw.items,
         })

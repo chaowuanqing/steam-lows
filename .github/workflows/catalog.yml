@@ -1,0 +1,45 @@
+name: 全库目录（让搜索能搜到没打折的游戏）
+
+# 为什么要单独一个 workflow：
+#   Pages 那个流程已经 20 分钟，再塞 1900 页的目录爬取会撞 30 分钟上限。
+#   这个每天跑一次，结果存进 Actions 缓存，Pages 构建时直接取用。
+#
+# 数据落在 data/catalog.json（紧凑行格式），由 actions/cache 传递。
+on:
+  workflow_dispatch: {}
+  schedule:
+    - cron: '43 18 * * *' # 每天 UTC 18:43 = 北京时间 02:43（Steam 那会儿最闲）
+
+jobs:
+  catalog:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      # 先取回上一次的目录：这次抓失败了也不至于把好的覆盖成空
+      - name: 取回上次的目录
+        uses: actions/cache@v4
+        with:
+          path: data/catalog.json
+          key: steam-lows-catalog-${{ github.run_id }}
+          restore-keys: |
+            steam-lows-catalog-
+
+      - name: 抓全量目录（约 19 万游戏 / 1900 页，中途会每 200 页落盘）
+        continue-on-error: true
+        run: node scripts/build-catalog.mjs --max-pages 2400 --concurrency 3
+
+      - name: 结果
+        run: |
+          if [ -f data/catalog.json ]; then
+            echo "catalog.json 大小：$(du -h data/catalog.json | cut -f1)"
+            node -e "const j=require('./data/catalog.json');console.log('条目：',j.items.length,'· 模式：',j.mode,'· 更新：',new Date(j.updatedAt).toISOString())"
+          else
+            echo "没有生成 catalog.json（本次抓取失败，线上会继续用上一次的）"
+          fi

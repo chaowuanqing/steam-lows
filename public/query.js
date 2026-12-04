@@ -344,19 +344,29 @@
     '饥荒联机|饥荒联机版': 'don\u2019t starve together',
   };
 
-  /** 把中文查询扩展成可能对应的英文关键字 */
+  /** 把查询扩展成别名的等价写法（中→英、英→中都要，不然搜 senren 找不到「千恋＊万花」） */
   function aliasTerms(q) {
     var out = [];
     if (!q) return out;
     for (var k in ALIAS) {
       if (!Object.prototype.hasOwnProperty.call(ALIAS, k)) continue;
       var keys = k.split('|');
+      var value = norm(ALIAS[k]);
+      var hit = false;
       for (var i = 0; i < keys.length; i++) {
         var kk = norm(keys[i]);
         if (kk && (q.indexOf(kk) >= 0 || kk.indexOf(q) >= 0)) {
-          var v = norm(ALIAS[k]);
-          if (v) out.push(v);
+          if (value) out.push(value);
+          hit = true;
           break;
+        }
+      }
+      if (hit || !value) continue;
+      // 反向：查英文名能找到中文名的条目（Steam 中国区的名字常常只有中文）
+      if (value.indexOf(q) >= 0 && q.length >= 4) {
+        for (var j = 0; j < keys.length; j++) {
+          var ck = norm(keys[j]);
+          if (ck) out.push(ck);
         }
       }
     }
@@ -524,10 +534,97 @@
     return c;
   }
 
+  /**
+   * 全库目录（19 万条）的搜索。
+   * 不能像普通列表那样建 19 万个对象 —— 手机上内存扛不住、也慢。
+   * 做法：只留字符串行 "appid|名字|价格"，一次性预归一化名字，之后在字符串上扫。
+   *   精确命中 ~5ms，没命中再走模糊兜底（按长度粗筛后才算 Dice）
+   */
+  function prepareCatalog(lines) {
+    var n = lines.length;
+    var appids = new Int32Array(n);
+    var norms = new Array(n);
+    var names = new Array(n);
+    var prices = new Array(n);
+    for (var i = 0; i < n; i++) {
+      var line = lines[i];
+      var a = line.indexOf('|');
+      var b = line.lastIndexOf('|');
+      appids[i] = Number(line.slice(0, a)) || 0;
+      names[i] = line.slice(a + 1, b);
+      var p = line.slice(b + 1);
+      prices[i] = p === '' ? null : Number(p);
+      norms[i] = norm(names[i]);
+    }
+    return { lines: lines, appids: appids, norms: norms, names: names, prices: prices, n: n };
+  }
+
+  function searchCatalogIndex(prep, rawQuery, limit) {
+    var q = norm(rawQuery);
+    var out = [];
+    if (!q || !prep || !prep.n) return out;
+    var max = Math.max(1, Math.min(50, limit || 12));
+    var words = String(rawQuery).trim().toLowerCase().split(/\s+/).filter(Boolean).map(norm);
+    var i;
+    // 1) 精确子串（中文/英文/数字都走这条）
+    for (i = 0; i < prep.n; i++) {
+      var hay = prep.norms[i];
+      var all = true;
+      for (var w = 0; w < words.length; w++) {
+        if (hay.indexOf(words[w]) < 0) { all = false; break; }
+      }
+      if (all) {
+        out.push({ idx: i, score: 1.5 });
+        if (out.length >= 200) break; // 够多了，后面按顺序取
+      }
+    }
+    // 2) 中文查询 → 英文别名（千恋万花 → senren，杀戮尖塔 → slay the spire）
+    if (out.length < max) {
+      var alts = aliasTerms(q);
+      if (alts.length) {
+        for (i = 0; i < prep.n; i++) {
+          var hn = prep.norms[i];
+          for (var m = 0; m < alts.length; m++) {
+            if (hn.indexOf(alts[m]) >= 0) { out.push({ idx: i, score: 1.3 }); break; }
+          }
+          if (out.length >= 200) break;
+        }
+      }
+    }
+    // 3) 没凑够就模糊兜底（先按名字长度粗筛，省掉大部分 Dice）
+    if (out.length < max) {
+      var tol = Math.max(4, q.length * 0.8);
+      for (i = 0; i < prep.n; i++) {
+        var h = prep.norms[i];
+        if (Math.abs(h.length - q.length) > tol) continue;
+        var d = dice(q, h);
+        if (d >= 0.5) out.push({ idx: i, score: d });
+      }
+    }
+    out.sort(function (a, b) { return b.score - a.score || a.idx - b.idx; });
+    var seen = Object.create(null);
+    var res = [];
+    for (i = 0; i < out.length && res.length < max; i++) {
+      var id = prep.appids[out[i].idx];
+      if (!id || seen[id]) continue;
+      seen[id] = 1;
+      res.push({
+        appid: id,
+        name: prep.names[out[i].idx],
+        finalPrice: prep.prices[out[i].idx],
+        discount: 0,
+        catalog: 1,
+        _score: out[i].score,
+      });
+    }
+    return res;
+  }
+
   return {
     norm: norm, dice: dice, dedupe: dedupe, filterDeals: filterDeals,
     dropNoise: dropNoise, isNoise: isNoise, collapseSeries: collapseSeries, seriesKey: seriesKey,
     tabFilter: tabFilter, search: search, sortList: sortList, query: query, counts: counts,
+    prepareCatalog: prepareCatalog, searchCatalogIndex: searchCatalogIndex,
     RANK: RANK,
   };
 });

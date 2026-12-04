@@ -1,68 +1,104 @@
 // 生成「全库目录」data/catalog.json：让搜索能搜到**没在打折**的游戏。
 //
-// 为什么只抓 galgame 全库：全量 Steam 目录约 12 万条、要爬 1200 页，
-// 每天跑一次也容易被 Steam 限流；先把这个用户最常搜的库做全（Visual Novel 标签 3799）。
-// 其他品类：命中不了时会提示"去 Steam 搜"，或者以后再扩标签。
+// 两种模式：
+//   node scripts/build-catalog.mjs           # 全量（category1=998，约 19 万条 / 1900 页，默认）
+//   node scripts/build-catalog.mjs --tag 3799 --max-pages 40   # 只抓某个标签（调试/兜底用）
 //
-// 用法：node scripts/build-catalog.mjs [--tag 3799] [--max-pages 400]
+// 存法（紧凑，别改客户端就不认识）：
+//   { mode, updatedAt, total, items: ["appid|名字|价格分", ...] }
+// 为什么用字符串行：19 万条如果存 json 对象会撑到 20MB+，字符串行 gzip 后 ~1.5MB，
+// 解析后也省内存（手机上要能跑）。
+//
+// 断点续跑：每 200 页落盘一次；中途被限流也不会丢掉已有结果。
 import fs from 'node:fs';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
-import { fetchTagCatalog } from '../lib/steam.mjs';
+import { fetchFullCatalog, fetchTagCatalog } from '../lib/steam.mjs';
 import { loadConfig, ROOT } from '../lib/engine.mjs';
 
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DATA = path.join(ROOT, 'data');
+const FILE = path.join(DATA, 'catalog.json');
 
 const args = process.argv.slice(2);
 const arg = (k, d) => {
   const i = args.indexOf('--' + k);
   return i >= 0 ? args[i + 1] : d;
 };
-const TAG = arg('tag', '3799'); // 3799 = Visual Novel
-const MAX_PAGES = Number(arg('max-pages', '400')) || 400;
+const TAG = arg('tag', '');
+const MAX_PAGES = Number(arg('max-pages', TAG ? '400' : '2400')) || (TAG ? 400 : 2400);
+const CONCURRENCY = Number(arg('concurrency', '3')) || 3;
 
 const cfg = loadConfig();
-console.log(`抓全库目录：tag=${TAG}（Visual Novel）· 地区 ${cfg.cc} / 语言 ${cfg.lang}`);
 
-const t0 = Date.now();
-const r = await fetchTagCatalog({
-  tags: TAG,
-  cc: cfg.cc,
-  lang: cfg.lang,
-  maxPages: MAX_PAGES,
-  onProgress: (p) => {
-    if (p.done % 5 === 0) process.stdout.write(`  已抓 ${p.done}/${p.total} 页（${p.found} 个）\r`);
-  },
-});
-console.log(`\n抓到 ${r.items.length} 个（Steam 说 tag 下共 ${r.total} 个），用时 ${((Date.now() - t0) / 1000).toFixed(0)}s`);
-
-if (!r.items.length) {
-  console.error('一个都没抓到，先不写文件（避免用空目录覆盖线上旧数据）');
-  process.exit(1);
+function toLines(items) {
+  const out = [];
+  for (const it of items) {
+    if (!it || !it.name) continue;
+    // 名字里不能有 | 和换行，否则解析会错位
+    const name = String(it.name).replace(/\|/g, '/').replace(/[\r\n]+/g, ' ').trim();
+    if (!name) continue;
+    out.push(it.appid + '|' + name + '|' + (Number.isFinite(it.finalPrice) ? it.finalPrice : ''));
+  }
+  return out;
 }
 
-// 紧凑存法：[appid, name, price, discount, reviewPercent, reviewCount]
-// 用数组而不是对象，12k 条能省掉一半体积
-const items = r.items.map((it) => [
-  it.appid,
-  it.name,
-  it.finalPrice,
-  it.discount || 0,
-  it.reviewPercent || 0,
-  it.reviewCount || 0,
-]);
+let written = 0;
+function writeFile(items, meta) {
+  const lines = toLines(items);
+  if (!lines.length) return 0;
+  fs.mkdirSync(DATA, { recursive: true });
+  const payload = {
+    mode: meta.mode,
+    updatedAt: Date.now(),
+    total: meta.total || lines.length,
+    items: lines,
+  };
+  fs.writeFileSync(FILE + '.tmp', JSON.stringify(payload));
+  fs.renameSync(FILE + '.tmp', FILE);
+  written = lines.length;
+  const kb = (fs.statSync(FILE).size / 1024).toFixed(0);
+  console.log(`  落盘 ${written} 条（${kb} KB）`);
+  return written;
+}
 
-const out = {
-  updatedAt: Date.now(),
-  tag: TAG,
-  note: 'Visual Novel 全库（含未打折），只用于搜索兜底',
-  total: r.total,
-  items,
-};
+const t0 = Date.now();
 
-fs.mkdirSync(DATA, { recursive: true });
-const file = path.join(DATA, 'catalog.json');
-fs.writeFileSync(file, JSON.stringify(out));
-const kb = (fs.statSync(file).size / 1024).toFixed(0);
-console.log(`写入 ${file}（${kb} KB，${items.length} 条）`);
+if (!TAG) {
+  console.log(`全量模式：地区 ${cfg.cc} / 语言 ${cfg.lang} / 并发 ${CONCURRENCY} / 最多 ${MAX_PAGES} 页`);
+  let knownTotal = 0;
+  const r = await fetchFullCatalog({
+    cc: cfg.cc,
+    lang: cfg.lang,
+    maxPages: MAX_PAGES,
+    concurrency: CONCURRENCY,
+    checkpointEvery: 200,
+    onCheckpoint: (items) => writeFile(items, { mode: 'full', total: knownTotal }),
+    onProgress: (p) => {
+      knownTotal = (p.total || 0) * 100;
+      if (p.done % 20 === 0) process.stdout.write(`  ${p.done}/${p.total} 页（${p.found} 个）\r`);
+    },
+  });
+  writeFile(r.items, { mode: 'full', total: r.total });
+  console.log(
+    `\n完成：${written} 条 · 用时 ${((Date.now() - t0) / 1000).toFixed(0)}s` +
+      (r.stopped ? ' · ⚠️ 中途被限流，结果是部分数据（下次跑会覆盖）' : '')
+  );
+  if (r.errors.length) console.log('错误（前几条）：\n  ' + r.errors.slice(0, 5).join('\n  '));
+} else {
+  console.log(`标签模式：tag=${TAG} · 最多 ${MAX_PAGES} 页`);
+  const r = await fetchTagCatalog({
+    tags: TAG,
+    cc: cfg.cc,
+    lang: cfg.lang,
+    maxPages: MAX_PAGES,
+    onProgress: (p) => {
+      if (p.done % 5 === 0) process.stdout.write(`  ${p.done}/${p.total} 页（${p.found} 个）\r`);
+    },
+  });
+  writeFile(r.items, { mode: 'tag:' + TAG, total: r.total });
+  console.log(`\n完成：${written} 条 · 用时 ${((Date.now() - t0) / 1000).toFixed(0)}s`);
+}
+
+if (!written) {
+  console.error('一条都没抓到，没写文件（保留上一次的目录）');
+  process.exit(1);
+}

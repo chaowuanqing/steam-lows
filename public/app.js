@@ -303,12 +303,14 @@
       const d = await api('/api/catalog-search?q=' + encodeURIComponent(q) + '&limit=12');
       if (!d.items || !d.items.length) return;
       const rows = d.items
-        .map(
-          (it) => `<a class="off-sale-item" href="https://store.steampowered.com/app/${it.appid}/" target="_blank" rel="noopener">
+        .map((it) => {
+          const priceText = it.finalPrice == null || it.finalPrice === '' ? '去 Steam 看' : money(it.finalPrice);
+          const disc = it.discount > 0 ? '<b>-' + it.discount + '%</b> ' : '';
+          return `<a class="off-sale-item" href="https://store.steampowered.com/app/${it.appid}/" target="_blank" rel="noopener">
             <span class="osi-name">${esc(it.name)}</span>
-            <span class="osi-price">${it.discount > 0 ? '<b>-' + it.discount + '%</b> ' : ''}${money(it.finalPrice)}</span>
-          </a>`
-        )
+            <span class="osi-price">${disc}${priceText}</span>
+          </a>`;
+        })
         .join('');
       el.innerHTML =
         `<h3>「${esc(q)}」现在没有特惠</h3>` +
