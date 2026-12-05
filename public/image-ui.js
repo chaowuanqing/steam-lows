@@ -244,10 +244,10 @@
   // 从「模型判断」文本 / 反查标题里抠出作品名
   function cleanName(str) {
     var s = String(str || '').split('\n')[0];
-    s = s.replace(/^\s*\d+\s*[).、．:：]\s*/, '');        // 1) / 1. 这种序号
-    s = s.replace(/^[\s「『“"'（(《【\[-]+/, '');           // 前置引号括号
-    s = s.replace(/[\s」』”"'）)）》】\]]+$/, '');           // 后置引号括号
-    s = s.replace(/\s*[（(][^）)]{0,20}[）)]\s*$/, '');     // 结尾的小括号注释
+    s = s.replace(/^\s*\d+\s*[).、．:：]\s*/, '');          // 1) / 1. 这种序号
+    s = s.replace(/\s*[（(][^（()）]{0,40}[）)]\s*$/, '');   // 先去掉结尾的小括号注释
+    s = s.replace(/^[\s「『“"'《（(【\[-]+/, '');            // 前置引号括号
+    s = s.replace(/[\s」』”"'》”）)】\]]+$/, '');            // 后置引号括号
     s = s.replace(/[。，、；;,.!！?？：:]+$/, '');           // 结尾标点
     return s.trim();
   }
@@ -255,7 +255,7 @@
   function jumpCandidates(matches, vision) {
     var out = [];
     var push = function (v) {
-      var n = cleanName(v);
+      var n = cleanName(String(v == null ? '' : v).split(/\s*\/\s*/)[0]);
       if (!n || n.length < 2 || n.length > 60) return;
       if (/不确定|未知|无法判断|无法确定|不知道/i.test(n)) return;
       if (out.indexOf(n) < 0) out.push(n);
