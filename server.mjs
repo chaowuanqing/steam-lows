@@ -21,6 +21,7 @@ import {
   itadStatus,
   searchCatalog,
 } from './lib/engine.mjs';
+import { identifyImage } from './lib/image-search.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC = path.join(__dirname, 'public');
@@ -143,6 +144,23 @@ const server = http.createServer(async (req, res) => {  const url = new URL(req.
       const ids = list.map((x) => x.appid);
       const r = await enrichNow(ids, { budget: ids.length });
       return sendJson(res, 200, { ...r, requested: ids.length, itad: itadStatus() });
+    }
+    if (p === '/api/image-search') {
+      // 上传图片认作品：body 是图片二进制（前端先压到 1.5MB 以内）
+      if (req.method !== 'POST') return sendJson(res, 405, { error: '用 POST' });
+      const chunks = [];
+      for await (const c of req) chunks.push(c);
+      const buf = Buffer.concat(chunks);
+      if (!buf.length) return sendJson(res, 400, { error: '没有收到图片' });
+      if (buf.length > 8 * 1024 * 1024) return sendJson(res, 413, { error: '图片太大' });
+      const mode = url.searchParams.get('mode') || 'auto';
+      const r = await identifyImage(buf, {
+        mode,
+        base: process.env.VISION_BASE || '',
+        key: process.env.VISION_KEY || '',
+        model: process.env.VISION_MODEL || '',
+      });
+      return sendJson(res, 200, r);
     }
     if (p === '/api/catalog-search') {
       // 全库目录搜索：雷达只放特惠，但用户想搜什么游戏都能搜到（没打折的标"未在特惠中"）

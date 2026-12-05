@@ -52,6 +52,7 @@
 <nav class="mode-switch" id="mode-switch">
   <button class="mode-btn active" data-mode="deals">史低雷达</button>
   <button class="mode-btn" data-mode="translate">屏幕翻译</button>
+  <button class="mode-btn" data-mode="image">识图</button>
 </nav>
 
 <div class="update-bar" id="update-bar" hidden></div>
@@ -160,6 +161,38 @@
   <div class="empty" id="empty" hidden></div>
   <div class="sentinel" id="sentinel"></div>
   <button class="btn more" id="btn-more" hidden>加载更多</button>
+  <section class="tr-page" id="img-page" hidden>
+    <h2 class="tr-title">识图找作品</h2>
+    <p class="tr-sub">上传一张 galgame 截图、同人图、二创或 P 图，认一认它出自哪部作品。</p>
+
+    <div class="tr-block">
+      <div class="img-drop" id="img-drop">
+        <input type="file" id="img-file" accept="image/*" hidden>
+        <div id="img-hint">点这里选图 · 也可以把图片拖进来 · 或者直接 Ctrl+V 粘贴</div>
+        <img id="img-preview" alt="待识别的图片" hidden>
+      </div>
+      <div class="tr-actions">
+        <button class="btn primary" id="img-go">识别</button>
+        <button class="btn" id="img-clear">清空</button>
+      </div>
+      <p class="hint" id="img-status"></p>
+      <div id="img-result"></div>
+    </div>
+
+    <details class="tr-adv" id="img-cfg">
+      <summary>识图服务地址（网页版必须填一次，见说明）</summary>
+      <label class="field">
+        <span>Worker 地址</span>
+        <input id="img-proxy" type="text" placeholder="https://xxx.yyy.workers.dev" autocomplete="off" spellcheck="false">
+      </label>
+      <div class="tr-actions">
+        <button class="btn primary" id="img-proxy-save">保存</button>
+      </div>
+      <p class="hint">SauceNAO / IQDB / 视觉模型都没有跨域头，网页不能直连，所以要一个中转。
+        部署方法写在仓库 <code>worker/image-search.js</code> 开头的注释里，免费，5 分钟。</p>
+    </details>
+  </section>
+
 </main>
 
 <div class="modal" id="modal" hidden>
@@ -216,10 +249,14 @@
   <p class="muted">穗织工坊 <b>v1.00.00</b> · 手机与电脑同一个 WiFi 时，用上面这个局域网地址访问即可；可「添加到主屏幕」。</p>
 </footer>
 
+
+
+
 <script src="/splash.js?v=2"></script>
 <script src="/query.js?v=1"></script>
 <script src="/app.js?v=19"></script>
 <script src="/translate-ui.js?v=1"></script>
+<script src="/image-ui.js?v=1"></script>
 <script src="/update-check.js?v=1"></script>
 </body>
 </html>

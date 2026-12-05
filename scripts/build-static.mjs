@@ -139,12 +139,13 @@ html = html
   .replace(/src="\/splash\.js[^"]*"/, 'src="splash.js"')
   .replace(/src="\/query\.js[^"]*"/, 'src="query.js"')
   .replace(/src="\/translate-ui\.js[^"]*"/, 'src="translate-ui.js"')
+  .replace(/src="\/image-ui\.js[^"]*"/, 'src="image-ui.js"')
   .replace(/src="\/update-check\.js[^"]*"/, 'src="update-check.js"')
   .replace(/<link rel="icon" href="\/icons\/icon-192\.png">/g, '<link rel="icon" href="icons/icon-192.png">');
 
 // 兜底：把残留的绝对路径改成相对
 html = html.replace(
-  /"(?:\/)(style\.css|app\.js|query\.js|sw\.js|manifest\.webmanifest|translate-ui\.js|update-check\.js|icons\/)/g,
+  /"(?:\/)(style\.css|app\.js|query\.js|sw\.js|manifest\.webmanifest|translate-ui\.js|image-ui\.js|update-check\.js|icons\/)/g,
   '"$1"'
 );
 fs.writeFileSync(path.join(DIST, 'index.html'), html);
@@ -164,8 +165,7 @@ fs.writeFileSync(
   path.join(DIST, 'sw.js'),
   `/* 静态版 SW：网络优先，断网回退缓存 */
 const CACHE = 'steam-lows-static-v1';
-const SHELL = ['./', 'index.html', 'style.css', 'query.js', 'app.js', 'api-shim.js', 'manifest.webmanifest', 'icons/icon-192.png'];
-self.addEventListener('install', () => self.skipWaiting());
+const SHELL = ['./', 'index.html', 'style.css', 'query.js', 'app.js', 'api-shim.js', 'manifest.webmanifest', 'icons/icon-192.png'];self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', (e) => {
   e.waitUntil(caches.keys().then((ks) => Promise.all(ks.filter((k) => k !== CACHE).map((k) => caches.delete(k)))).then(() => self.clients.claim()));
 });
