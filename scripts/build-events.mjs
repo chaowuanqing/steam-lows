@@ -125,11 +125,29 @@ function parseEventPage(html, slug) {
   }
 
   let endsAt = 0;
-  for (const re of [/data-ds-end-time="(\d{10})"/i, /"end_time"\s*:\s*(\d{10})/, /"endDate"\s*:\s*"?(\d{10})/]) {
+  for (const re of [
+    /data-ds-end-time="(\d{10})"/i,
+    /"end_time"\s*:\s*(\d{10})/,
+    /"endDate"\s*:\s*"?(\d{10})/,
+    /"saleEndDate"\s*:\s*"?(?:(\d{10})|\d{4}-\d{2}-\d{2})/,
+  ]) {
     const m = re.exec(html);
-    if (m) {
+    if (m && m[1]) {
       endsAt = Number(m[1]);
       if (endsAt) break;
+    }
+  }
+  if (!endsAt) {
+    // 宽松兜底：页面上任何像 10 位时间戳、且落在未来 60 天内的数字
+    const now = Math.floor(Date.now() / 1000);
+    const reAny = /\b(1[7-9]\d{8})\b/g;
+    let m;
+    while ((m = reAny.exec(html))) {
+      const v = Number(m[1]);
+      if (v > now && v < now + 60 * 86400) {
+        endsAt = v;
+        break;
+      }
     }
   }
 
@@ -181,6 +199,26 @@ async function crawlByFilter(link) {
   return ids;
 }
 
+/** 从活动名里猜发行商：KONAMI Publisher Sale 2026 → KONAMI */
+function publisherGuesses(name, slug) {
+  const out = [];
+  const cut = String(name || '')
+    .replace(/\s*(Publisher|Publishers|Pub|Developer)\s*Sale\s*\d{0,4}$/i, '')
+    .replace(/\s*(出版商|发行商|开发商)\s*(促销|特卖|周末)\s*\d{0,4}$/i, '')
+    .replace(/\s*(Festival|Fest|Sale)\s*\d{0,4}$/i, '')
+    .replace(/\s*\d{4}$/, '')
+    .trim();
+  if (cut && cut.length >= 2) out.push(cut);
+  // slug 里也常带：konamipublishersale2026 → 先去掉固定词
+  const s = String(slug || '')
+    .replace(/publishersale\d{0,4}$/i, '')
+    .replace(/pub\s*sale\d{0,4}$/i, '')
+    .replace(/festival\d{0,4}$/i, '')
+    .replace(/\d{4}$/, '');
+  if (s && s.length >= 3 && !out.includes(s)) out.push(s);
+  return out.slice(0, 3);
+}
+
 const listingUrl = `https://store.steampowered.com/specials/?cc=${CC}&l=${LANG}`;
 console.log('抓活动列表：', listingUrl);
 let listing = '';
@@ -207,7 +245,7 @@ for (const slug of slugs) {
   try {
     const html = await get(`https://store.steampowered.com/sale/${slug}?cc=${CC}&l=${LANG}`);
     const ev = parseEventPage(html, slug);
-    // 兜底：活动页里的「查看全部」搜索链接
+    // 兜底 1：活动页里的「查看全部」搜索链接
     if (ev.appids.length < 10 && ev.links.length) {
       for (const link of ev.links) {
         const more = await crawlByFilter(link);
@@ -216,6 +254,20 @@ for (const slug of slugs) {
           for (const id of more) if (!ev.appids.includes(id)) ev.appids.push(id);
         }
         if (ev.appids.length >= MAX_APPIDS) break;
+      }
+    }
+    // 兜底 2：从活动名 / slug 里猜发行商，再用 Steam 搜索的 publisher / developer 过滤
+    if (ev.appids.length < 10) {
+      for (const guess of publisherGuesses(ev.name, slug)) {
+        for (const type of ['publisher', 'developer']) {
+          const more = await crawlByFilter({ type, value: guess });
+          if (more.length) {
+            console.log(`      猜 ${type}=${guess} 补到 ${more.length} 款`);
+            for (const id of more) if (!ev.appids.includes(id)) ev.appids.push(id);
+            if (ev.appids.length >= MAX_APPIDS) break;
+          }
+        }
+        if (ev.appids.length >= 10) break;
       }
     }
     console.log(
