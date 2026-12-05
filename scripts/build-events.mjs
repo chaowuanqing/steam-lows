@@ -4,13 +4,17 @@
  * 产物 data/events.json：
  *   { updatedAt, events: [ { slug, name, url, endsAt, cover, appids: [..] } ] }
  *
- * 说明：Steam 的 HTML 结构会变，这里全部用宽松正则 + 兜底，
- * 任何一个活动解析失败都只跳过它，不影响整体。
+ * 难点：活动页里的游戏卡片是 JS 动态加载的，静态 HTML 里常常一个 appid 都没有。
+ * 所以按三级兜底：
+ *   1) 活动页 HTML 里的 data-ds-appid / /app/ 链接（有时有 "精选" 那部分）
+ *   2) 活动页里「查看全部」的搜索链接（?publisher= / ?developer=），直接抓 Steam 搜索接口
+ *   3) 都没有就只保留活动本身（名字 + 结束时间 + 活动页链接），前端会提示点活动页
  *
- * 用法：node scripts/build-events.mjs [--max-events 12] [--max-appids 300]
+ * 用法：node scripts/build-events.mjs [--max-events 10] [--max-appids 300]
  */
 import fs from 'node:fs';
 import path from 'node:path';
+import { fetchSearchPage } from '../lib/steam.mjs';
 
 const args = process.argv.slice(2);
 const arg = (k, d) => {
@@ -22,7 +26,7 @@ const ROOT = path.resolve(new URL('..', import.meta.url).pathname.replace(/^\/([
 const DATA = path.join(ROOT, 'data');
 const OUT = path.join(DATA, 'events.json');
 
-const MAX_EVENTS = Number(arg('max-events', '12')) || 12;
+const MAX_EVENTS = Number(arg('max-events', '10')) || 10;
 const MAX_APPIDS = Number(arg('max-appids', '300')) || 300;
 const CC = 'cn';
 const LANG = 'schinese';
@@ -56,7 +60,6 @@ function decodeEntities(s) {
     .replace(/&nbsp;/g, ' ');
 }
 
-/** 从 /specials 页里挖出所有活动链接 */
 function findSaleSlugs(html) {
   const out = [];
   const seen = new Set();
@@ -71,7 +74,47 @@ function findSaleSlugs(html) {
   return out;
 }
 
-/** 活动页里挖：名字、结束时间、封面、参与 appid */
+function appidsFromHtml(html, limit) {
+  const ids = [];
+  const seen = new Set();
+  const add = (v) => {
+    const n = Number(v);
+    if (!n || n < 10 || seen.has(n)) return;
+    seen.add(n);
+    ids.push(n);
+  };
+  let m;
+  const reDs = /data-ds-appid="([\d,]+)"/g;
+  while ((m = reDs.exec(html)) && ids.length < limit) {
+    for (const part of m[1].split(',')) add(part);
+  }
+  if (ids.length < limit) {
+    const reApp = /store\.steampowered\.com\/app\/(\d+)/g;
+    while ((m = reApp.exec(html)) && ids.length < limit) add(m[1]);
+  }
+  if (ids.length < limit) {
+    const reJson = /"appid"\s*:\s*(\d{3,9})/g;
+    while ((m = reJson.exec(html)) && ids.length < limit) add(m[1]);
+  }
+  return ids;
+}
+
+/** 活动页里「查看全部」的搜索链接：publisher / developer */
+function searchLinks(html) {
+  const out = [];
+  const re = /https?:\/\/store\.steampowered\.com\/search\/\?([^"'\s>]+)/g;
+  let m;
+  while ((m = re.exec(html))) {
+    const qs = decodeEntities(m[1]);
+    const p = /(?:^|&)publisher=([^&]+)/.exec(qs);
+    const d = /(?:^|&)developer=([^&]+)/.exec(qs);
+    if (p) out.push({ type: 'publisher', value: decodeURIComponent(p[1]) });
+    else if (d) out.push({ type: 'developer', value: decodeURIComponent(d[1]) });
+    if (out.length >= 4) break;
+  }
+  return out;
+}
+
 function parseEventPage(html, slug) {
   let name = '';
   const og = /<meta[^>]+property="og:title"[^>]+content="([^"]+)"/i.exec(html);
@@ -82,7 +125,7 @@ function parseEventPage(html, slug) {
   }
 
   let endsAt = 0;
-  for (const re of [/data-ds-end-time="(\d{10})"/i, /"end_time"\s*:\s*(\d{10})/, /ends?\s*(?:in|at)?[^0-9]{0,20}(\d{10})/i]) {
+  for (const re of [/data-ds-end-time="(\d{10})"/i, /"end_time"\s*:\s*(\d{10})/, /"endDate"\s*:\s*"?(\d{10})/]) {
     const m = re.exec(html);
     if (m) {
       endsAt = Number(m[1]);
@@ -94,27 +137,48 @@ function parseEventPage(html, slug) {
   const img = /<meta[^>]+property="og:image"[^>]+content="([^"]+)"/i.exec(html);
   if (img) cover = img[1];
 
+  return {
+    slug,
+    name: name || slug,
+    url: `https://store.steampowered.com/sale/${slug}`,
+    endsAt,
+    cover,
+    appids: appidsFromHtml(html, MAX_APPIDS),
+    links: searchLinks(html),
+  };
+}
+
+/** 用 publisher/developer 搜索补游戏列表 */
+async function crawlByFilter(link) {
   const ids = [];
   const seen = new Set();
-  const add = (v) => {
-    const n = Number(v);
-    if (!n || n < 10 || seen.has(n)) return;
-    seen.add(n);
-    ids.push(n);
-  };
-  // 活动页里游戏卡片一般是 data-ds-appid="123" 或 "123,456"
-  let m;
-  const reDs = /data-ds-appid="([\d,]+)"/g;
-  while ((m = reDs.exec(html)) && ids.length < MAX_APPIDS) {
-    for (const part of m[1].split(',')) add(part);
+  const count = 100;
+  for (let p = 0; p < 3 && ids.length < MAX_APPIDS; p++) {
+    let page;
+    try {
+      page = await fetchSearchPage({
+        start: p * count,
+        count,
+        cc: CC,
+        lang: LANG,
+        keepUndiscounted: false, // 只要正在打折的
+        publisher: link.type === 'publisher' ? link.value : '',
+        developer: link.type === 'developer' ? link.value : '',
+      });
+    } catch (e) {
+      console.log(`      搜索失败（${link.type}=${link.value}）：${e.message}`);
+      break;
+    }
+    for (const it of page.items) {
+      if (!seen.has(it.appid)) {
+        seen.add(it.appid);
+        ids.push(it.appid);
+      }
+    }
+    if (page.items.length < count) break;
+    await new Promise((r) => setTimeout(r, 800));
   }
-  if (ids.length < 20) {
-    // 兜底：直接从商品链接里抓
-    const reApp = /store\.steampowered\.com\/app\/(\d+)/g;
-    while ((m = reApp.exec(html)) && ids.length < MAX_APPIDS) add(m[1]);
-  }
-
-  return { slug, name: name || slug, url: `https://store.steampowered.com/sale/${slug}`, endsAt, cover, appids: ids.slice(0, MAX_APPIDS) };
+  return ids;
 }
 
 const listingUrl = `https://store.steampowered.com/specials/?cc=${CC}&l=${LANG}`;
@@ -126,7 +190,6 @@ try {
   console.error('活动列表抓取失败：', e.message);
 }
 let slugs = findSaleSlugs(listing);
-// /specials 可能 302 到某个具体大促，本身链接少；再从首页补一些
 if (slugs.length < 3) {
   try {
     const home = await get(`https://store.steampowered.com/?cc=${CC}&l=${LANG}`);
@@ -135,7 +198,6 @@ if (slugs.length < 3) {
     console.error('首页兜底失败：', e.message);
   }
 }
-// 首页里常混着常年存在的辅助页，过滤掉
 const BLACKLIST = /^(free|new|specials|dailydeal|weeklongdeals|publisher|developers|tags|about|news)$/i;
 slugs = slugs.filter((s) => !BLACKLIST.test(s)).slice(0, MAX_EVENTS);
 console.log('找到活动：', slugs.join(', ') || '(无)');
@@ -145,14 +207,27 @@ for (const slug of slugs) {
   try {
     const html = await get(`https://store.steampowered.com/sale/${slug}?cc=${CC}&l=${LANG}`);
     const ev = parseEventPage(html, slug);
+    // 兜底：活动页里的「查看全部」搜索链接
+    if (ev.appids.length < 10 && ev.links.length) {
+      for (const link of ev.links) {
+        const more = await crawlByFilter(link);
+        if (more.length) {
+          console.log(`      ${link.type}=${link.value} 补到 ${more.length} 款`);
+          for (const id of more) if (!ev.appids.includes(id)) ev.appids.push(id);
+        }
+        if (ev.appids.length >= MAX_APPIDS) break;
+      }
+    }
     console.log(
       `  ${ev.slug}: ${ev.name} | ${ev.appids.length} 款${ev.endsAt ? ' | 结束 ' + new Date(ev.endsAt * 1000).toISOString().slice(0, 16) : ''}`
     );
-    if (ev.appids.length) events.push(ev);
+    delete ev.links;
+    ev.appids = ev.appids.slice(0, MAX_APPIDS);
+    events.push(ev);
   } catch (e) {
     console.log(`  ${slug} 失败：${e.message}`);
   }
-  await new Promise((r) => setTimeout(r, 800 + Math.random() * 700));
+  await new Promise((r) => setTimeout(r, 700 + Math.random() * 600));
 }
 
 if (!events.length) {
@@ -161,9 +236,7 @@ if (!events.length) {
 }
 
 fs.mkdirSync(DATA, { recursive: true });
-fs.writeFileSync(
-  OUT,
-  JSON.stringify({ updatedAt: Date.now(), count: events.length, events }, null, 0)
-);
+fs.writeFileSync(OUT, JSON.stringify({ updatedAt: Date.now(), count: events.length, events }, null, 0));
 const totalGames = events.reduce((n, e) => n + e.appids.length, 0);
 console.log(`\n写出 ${OUT}：${events.length} 个活动 / ${totalGames} 个游戏条目`);
+if (!totalGames) console.log('⚠️ 活动游戏一个都没抓到（活动页是 JS 渲染的），前端只会显示活动名 + 去活动页');

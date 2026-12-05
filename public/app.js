@@ -426,14 +426,19 @@
 
   function evCardHTML(ev) {
     const left = leftText(ev.endsAt);
+    const has = (ev.games || []).length > 0;
     return `<article class="ev-card">
       <div class="ev-top">
         <b class="ev-name">${esc(ev.name)}</b>
         ${left ? `<span class="ev-left">${esc(left)}</span>` : ''}
       </div>
-      <p class="ev-meta">参与 ${ev.total || 0} 款 · 其中正在特惠 <b>${ev.onSale || 0}</b> 款</p>
+      <p class="ev-meta">${
+        has
+          ? `参与 ${ev.total || 0} 款 · 其中正在特惠 <b>${ev.onSale || 0}</b> 款`
+          : '这一场活动的游戏列表没抓到（Steam 用的是动态页面），点右边去活动页看'
+      }</p>
       <div class="ev-actions">
-        <button class="btn primary" type="button" data-event="${esc(ev.slug)}">看这些特惠</button>
+        ${has ? `<button class="btn primary" type="button" data-event="${esc(ev.slug)}">看这些特惠</button>` : ''}
         <a class="btn ghost" href="${esc(ev.url)}" target="_blank" rel="noopener">去活动页</a>
       </div>
     </article>`;
