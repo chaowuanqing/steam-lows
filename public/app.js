@@ -50,6 +50,8 @@
   let watch = readWatch();
 
   // ---------- 封面图降级：header 缺图时依次换 CDN/尺寸，最后显示占位 ----------
+  // 数据里不再存 capsule URL（19k 条能省 2MB+），统一按 appid 拼 Steam 的老 CDN 地址
+  const capsuleOf = (it) => it.capsule || `https://cdn.cloudflare.steamstatic.com/steam/apps/${it.appid}/header.jpg`;
   const IMG_FALLBACK = [
     (id) => `https://shared.cdn.queniuqe.com/store_item_assets/steam/apps/${id}/capsule_616x353.jpg`,
     (id) => `https://shared.cdn.queniuqe.com/store_item_assets/steam/apps/${id}/capsule_231x87.jpg`,
@@ -217,7 +219,7 @@
     const discBadge = offSale || !it.discount ? '' : `<span class="discount-badge">-${it.discount}%</span>`;
     return `<article class="card" data-appid="${it.appid}" tabindex="0">
       <div class="card-img">
-        <img loading="lazy" decoding="async" src="${esc(it.capsule)}" alt="${esc(it.name)}"
+        <img loading="lazy" decoding="async" src="${esc(capsuleOf(it))}" alt="${esc(it.name)}"
              onerror="szImgErr(this, ${it.appid})">
         ${discBadge}
         <span class="status-badge s-${badgeStatus}">${badgeLabel}</span>
@@ -595,7 +597,7 @@
       const lowGap =
         it.low && it.low < it.finalPrice ? `比史低高 ${money(it.finalPrice - it.low, sym)}（${((it.finalPrice / it.low - 1) * 100).toFixed(1)}%）` : '正处在史低价';
       body.innerHTML = `
-        <div class="detail-hero"><img src="${esc(it.capsule)}" alt="${esc(it.name)}" onerror="szImgErr(this, ${it.appid})"></div>
+        <div class="detail-hero"><img src="${esc(capsuleOf(it))}" alt="${esc(it.name)}" onerror="szImgErr(this, ${it.appid})"></div>
         <div class="detail-body">
           <h2>${esc(it.name)}</h2>
           <div class="detail-tags">
@@ -935,6 +937,10 @@
   async function boot() {
     bind();
     syncGalChips();
+    // 首屏用的是「史低雷达」快数据，全量数据到位后把头部数字修正一下
+    window.addEventListener('full-ready', () => {
+      loadState().catch(() => {});
+    });
     // 调试信息（也方便用户反馈问题）：视口宽度 / 像素比 / 版本
     const dbg = document.getElementById('vp');
     if (dbg) dbg.textContent = `${window.innerWidth}×${window.innerHeight} @${window.devicePixelRatio}x`;

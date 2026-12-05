@@ -55,8 +55,8 @@
 
   function buildState() {
     var items = DATA.items;
-    // 口径和列表一致：先同名去重，再统计（否则卡片数对不上 tab 上的数字）
-    var c = Q.counts(items);
+    // 首屏快数据里已经带了算好的 counts（那会儿没有全量数据，不能重算）
+    var c = DATA.partial && DATA.counts ? JSON.parse(JSON.stringify(DATA.counts)) : Q.counts(items);
     // Galgame 页签的数字要把「没打折的」也算进去（列表就是这么显示的）
     return loadVN().then(function (vn) {
       if (vn && vn.length) {
@@ -71,7 +71,7 @@
         firstAt: DATA.firstAt || null,
         days: DATA.days || 1,
         refreshes: DATA.refreshes || 0,
-        gamesTracked: items.length,
+        gamesTracked: DATA.totalGames || items.length,
       },
       counts: c,
       totalSpecials: items.length,
@@ -323,6 +323,22 @@
 
     if (path === '/api/state') return Promise.resolve(buildState()).then(json);
     if (path === '/api/events') return buildEvents().then(json);
+
+    // 首屏快数据只覆盖「史低雷达」：别的页签 / 搜索 / 详情都要等全量数据
+    if (DATA && DATA.partial) {
+      var needFull = false;
+      if (path === '/api/list') {
+        var tb = qs.tab || 'deals';
+        if (tb !== 'deals' || qs.q || Number(qs.minDiscount) > 0 || Number(qs.maxPrice) > 0 || qs.jpOnly === '1') needFull = true;
+      } else if (path === '/api/catalog-search' || path.indexOf('/api/game/') === 0 || path === '/api/watch') {
+        needFull = true;
+      }
+      if (needFull) {
+        return ensureFull().then(function () {
+          return handle(input, init);
+        });
+      }
+    }
     if (path === '/api/list') return Promise.resolve(buildList(qs)).then(json);
     if (path === '/api/catalog-search') {
       // 全库目录搜索是异步的（要懒加载 catalog.json），这里单独返回 Promise
@@ -379,23 +395,69 @@
 
   var origFetch = window.fetch.bind(window);
   var mode = null; // 'local' 有后端 | 'static' 纯静态
+
+  // 首屏快数据：只含「史低雷达」那份（几十 KB），先让页面出来；
+  // 全量数据（6MB+）在后台继续加载，切到别的页签时再等它。
+  var fullPromise = null;
+  function ensureFull() {
+    if (fullPromise) return fullPromise;
+    fullPromise = loadData()
+      .then(function (d) {
+        DATA = d;
+        DATA.partial = false;
+        try { window.dispatchEvent(new Event('full-ready')); } catch (e) {}
+        return d;
+      })
+      .catch(function (e) {
+        console.warn('全量数据加载失败（先用首屏数据顶着）', e);
+        return DATA;
+      });
+    return fullPromise;
+  }
+
+  function loadFast() {
+    return fetch(DATA_BASE + 'data/deals.json', { cache: 'default' })
+      .then(function (r) {
+        if (!r.ok) throw new Error('HTTP ' + r.status);
+        return r.json();
+      })
+      .catch(function () {
+        return null;
+      });
+  }
+
+  // 先把快数据装上，再在后台补全量
+  function bootStatic(resolve) {
+    return loadFast().then(function (fast) {
+      if (fast && fast.items && fast.items.length) {
+        DATA = fast;
+        DATA.partial = true;
+        mode = 'static';
+        resolve('static');
+        markStaticUiSoon(0);
+        try { window.dispatchEvent(new Event('static-ready')); } catch (e) {}
+        ensureFull();
+        return;
+      }
+      // 没有快数据（老版本产物）→ 老老实实等全量
+      return ensureFull().then(function () {
+        mode = 'static';
+        resolve('static');
+        markStaticUiSoon(0);
+        try { window.dispatchEvent(new Event('static-ready')); } catch (e) {}
+      });
+    });
+  }
+
   var ready = new Promise(function (resolve) {
     // APK 壳里没有后端，也不用去探活（WebView 的本地服务器对未知路径的响应不可靠），
     // 直接按静态模式加载线上数据。
     if (IN_APP) {
-      loadData()
-        .then(function (d) {
-          DATA = d;
-          mode = 'static';
-          resolve('static');
-          markStaticUiSoon(0);
-          try { window.dispatchEvent(new Event('static-ready')); } catch (e) {}
-        })
-        .catch(function (e) {
-          console.warn('壳内数据加载失败（没网？）', e);
-          mode = 'local';
-          resolve('local');
-        });
+      bootStatic(resolve).catch(function (e) {
+        console.warn('壳内数据加载失败（没网？）', e);
+        mode = 'local';
+        resolve('local');
+      });
       return;
     }
     probeLocal().then(function (alive) {
@@ -404,16 +466,11 @@
         resolve('local');
         return;
       }
-      loadData()
-        .then(function (d) {
-          DATA = d;
-          mode = 'static';
-          resolve('static');
-          markStaticUiSoon(0);
+      bootStatic(resolve)
+        .then(function () {
           if ('serviceWorker' in navigator && location.protocol !== 'file:' && !IN_APP) {
             navigator.serviceWorker.register('./sw.js').catch(function () {});
           }
-          try { window.dispatchEvent(new Event('static-ready')); } catch (e) {}
         })
         .catch(function (e) {
           console.warn('静态数据加载失败，退回直连', e);

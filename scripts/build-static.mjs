@@ -4,6 +4,7 @@
 //   node scripts/build-static.mjs --out www --no-data      → www/（不带数据，给 APK 壳用，数据从线上取）
 import fs from 'node:fs';
 import path from 'node:path';
+import vm from 'node:vm';
 import { fileURLToPath } from 'node:url';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -21,7 +22,8 @@ const NO_DATA = args.includes('--no-data');
 const DIST = path.resolve(ROOT, OUT);
 
 const KEEP = [
-  'appid', 'name', 'capsule', 'discount', 'finalPrice', 'originalPrice',
+  // capsule（封面 URL）不打包：19k 条能省 2MB+，前端按 appid 拼 Steam 老 CDN 地址
+  'appid', 'name', 'discount', 'finalPrice', 'originalPrice',
   'reviewPercent', 'reviewCount', 'reviewText', 'release',
   'low', 'lowAt', 'prevLow', 'lowSource', 'status', 'atLow',
   'firstSeen', 'seen', 'gal',
@@ -63,6 +65,17 @@ let catalogCount = 0;
 let vnCount = 0;
 let jpCount = 0;
 let evCount = 0;
+let dealsCount = 0;
+
+/** 在 Node 里加载 public/query.js（和页面同一套筛选/排序逻辑，避免两边不一致） */
+function loadQueryForBuild() {
+  const code = fs.readFileSync(path.join(ROOT, 'public', 'query.js'), 'utf8');
+  const ctx = { window: {}, console, Int32Array };
+  ctx.window = ctx;
+  vm.createContext(ctx);
+  vm.runInContext(code, ctx);
+  return ctx.window.SZQuery;
+}
 
 if (!NO_DATA) {
   const latest = readJson(path.join(DATA, 'latest.json'), null);
@@ -108,6 +121,83 @@ if (!NO_DATA) {
       );
       vnCount = raw.items.length;
     }
+  }
+
+  // ---------- 首屏快数据 data/deals.json ----------
+  // 默认页签是「史低雷达」（几百条）。把这一份单独打包，
+  // 一进来先下它（几十 KB），不用等整个 6MB 的 latest.json。
+  {
+    const Q = loadQueryForBuild();
+    // 统计口径要和在页面里一致：gal 的数字要算上「没打折的」
+    let vnItems = [];
+    const vnRaw = readJson(path.join(DATA, 'vn.json'), null);
+    if (vnRaw && Array.isArray(vnRaw.items)) {
+      for (const row of vnRaw.items) {
+        if (typeof row !== 'string') continue;
+        const a = row.indexOf('|');
+        const b = row.lastIndexOf('|');
+        const appid = Number(row.slice(0, a));
+        const name = row.slice(a + 1, b);
+        const p = row.slice(b + 1);
+        if (!appid || !name) continue;
+        vnItems.push({
+          appid,
+          name,
+          finalPrice: p === '' ? null : Number(p),
+          originalPrice: p === '' ? null : Number(p),
+          discount: 0,
+          status: 'none',
+          atLow: false,
+          gal: 1,
+          offSale: 1,
+          reviewCount: 0,
+          reviewPercent: 0,
+        });
+      }
+    }
+    const counts = Q.counts(compact);
+    if (vnItems.length) {
+      const have = new Set(compact.map((x) => x.appid));
+      const merged = vnItems.filter((x) => !have.has(x.appid));
+      counts.gal = Q.collapseSeries(Q.dropNoise(compact.filter((x) => x.gal).concat(merged)), 4).length;
+    }
+
+    // 史低雷达整份（分页取，Q 每页最多 120）
+    const dealsItems = [];
+    let dealsTotal = 0;
+    for (let page = 1; page <= 30; page++) {
+      const r = Q.query({
+        items: compact,
+        tab: 'deals',
+        q: '',
+        sort: 'smart',
+        page,
+        pageSize: 120,
+        now: Date.now(),
+      });
+      dealsTotal = r.total;
+      for (const it of r.items) dealsItems.push(it);
+      if (dealsItems.length >= r.total || !r.items.length) break;
+    }
+
+    const fast = {
+      updatedAt: latest.updatedAt,
+      currency: latest.currency,
+      currencySymbol: latest.currencySymbol,
+      firstAt: archive.firstAt || null,
+      days,
+      refreshes: archive.refreshes || 0,
+      refreshHours: 6,
+      itadCount,
+      counts,
+      partial: true,
+      totalGames: compact.length,
+      items: dealsItems,
+      total: dealsTotal,
+    };
+    fs.writeFileSync(path.join(DIST, 'data', 'deals.json'), JSON.stringify(fast));
+    dealsCount = dealsItems.length;
+    console.log('  data/deals.json  首屏快数据 ' + dealsItems.length + ' 条');
   }
 
   // 「日本作品」筛选：Steam「视觉小说」标签 + 支持日语的作品（单独跑一次 build-catalog 产出）
