@@ -215,6 +215,59 @@
     });
   }
 
+  // ---------- 跳到雷达看价格 ----------
+  // 把「识别出来的作品名」丢进雷达的搜索框，用户就能直接看价格 / 史低
+  function gotoRadar(name) {
+    name = String(name || '').trim();
+    if (!name) return;
+    // 切回「史低雷达」模式（translate-ui.js 的 setMode 会把列表节点恢复显示）
+    var modeBtn = document.querySelector('#mode-switch .mode-btn[data-mode="deals"]');
+    if (modeBtn) modeBtn.click();
+    page.hidden = true;
+    // 切到「全部特惠」标签，避免游戏没打折时搜不到
+    var tabAll = document.querySelector('#tabs .tab[data-tab="all"]');
+    if (tabAll) tabAll.click();
+    var s = document.getElementById('search');
+    if (s) {
+      s.value = name;
+      // app.js 的 input 监听有 300ms 防抖，直接派发即可
+      s.dispatchEvent(new Event('input', { bubbles: true }));
+    }
+    try {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    } catch (e) {
+      window.scrollTo(0, 0);
+    }
+  }
+  window.szGotoRadar = gotoRadar;
+
+  // 从「模型判断」文本 / 反查标题里抠出作品名
+  function cleanName(str) {
+    var s = String(str || '').split('\n')[0];
+    s = s.replace(/^\s*\d+\s*[).、．:：]\s*/, '');        // 1) / 1. 这种序号
+    s = s.replace(/^[\s「『“"'（(《【\[-]+/, '');           // 前置引号括号
+    s = s.replace(/[\s」』”"'）)）》】\]]+$/, '');           // 后置引号括号
+    s = s.replace(/\s*[（(][^）)]{0,20}[）)]\s*$/, '');     // 结尾的小括号注释
+    s = s.replace(/[。，、；;,.!！?？：:]+$/, '');           // 结尾标点
+    return s.trim();
+  }
+
+  function jumpCandidates(matches, vision) {
+    var out = [];
+    var push = function (v) {
+      var n = cleanName(v);
+      if (!n || n.length < 2 || n.length > 60) return;
+      if (/不确定|未知|无法判断|无法确定|不知道/i.test(n)) return;
+      if (out.indexOf(n) < 0) out.push(n);
+    };
+    if (matches && matches.length) {
+      var t = String(matches[0].title || '');
+      push(t.split(/\s*\/\s*/)[0]); // SauceNAO 常见 "中文名 / English name"
+    }
+    if (vision && vision.text) push(vision.text);
+    return out.slice(0, 2);
+  }
+
   function render(data) {
     var html = '';
     var matches = (data && data.matches) || [];
@@ -244,6 +297,16 @@
         '<p class="hint">反查图站不认识这张图时，可以在中转里配一个视觉模型（能认二创/同人/P图）。</p>';
     }
 
+    // 认出作品名 → 直接跳雷达看价格
+    var cands = jumpCandidates(matches, vision);
+    if (cands.length) {
+      html += '<h3 class="img-h">看这个作品的价格</h3><div class="img-jump">';
+      cands.forEach(function (n) {
+        html += '<button class="btn primary" type="button" data-jump="' + esc(n) + '">雷达里看「' + esc(n) + '」</button>';
+      });
+      html += '</div>';
+    }
+
     // 搜到标题就能直接跳 Steam
     if (matches.length) {
       var t = matches[0].title || '';
@@ -260,6 +323,11 @@
     }
 
     resultEl.innerHTML = html;
+    Array.prototype.forEach.call(resultEl.querySelectorAll('[data-jump]'), function (b) {
+      b.addEventListener('click', function () {
+        gotoRadar(b.getAttribute('data-jump'));
+      });
+    });
   }
 
   goBtn.addEventListener('click', identify);

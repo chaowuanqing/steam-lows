@@ -1098,3 +1098,16 @@ select#sort {
   white-space: pre-wrap;
   word-break: break-all;
 }
+
+/* 识图结果 → 跳雷达看价格 */
+.img-jump {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 8px 0 14px;
+}
+.img-jump .btn {
+  white-space: normal;
+  text-align: left;
+  line-height: 1.35;
+}
