@@ -213,7 +213,9 @@ if (!NO_DATA) {
       }
       fs.writeFileSync(
         path.join(DIST, 'data', 'vn-jp.json'),
-        JSON.stringify({ updatedAt: raw.updatedAt || null, total: appids.length, appids: appids })
+        // items 保留「appid|名字|价格」原始行：页面把这份当成「没打折的 galgame」补充源，
+        // 这样 1296 款支持日语的作品才能都出现在 Galgame 页签里（不只是 vn.json 那几百条）
+        JSON.stringify({ updatedAt: raw.updatedAt || null, total: appids.length, appids: appids, items: raw.items })
       );
       jpCount = appids.length;
     }

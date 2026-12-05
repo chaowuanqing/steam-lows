@@ -58,11 +58,10 @@
     // 首屏快数据里已经带了算好的 counts（那会儿没有全量数据，不能重算）
     var c = DATA.partial && DATA.counts ? JSON.parse(JSON.stringify(DATA.counts)) : Q.counts(items);
     // Galgame 页签的数字要把「没打折的」也算进去（列表就是这么显示的）
-    return loadVN().then(function (vn) {
-      if (vn && vn.length) {
-        var merged = mergeVN(items, vn).filter(function (x) { return x.gal; });
-        c.gal = Q.collapseSeries(Q.dropNoise(merged), 4).length;
-      }
+    return Promise.all([loadVN(), loadJP()]).then(function (r) {
+      var vn = r[0];
+      var merged = mergeVN(mergeVN(items, vn), JP_ITEMS).filter(function (x) { return x.gal; });
+      c.gal = Q.collapseSeries(Q.dropNoise(merged), 4).length;
       return {
       updatedAt: DATA.updatedAt,
       currency: DATA.currency || 'CNY',
@@ -178,9 +177,11 @@
   }
 
 
-  // 「日本作品」：data/vn-jp.json 里是「视觉小说标签 + 支持日语」的 appid 列表
+  // 「日本作品」：data/vn-jp.json 是「视觉小说标签 + 支持日语」的那批作品
+  // 里面既有 appid 列表（打标记用），也有 "appid|名字|价格" 原始行（当作没打折的 galgame 补充源）
   var jpPromise = null;
-  var JP = null;
+  var JP = null;      // Set<appid>
+  var JP_ITEMS = [];  // 补充进 Galgame 页签的条目
   function loadJP() {
     if (jpPromise) return jpPromise;
     jpPromise = fetch(DATA_BASE + 'data/vn-jp.json', { cache: 'default' })
@@ -190,10 +191,38 @@
       })
       .then(function (j) {
         JP = new Set(j.appids || []);
+        JP_ITEMS = [];
+        for (var i = 0; i < (j.items || []).length; i++) {
+          var row = j.items[i];
+          if (typeof row !== 'string') continue;
+          var a = row.indexOf('|');
+          var b = row.lastIndexOf('|');
+          var appid = Number(row.slice(0, a));
+          var name = row.slice(a + 1, b);
+          var priceStr = row.slice(b + 1);
+          if (!appid || !name) continue;
+          var price = priceStr === '' ? null : Number(priceStr);
+          JP_ITEMS.push({
+            appid: appid,
+            name: name,
+            finalPrice: price,
+            originalPrice: price,
+            discount: 0,
+            status: 'none',
+            atLow: false,
+            gal: 1,
+            jp: 1,
+            offSale: 1,
+            reviewCount: 0,
+            reviewPercent: 0,
+          });
+          if (!JP.has(appid)) JP.add(appid);
+        }
         return JP;
       })
       .catch(function () {
         JP = new Set();
+        JP_ITEMS = [];
         return JP;
       });
     return jpPromise;
@@ -273,13 +302,17 @@
   }
 
   function buildList(p) {
-    // Galgame 页签要带上「没打折的」全库作品 → 需要异步读一次 vn.json
+    // Galgame 页签要带上「没打折的」全库作品 → 需要异步读一次 vn.json + vn-jp.json
     var isGal = (p.tab || 'deals') === 'gal';
     var viaVN = isGal ? loadVN() : Promise.resolve(null);
     // 打「日本作品」标记（第一次懒加载 vn-jp.json，之后就是内存里的 Set）
     return Promise.all([viaVN, loadJP()]).then(function (r) {
       var vn = r[0];
-      var items = isGal ? mergeVN(DATA.items, vn) : DATA.items;
+      var items = DATA.items;
+      if (isGal) {
+        items = mergeVN(items, vn);
+        items = mergeVN(items, JP_ITEMS); // 支持日语的视觉小说也当「没打折的 galgame」补进来
+      }
       return listFrom(p, markJP(items));
     });
   }
