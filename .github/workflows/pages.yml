@@ -39,12 +39,14 @@ jobs:
           restore-keys: |
             steam-lows-archive-
 
-      # 全库目录由 catalog.yml 每天生成，这里只取用，不重新抓（不然会撞 30 分钟上限）
-      - name: 取回全库目录
-        uses: actions/cache@v4
+      # 全库目录由 catalog.yml 每天生成，这里只「取用」不「回写」。
+      # 注意用 cache/restore 而不是 cache：后者在整个 job 结束时会把这个 key 存下来，
+      # 一旦 key 写死（之前是 steam-lows-catalog-latest），就会永远命中第一天那份旧目录。
+      - name: 取回全库目录（只读，不回写）
+        uses: actions/cache/restore@v4
         with:
           path: data/catalog.json
-          key: steam-lows-catalog-latest
+          key: steam-lows-catalog-use-${{ github.run_id }}
           restore-keys: |
             steam-lows-catalog-
 
