@@ -410,8 +410,10 @@
       }
       if (hitAlias) continue;
       var d = dice(q, norm(it.name));
-      // 短查询容易糊到一堆不相关的游戏（"halflif" 会捞到 "Fuji Flip"），阈值收紧一点
-      var need = q.length <= 4 ? 0.62 : q.length <= 8 ? 0.5 : 0.42;
+      // 模糊只是兜底（漏打字母、顺序颠倒），阈值必须够严：
+      // 0.42 会把「LAMUNATION」糊成 ABLATION / Revelation / La-Mulana 一堆无关游戏，
+      // 结果用户以为搜到了，其实是垃圾。
+      var need = q.length <= 4 ? 0.72 : q.length <= 8 ? 0.66 : 0.72;
       if (d >= need) {
         it._score = d;
         out.push(it);

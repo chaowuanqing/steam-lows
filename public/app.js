@@ -296,12 +296,21 @@
   /**
    * 搜不到时的兜底：去「全库目录」里找（含没在打折的游戏）。
    * 雷达只放特惠，但用户想搜什么游戏都应该有个交代。
+   * primary=true：列表里全是"糊出来的相似项"，直接清掉换成目录结果，
+   * 否则用户以为 ABLATION 那种就是他搜的 LAMUNATION。
    */
-  async function showCatalogResults(q) {
+  async function showCatalogResults(q, primary) {
     const el = $('#empty');
     try {
       const d = await api('/api/catalog-search?q=' + encodeURIComponent(q) + '&limit=12');
       if (!d.items || !d.items.length) return;
+      if (primary) {
+        S.items = [];
+        S.total = 0;
+        $('#grid').innerHTML = '';
+        $('#btn-more').hidden = true;
+        el.hidden = false;
+      }
       const rows = d.items
         .map((it) => {
           const priceText = it.finalPrice == null || it.finalPrice === '' ? '去 Steam 看' : money(it.finalPrice);
@@ -314,7 +323,7 @@
         .join('');
       el.innerHTML =
         `<h3>「${esc(q)}」现在没有特惠</h3>` +
-        `<p>雷达只收录<b>正在打折</b>的游戏。下面是在 Steam 库里搜到的同名作品，当前是原价，点进去能看到详情和心愿单。</p>` +
+        `<p>雷达只收录<b>正在打折</b>的游戏。下面是在 Steam 库里找到的同名作品，当前不是特惠价：</p>` +
         `<div class="off-sale-list">${rows}</div>`;
       el.hidden = false;
     } catch (e) {
@@ -352,7 +361,11 @@
       S.items = reset ? data.items : S.items.concat(data.items);
       S.finished = S.items.length >= S.total || data.items.length === 0;
       renderList(!reset);
-      if (reset && S.q.trim() && S.total === 0) showCatalogResults(S.q.trim());
+      if (reset && S.q.trim()) {
+        // 有没有"真的名字对得上"的结果（1.5=精确子串，1.3=别名），只有模糊糊出来的不算
+        const exact = S.items.filter((it) => (it._score || 0) >= 1.3).length;
+        if (S.total === 0 || exact === 0) showCatalogResults(S.q.trim(), exact === 0);
+      }
       if (S.tab === 'watch') renderWatch();
     } catch (e) {
       if (reset) $('#grid').innerHTML = '';
