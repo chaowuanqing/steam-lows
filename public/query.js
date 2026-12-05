@@ -385,6 +385,8 @@
     var digits = /^\d+$/.test(String(rawQuery).trim());
     var words = String(rawQuery).trim().toLowerCase().split(/\s+/).filter(Boolean);
     var alts = aliasTerms(q);
+    // 「杀戮尖塔2」这种：别名只能换成 slay the spire，得再给带 2 的加权，否则老作压过续作
+    var tailDigits = (String(rawQuery).trim().match(/(\d+)\s*$/) || [])[1] || '';
     var out = [];
     for (var i = 0; i < items.length; i++) {
       var it = items[i];
@@ -406,7 +408,12 @@
       // 别名：中文 → 英文
       var hitAlias = false;
       for (var a = 0; a < alts.length; a++) {
-        if (hay.indexOf(alts[a]) >= 0) { it._score = 1.3; out.push(it); hitAlias = true; break; }
+        if (hay.indexOf(alts[a]) >= 0) {
+          it._score = tailDigits && hay.indexOf(tailDigits) >= 0 ? 1.42 : 1.3;
+          out.push(it);
+          hitAlias = true;
+          break;
+        }
       }
       if (hitAlias) continue;
       var d = dice(q, norm(it.name));
@@ -586,11 +593,16 @@
     // 2) 中文查询 → 英文别名（千恋万花 → senren，杀戮尖塔 → slay the spire）
     if (out.length < max) {
       var alts = aliasTerms(q);
+      var tailDigits = (String(rawQuery).trim().match(/(\d+)\s*$/) || [])[1] || '';
       if (alts.length) {
         for (i = 0; i < prep.n; i++) {
           var hn = prep.norms[i];
           for (var m = 0; m < alts.length; m++) {
-            if (hn.indexOf(alts[m]) >= 0) { out.push({ idx: i, score: 1.3 }); break; }
+            if (hn.indexOf(alts[m]) >= 0) {
+              // 续作（带结尾数字）优先
+              out.push({ idx: i, score: tailDigits && hn.indexOf(tailDigits) >= 0 ? 1.42 : 1.3 });
+              break;
+            }
           }
           if (out.length >= 200) break;
         }
