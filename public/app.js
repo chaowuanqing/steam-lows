@@ -31,6 +31,7 @@
     state: null,
     currencySymbol: '¥',
     pollTimer: null,
+    eventList: [],
   };
 
   const LS_WATCH = 'steam-lows.watch.v1';
@@ -274,6 +275,9 @@
       h += '<p>评测数来自 Steam 搜索页，完整刷新一轮后这一页就有了。</p>';
     } else if (S.tab === 'cheap') {
       h += '<p>当前筛选下没有 ≤¥10 的游戏，放宽一下价格条件试试。</p>';
+    } else if (S.tab === 'events') {
+      h += '<p>现在没有抓到进行中的特卖活动。</p>';
+      h += '<p>这一页由每天一次的抓取填充；Steam 没有大促的时候会比较空。</p>';
     } else if (S.tab === 'gal') {
       h += '<p>现在没有打折的 galgame。</p>';
       h += '<p>这一页只收 Steam 打了「视觉小说」标签、并且正在特惠的作品，等下一波特惠再来看看。</p>';
@@ -352,6 +356,10 @@
 
   async function load(reset = false) {
     if (S.tab === 'translate') return; // 屏幕翻译页不拉列表
+    if (S.tab === 'events') {
+      await renderEvents();
+      return;
+    }
     if (S.loading) return;
     if (reset) {
       S.page = 1;
@@ -404,6 +412,79 @@
     $('#empty').hidden = list.length > 0;
     $('#btn-more').hidden = true;
     if (!list.length) renderEmpty();
+  }
+
+  // ---------- 活动（当前 Steam 特卖） ----------
+  function leftText(endsAt) {
+    if (!endsAt) return '';
+    const ms = endsAt * 1000 - Date.now();
+    if (ms <= 0) return '已结束';
+    const d = Math.floor(ms / 86400000);
+    if (d >= 1) return '还剩 ' + d + ' 天';
+    return '还剩 ' + Math.max(1, Math.floor(ms / 3600000)) + ' 小时';
+  }
+
+  function evCardHTML(ev) {
+    const left = leftText(ev.endsAt);
+    return `<article class="ev-card">
+      <div class="ev-top">
+        <b class="ev-name">${esc(ev.name)}</b>
+        ${left ? `<span class="ev-left">${esc(left)}</span>` : ''}
+      </div>
+      <p class="ev-meta">参与 ${ev.total || 0} 款 · 其中正在特惠 <b>${ev.onSale || 0}</b> 款</p>
+      <div class="ev-actions">
+        <button class="btn primary" type="button" data-event="${esc(ev.slug)}">看这些特惠</button>
+        <a class="btn ghost" href="${esc(ev.url)}" target="_blank" rel="noopener">去活动页</a>
+      </div>
+    </article>`;
+  }
+
+  async function renderEvents() {
+    const grid = $('#grid');
+    S.items = [];
+    S.total = 0;
+    S.finished = true;
+    $('#btn-more').hidden = true;
+    $('#empty').hidden = true;
+    grid.innerHTML = skeleton(4);
+    let d;
+    try {
+      d = await api('/api/events');
+    } catch (e) {
+      grid.innerHTML = '';
+      toast('活动读取失败：' + e.message);
+      return;
+    }
+    const events = (d && d.events) || [];
+    if (!events.length) {
+      grid.innerHTML = '';
+      renderEmpty();
+      return;
+    }
+    S.eventList = events;
+    grid.innerHTML = events.map(evCardHTML).join('');
+    Array.prototype.forEach.call(grid.querySelectorAll('[data-event]'), (btn) => {
+      btn.addEventListener('click', () => openEvent(btn.getAttribute('data-event')));
+    });
+  }
+
+  function openEvent(slug) {
+    const ev = (S.eventList || []).find((x) => x.slug === slug);
+    if (!ev) return;
+    S.items = ev.games || [];
+    S.total = S.items.length;
+    S.finished = true;
+    renderList(false);
+    $('#empty').hidden = S.items.length > 0;
+    $('#btn-more').hidden = true;
+    const grid = $('#grid');
+    grid.insertAdjacentHTML(
+      'afterbegin',
+      `<div class="ev-back"><button class="btn ghost" type="button" id="ev-back">← 返回活动列表</button><b>${esc(ev.name)}</b></div>`
+    );
+    const back = document.getElementById('ev-back');
+    if (back) back.addEventListener('click', () => renderEvents());
+    window.scrollTo({ top: 0, behavior: 'smooth' });
   }
 
   // ---------- 详情 ----------

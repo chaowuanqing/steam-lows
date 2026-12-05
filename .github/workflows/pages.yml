@@ -65,6 +65,12 @@ jobs:
         timeout-minutes: 20
         run: node scripts/build-catalog.mjs --tag 3799 --supported-lang japanese --max-pages 60 --out vn-jp.json
 
+      # 当前正在进行的特卖活动（活动名 + 参与游戏的 appid）→ data/events.json
+      - name: 抓当前特卖活动
+        continue-on-error: true
+        timeout-minutes: 15
+        run: node scripts/build-events.mjs --max-events 10 --max-appids 300
+
       - name: 打包静态站
         run: node scripts/build-static.mjs
 

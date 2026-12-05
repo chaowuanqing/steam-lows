@@ -205,6 +205,53 @@
     return items;
   }
 
+  // 当前特卖活动（data/events.json 由 CI 抓取）
+  var evPromise = null;
+  function loadEvents() {
+    if (evPromise) return evPromise;
+    evPromise = fetch(DATA_BASE + 'data/events.json', { cache: 'default' })
+      .then(function (r) {
+        if (!r.ok) throw new Error('HTTP ' + r.status);
+        return r.json();
+      })
+      .catch(function () {
+        return { events: [] };
+      });
+    return evPromise;
+  }
+
+  function buildEvents() {
+    return loadEvents().then(function (j) {
+      var byId = Object.create(null);
+      for (var i = 0; i < DATA.items.length; i++) byId[DATA.items[i].appid] = DATA.items[i];
+      var events = (j.events || []).map(function (ev) {
+        var ids = ev.appids || [];
+        var games = [];
+        for (var k = 0; k < ids.length; k++) {
+          var it = byId[ids[k]];
+          if (it) games.push(it);
+        }
+        games.sort(function (a, b) {
+          return (b.discount || 0) - (a.discount || 0) || (b.reviewCount || 0) - (a.reviewCount || 0);
+        });
+        return {
+          slug: ev.slug,
+          name: ev.name,
+          url: ev.url,
+          cover: ev.cover || '',
+          endsAt: ev.endsAt || 0,
+          total: ids.length,
+          onSale: games.length,
+          games: games.slice(0, 120),
+        };
+      });
+      events.sort(function (a, b) {
+        return (b.onSale || 0) - (a.onSale || 0);
+      });
+      return { updatedAt: j.updatedAt || null, events: events };
+    });
+  }
+
   function listFrom(p, items) {
     var r = Q.query({
       items: items,
@@ -275,6 +322,7 @@
     }
 
     if (path === '/api/state') return Promise.resolve(buildState()).then(json);
+    if (path === '/api/events') return buildEvents().then(json);
     if (path === '/api/list') return Promise.resolve(buildList(qs)).then(json);
     if (path === '/api/catalog-search') {
       // 全库目录搜索是异步的（要懒加载 catalog.json），这里单独返回 Promise

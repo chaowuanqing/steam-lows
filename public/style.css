@@ -1111,3 +1111,28 @@ select#sort {
   text-align: left;
   line-height: 1.35;
 }
+
+/* 「活动」页签：Steam 正在进行的特卖活动 */
+.ev-card {
+  border: 1px solid var(--line, #23303d);
+  border-radius: 12px;
+  padding: 14px 16px;
+  margin: 0 0 12px;
+  background: var(--card, rgba(255, 255, 255, 0.03));
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 16px;
+}
+.ev-top { display: flex; align-items: baseline; gap: 10px; flex: 1 1 60%; }
+.ev-name { font-size: 16px; }
+.ev-left { font-size: 12px; color: #f0a; }
+.ev-meta { flex: 1 1 100%; margin: 0; font-size: 13px; color: var(--muted, #8a9baa); }
+.ev-actions { display: flex; gap: 8px; }
+.ev-back {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 0 0 12px;
+  grid-column: 1 / -1;
+}

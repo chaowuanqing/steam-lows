@@ -62,6 +62,7 @@ let dataFile = null;
 let catalogCount = 0;
 let vnCount = 0;
 let jpCount = 0;
+let evCount = 0;
 
 if (!NO_DATA) {
   const latest = readJson(path.join(DATA, 'latest.json'), null);
@@ -125,6 +126,16 @@ if (!NO_DATA) {
         JSON.stringify({ updatedAt: raw.updatedAt || null, total: appids.length, appids: appids })
       );
       jpCount = appids.length;
+    }
+  }
+
+  // 当前特卖活动（活动名 + 参与游戏）
+  const evSrc = path.join(DATA, 'events.json');
+  if (fs.existsSync(evSrc)) {
+    const raw = readJson(evSrc, null);
+    if (raw && Array.isArray(raw.events) && raw.events.length) {
+      fs.writeFileSync(path.join(DIST, 'data', 'events.json'), JSON.stringify(raw));
+      evCount = raw.events.length;
     }
   }
 
@@ -227,6 +238,7 @@ if (dataFile) {
 console.log('  其他资源          已复制');
 if (vnCount) console.log('  data/vn.json     ' + vnCount + ' 条（galgame 全库，含未打折）');
 if (jpCount) console.log('  data/vn-jp.json  ' + jpCount + ' 条（支持日语的视觉小说，用于「日本作品」筛选）');
+if (evCount) console.log('  data/events.json ' + evCount + ' 个正在进行的特卖活动');
 if (catalogCount) console.log('  数据/目录       ' + catalogCount + ' 条（未打折也能搜到）');
 if (NO_DATA) console.log('用途：Capacitor 的 webDir（npx cap sync android）');
 else console.log('部署：把 dist/ 整目录推到仓库（或用 Actions 发 Pages）即可');
