@@ -146,6 +146,16 @@ export default {
   async fetch(request, env) {
     if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: CORS });
     const url = new URL(request.url);
+
+    // 可选防盗用：配了 ALLOW_ORIGIN（逗号分隔的域名）后，只允许这些页面调用。
+    // 不配就是任何来源都能用 —— 地址一旦公开，别人能拿它烧你的 SAUCENAO / VISION 额度。
+    if (env.ALLOW_ORIGIN) {
+      const origin = request.headers.get('Origin') || '';
+      const allow = env.ALLOW_ORIGIN.split(',').map((s) => s.trim()).filter(Boolean);
+      const ok = allow.some((a) => origin === a || (a.startsWith('*.') && origin.endsWith(a.slice(1))));
+      if (!ok) return json({ error: '来源不在白名单', origin }, 403);
+    }
+
     if (request.method !== 'POST') return json({ error: '用 POST 上传图片' }, 405);
 
     const mode = url.searchParams.get('mode') || 'auto';
