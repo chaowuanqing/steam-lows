@@ -23,6 +23,7 @@
     pageSize: 48,
     minDiscount: 0,
     maxPrice: 0,
+    jpOnly: false,
     items: [],
     total: 0,
     loading: false,
@@ -372,6 +373,7 @@
         pageSize: String(S.pageSize),
         minDiscount: String(S.minDiscount),
         maxPrice: String(S.maxPrice),
+        jpOnly: S.jpOnly ? '1' : '0',
       });
       const data = await api('/api/list?' + q.toString());
       S.total = data.total || 0;
@@ -710,12 +712,26 @@
   }
 
   // ---------- 事件 ----------
+  // 「日本作品」筛选只在 Galgame 页签出现
+  function syncGalChips() {
+    const chip = $('#jp-chip');
+    if (!chip) return;
+    chip.hidden = S.tab !== 'gal';
+    if (S.tab !== 'gal' && S.jpOnly) {
+      S.jpOnly = false;
+      chip.classList.remove('active');
+    } else {
+      chip.classList.toggle('active', !!S.jpOnly);
+    }
+  }
+
   function bind() {
     $('#tabs').addEventListener('click', (e) => {
       const t = e.target.closest('.tab');
       if (!t) return;
       $$('.tab').forEach((x) => x.classList.toggle('active', x === t));
       S.tab = t.dataset.tab;
+      syncGalChips();
       try {
         window.dispatchEvent(new CustomEvent('app:tab', { detail: S.tab }));
       } catch (err) {}
@@ -729,8 +745,7 @@
     });
 
     let qTimer = null;
-    $('#search').addEventListener('input', (e) => {
-      clearTimeout(qTimer);
+    $('#search').addEventListener('input', (e) => {      clearTimeout(qTimer);
       const v = e.target.value;
       qTimer = setTimeout(() => {
         S.q = v;
@@ -754,6 +769,16 @@
         $$('.chip', $(id)).forEach((x) => x.classList.toggle('active', x === c));
         const key = $(id).dataset.key;
         S[key] = Number(c.dataset.v);
+        load(true);
+      });
+    }
+
+    // 日本作品筛选（只在 Galgame 页签可用）
+    const jpChip = $('#jp-chip');
+    if (jpChip) {
+      jpChip.addEventListener('click', () => {
+        S.jpOnly = !S.jpOnly;
+        jpChip.classList.toggle('active', S.jpOnly);
         load(true);
       });
     }
@@ -823,6 +848,7 @@
   // ---------- 启动 ----------
   async function boot() {
     bind();
+    syncGalChips();
     // 调试信息（也方便用户反馈问题）：视口宽度 / 像素比 / 版本
     const dbg = document.getElementById('vp');
     if (dbg) dbg.textContent = `${window.innerWidth}×${window.innerHeight} @${window.devicePixelRatio}x`;

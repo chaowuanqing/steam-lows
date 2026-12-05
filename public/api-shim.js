@@ -178,6 +178,33 @@
   }
 
 
+  // 「日本作品」：data/vn-jp.json 里是「视觉小说标签 + 支持日语」的 appid 列表
+  var jpPromise = null;
+  var JP = null;
+  function loadJP() {
+    if (jpPromise) return jpPromise;
+    jpPromise = fetch(DATA_BASE + 'data/vn-jp.json', { cache: 'default' })
+      .then(function (r) {
+        if (!r.ok) throw new Error('HTTP ' + r.status);
+        return r.json();
+      })
+      .then(function (j) {
+        JP = new Set(j.appids || []);
+        return JP;
+      })
+      .catch(function () {
+        JP = new Set();
+        return JP;
+      });
+    return jpPromise;
+  }
+
+  function markJP(items) {
+    if (!JP || !JP.size) return items;
+    for (var i = 0; i < items.length; i++) if (JP.has(items[i].appid)) items[i].jp = 1;
+    return items;
+  }
+
   function listFrom(p, items) {
     var r = Q.query({
       items: items,
@@ -187,6 +214,7 @@
       minDiscount: p.minDiscount || 0,
       maxPrice: p.maxPrice || 0,
       onlyWithLow: p.onlyWithLow === '1' || p.onlyWithLow === true,
+      jpOnly: p.jpOnly === '1' || p.jpOnly === true,
       page: p.page,
       pageSize: p.pageSize,
       now: Date.now(),
@@ -199,12 +227,14 @@
 
   function buildList(p) {
     // Galgame 页签要带上「没打折的」全库作品 → 需要异步读一次 vn.json
-    if ((p.tab || 'deals') === 'gal') {
-      return loadVN().then(function (vn) {
-        return listFrom(p, mergeVN(DATA.items, vn));
-      });
-    }
-    return listFrom(p, DATA.items);
+    var isGal = (p.tab || 'deals') === 'gal';
+    var viaVN = isGal ? loadVN() : Promise.resolve(null);
+    // 打「日本作品」标记（第一次懒加载 vn-jp.json，之后就是内存里的 Set）
+    return Promise.all([viaVN, loadJP()]).then(function (r) {
+      var vn = r[0];
+      var items = isGal ? mergeVN(DATA.items, vn) : DATA.items;
+      return listFrom(p, markJP(items));
+    });
   }
 
   function buildGame(appid) {

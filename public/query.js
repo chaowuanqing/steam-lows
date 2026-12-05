@@ -506,6 +506,8 @@
     if (Number(p.minDiscount) > 0) items = items.filter(function (it) { return it.discount >= Number(p.minDiscount); });
     if (Number(p.maxPrice) > 0) items = items.filter(function (it) { return it.finalPrice <= Number(p.maxPrice) * 100; });
     if (p.onlyWithLow) items = items.filter(function (it) { return it.status !== 'first'; });
+    // 「日本作品」：只留支持日语的视觉小说（vn-jp 标记）
+    if (p.jpOnly) items = items.filter(function (it) { return !!it.jp; });
 
     // 搜索时默认按相似度排（除非用户自己选了别的）
     var sort = p.sort || 'smart';

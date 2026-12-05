@@ -23,6 +23,7 @@ const arg = (k, d) => {
 };
 const TAG = arg('tag', '');
 const MAX_PAGES = Number(arg('max-pages', TAG ? '400' : '2400')) || (TAG ? 400 : 2400);
+const SUPPORTED_LANG = arg('supported-lang', '');
 const CONCURRENCY = Number(arg('concurrency', '3')) || 3;
 // --out 默认 data/catalog.json；抓 galgame 全库时写 data/vn.json（只给分区用，体积小）
 const FILE = path.join(DATA, arg('out', 'catalog.json'));
@@ -84,12 +85,13 @@ if (!TAG) {
   );
   if (r.errors.length) console.log('错误（前几条）：\n  ' + r.errors.slice(0, 5).join('\n  '));
 } else {
-  console.log(`标签模式：tag=${TAG} · 最多 ${MAX_PAGES} 页`);
+  console.log(`标签模式：tag=${TAG}${SUPPORTED_LANG ? ' · 语言=' + SUPPORTED_LANG : ''} · 最多 ${MAX_PAGES} 页`);
   const r = await fetchTagCatalog({
     tags: TAG,
     cc: cfg.cc,
     lang: cfg.lang,
     maxPages: MAX_PAGES,
+    supportedLang: SUPPORTED_LANG,
     onProgress: (p) => {
       if (p.done % 5 === 0) process.stdout.write(`  ${p.done}/${p.total} 页（${p.found} 个）\r`);
     },

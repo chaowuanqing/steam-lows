@@ -61,6 +61,7 @@ let compact = [];
 let dataFile = null;
 let catalogCount = 0;
 let vnCount = 0;
+let jpCount = 0;
 
 if (!NO_DATA) {
   const latest = readJson(path.join(DATA, 'latest.json'), null);
@@ -105,6 +106,25 @@ if (!NO_DATA) {
         JSON.stringify({ updatedAt: raw.updatedAt, total: raw.total, items: raw.items })
       );
       vnCount = raw.items.length;
+    }
+  }
+
+  // 「日本作品」筛选：Steam「视觉小说」标签 + 支持日语的作品（单独跑一次 build-catalog 产出）
+  const jpSrc = path.join(DATA, 'vn-jp.json');
+  if (fs.existsSync(jpSrc)) {
+    const raw = readJson(jpSrc, null);
+    if (raw && Array.isArray(raw.items) && raw.items.length) {
+      const appids = [];
+      for (const line of raw.items) {
+        if (typeof line !== 'string') continue;
+        const id = Number(line.slice(0, line.indexOf('|')));
+        if (id) appids.push(id);
+      }
+      fs.writeFileSync(
+        path.join(DIST, 'data', 'vn-jp.json'),
+        JSON.stringify({ updatedAt: raw.updatedAt || null, total: appids.length, appids: appids })
+      );
+      jpCount = appids.length;
     }
   }
 
@@ -206,6 +226,7 @@ if (dataFile) {
 }
 console.log('  其他资源          已复制');
 if (vnCount) console.log('  data/vn.json     ' + vnCount + ' 条（galgame 全库，含未打折）');
+if (jpCount) console.log('  data/vn-jp.json  ' + jpCount + ' 条（支持日语的视觉小说，用于「日本作品」筛选）');
 if (catalogCount) console.log('  数据/目录       ' + catalogCount + ' 条（未打折也能搜到）');
 if (NO_DATA) console.log('用途：Capacitor 的 webDir（npx cap sync android）');
 else console.log('部署：把 dist/ 整目录推到仓库（或用 Actions 发 Pages）即可');
