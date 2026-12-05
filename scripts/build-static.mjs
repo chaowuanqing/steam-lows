@@ -60,6 +60,7 @@ let itadCount = 0;
 let compact = [];
 let dataFile = null;
 let catalogCount = 0;
+let vnCount = 0;
 
 if (!NO_DATA) {
   const latest = readJson(path.join(DATA, 'latest.json'), null);
@@ -94,7 +95,19 @@ if (!NO_DATA) {
   dataFile = path.join(DIST, 'data', 'latest.json');
   fs.writeFileSync(dataFile, JSON.stringify(outData));
 
-  // 全库目录（搜索兜底：能搜到没在打折的游戏）。没有就跳过，不影响别的
+  // galgame 全库（含没打折的）：给「Galgame」页签补充未在特惠中的作品
+  const vnSrc = path.join(DATA, 'vn.json');
+  if (fs.existsSync(vnSrc)) {
+    const raw = readJson(vnSrc, null);
+    if (raw && Array.isArray(raw.items) && raw.items.length) {
+      fs.writeFileSync(
+        path.join(DIST, 'data', 'vn.json'),
+        JSON.stringify({ updatedAt: raw.updatedAt, total: raw.total, items: raw.items })
+      );
+      vnCount = raw.items.length;
+    }
+  }
+
   const catalogSrc = path.join(DATA, 'catalog.json');
   if (fs.existsSync(catalogSrc)) {
     const raw = readJson(catalogSrc, null);
@@ -192,6 +205,7 @@ if (dataFile) {
   console.log('  数据             未打包（--no-data，运行时从线上取）');
 }
 console.log('  其他资源          已复制');
+if (vnCount) console.log('  data/vn.json     ' + vnCount + ' 条（galgame 全库，含未打折）');
 if (catalogCount) console.log('  数据/目录       ' + catalogCount + ' 条（未打折也能搜到）');
 if (NO_DATA) console.log('用途：Capacitor 的 webDir（npx cap sync android）');
 else console.log('部署：把 dist/ 整目录推到仓库（或用 Actions 发 Pages）即可');

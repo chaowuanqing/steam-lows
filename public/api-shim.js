@@ -57,7 +57,13 @@
     var items = DATA.items;
     // 口径和列表一致：先同名去重，再统计（否则卡片数对不上 tab 上的数字）
     var c = Q.counts(items);
-    return {
+    // Galgame 页签的数字要把「没打折的」也算进去（列表就是这么显示的）
+    return loadVN().then(function (vn) {
+      if (vn && vn.length) {
+        var merged = mergeVN(items, vn).filter(function (x) { return x.gal; });
+        c.gal = Q.collapseSeries(Q.dropNoise(merged), 4).length;
+      }
+      return {
       updatedAt: DATA.updatedAt,
       currency: DATA.currency || 'CNY',
       currencySymbol: DATA.currencySymbol || '¥',
@@ -74,7 +80,8 @@
       itad: { hasKey: false, country: 'CN', gamesWithLow: DATA.itadCount || 0 },
       lanUrls: [],
       staticMode: true,
-    };
+      };
+    });
   }
 
   // 全库目录（19 万条）：只在搜索落空时才懒加载，别拖慢首屏
@@ -112,9 +119,68 @@
   }
 
 
-  function buildList(p) {
+  // galgame 全库（含没打折的）：Galgame 页签要能看到它们，标「未打折」
+  var VN = null;
+  var vnPromise = null;
+
+  function loadVN() {
+    if (vnPromise) return vnPromise;
+    vnPromise = fetch(DATA_BASE + 'data/vn.json', { cache: 'default' })
+      .then(function (r) {
+        if (!r.ok) throw new Error('HTTP ' + r.status);
+        return r.json();
+      })
+      .then(function (j) {
+        var list = [];
+        var rows = j.items || [];
+        for (var i = 0; i < rows.length; i++) {
+          var row = rows[i];
+          if (typeof row !== 'string') continue;
+          var a = row.indexOf('|');
+          var b = row.lastIndexOf('|');
+          var appid = Number(row.slice(0, a));
+          var name = row.slice(a + 1, b);
+          var priceStr = row.slice(b + 1);
+          if (!appid || !name) continue;
+          list.push({
+            appid: appid,
+            name: name,
+            finalPrice: priceStr === '' ? null : Number(priceStr),
+            originalPrice: priceStr === '' ? null : Number(priceStr),
+            discount: 0,
+            status: 'none',
+            atLow: false,
+            gal: 1,
+            offSale: 1,
+            reviewCount: 0,
+            reviewPercent: 0,
+            capsule: 'https://cdn.akamai.steamstatic.com/steam/apps/' + appid + '/header.jpg',
+          });
+        }
+        VN = list;
+        return VN;
+      })
+      .catch(function () {
+        VN = [];
+        return VN;
+      });
+    return vnPromise;
+  }
+
+  /** 把「未打折的 galgame」并进特惠数据（已在特惠里的不重复） */
+  function mergeVN(items, vn) {
+    if (!vn || !vn.length) return items;
+    var have = Object.create(null);
+    for (var i = 0; i < items.length; i++) have[items[i].appid] = 1;
+    var out = items.slice();
+    for (var j = 0; j < vn.length; j++) if (!have[vn[j].appid]) out.push(vn[j]);
+    return out;
+  }
+
+
+  function listFrom(p, items) {
     var r = Q.query({
-      items: DATA.items.slice(),
+      items: items,
       tab: p.tab || 'deals',
       q: p.q || '',
       sort: p.sort || 'smart',
@@ -129,6 +195,16 @@
     r.currency = DATA.currency;
     r.currencySymbol = DATA.currencySymbol;
     return r;
+  }
+
+  function buildList(p) {
+    // Galgame 页签要带上「没打折的」全库作品 → 需要异步读一次 vn.json
+    if ((p.tab || 'deals') === 'gal') {
+      return loadVN().then(function (vn) {
+        return listFrom(p, mergeVN(DATA.items, vn));
+      });
+    }
+    return listFrom(p, DATA.items);
   }
 
   function buildGame(appid) {
@@ -168,8 +244,8 @@
       });
     }
 
-    if (path === '/api/state') return json(buildState());
-    if (path === '/api/list') return json(buildList(qs));
+    if (path === '/api/state') return Promise.resolve(buildState()).then(json);
+    if (path === '/api/list') return Promise.resolve(buildList(qs)).then(json);
     if (path === '/api/catalog-search') {
       // 全库目录搜索是异步的（要懒加载 catalog.json），这里单独返回 Promise
       return catalogSearch((qs.q || '').trim(), Number(qs.limit) || 12).then(json);

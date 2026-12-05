@@ -187,8 +187,11 @@
     const atLow = it.atLow || it.status === 'newLow' || it.status === 'tieLow';
     const srcTag = it.lowSource === 'itad' ? '<span class="source-tag">ITAD</span>' : '';
     const isFree = it.discount >= 100 || (it.finalPrice === 0 && it.discount >= 99);
+    const offSale = !!it.offSale;
     let hint = '';
-    if (isFree) {
+    if (offSale) {
+      hint = '当前没有特惠 · 点开看 Steam 页';
+    } else if (isFree) {
       hint = `限时免费领取 · 原价 <b>${money(it.originalPrice)}</b>`;
     } else if (it.status === 'newLow') {
       const drop = it.prevLow && it.prevLow > it.finalPrice ? it.prevLow - it.finalPrice : 0;
@@ -207,13 +210,14 @@
     hint += srcTag;
     const dupNote = it.dupes ? `<span class="source-tag" title="Steam 上同名同折扣的其他条目已合并">同名合并 ${it.dupes}</span>` : '';
     const starred = !!watch[it.appid];
-    const badgeStatus = isFree ? 'free' : it.status === 'normal' && it.atLow ? 'tieLow' : it.status;
-    const badgeLabel = isFree ? '喜加一' : it.status === 'normal' && it.atLow ? '史低' : STATUS_LABEL[it.status] || '';
+    const badgeStatus = offSale ? 'none' : isFree ? 'free' : it.status === 'normal' && it.atLow ? 'tieLow' : it.status;
+    const badgeLabel = offSale ? '未打折' : isFree ? '喜加一' : it.status === 'normal' && it.atLow ? '史低' : STATUS_LABEL[it.status] || '';
+    const discBadge = offSale || !it.discount ? '' : `<span class="discount-badge">-${it.discount}%</span>`;
     return `<article class="card" data-appid="${it.appid}" tabindex="0">
       <div class="card-img">
         <img loading="lazy" decoding="async" src="${esc(it.capsule)}" alt="${esc(it.name)}"
              onerror="szImgErr(this, ${it.appid})">
-        <span class="discount-badge">-${it.discount}%</span>
+        ${discBadge}
         <span class="status-badge s-${badgeStatus}">${badgeLabel}</span>
         <button class="star ${starred ? 'on' : ''}" data-star="${it.appid}" title="加入关注">★</button>
       </div>
@@ -224,8 +228,8 @@
           ${it.release ? `<span>${esc(it.release)}</span>` : ''}
         </div>
         <div class="price-row">
-          <span class="price-now">${isFree ? '免费' : money(it.finalPrice)}</span>
-          <span class="price-old">${money(it.originalPrice)}</span>
+          <span class="price-now">${isFree ? '免费' : it.finalPrice == null ? '—' : money(it.finalPrice)}</span>
+          ${offSale ? '' : `<span class="price-old">${money(it.originalPrice)}</span>`}
         </div>
         <div class="low-hint"><span>${hint}</span>${dupNote}</div>
       </div>
@@ -478,7 +482,9 @@
       const st = d.stat || {};
       const sym = d.currencySymbol || S.currencySymbol;
       if (!it) {
-        body.innerHTML = '<div style="padding:40px;text-align:center">这款游戏本轮没有特惠数据。</div>';
+        body.innerHTML =
+          '<div style="padding:40px;text-align:center">这款游戏本轮没有特惠数据。<br><br>' +
+          `<a class="btn primary" href="https://store.steampowered.com/app/${appid}/" target="_blank" rel="noopener">去 Steam 看看</a></div>`;
         return;
       }
       const statusTag = STATUS_LABEL[it.status]

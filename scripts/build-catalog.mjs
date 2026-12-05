@@ -16,8 +16,6 @@ import { fetchFullCatalog, fetchTagCatalog } from '../lib/steam.mjs';
 import { loadConfig, ROOT } from '../lib/engine.mjs';
 
 const DATA = path.join(ROOT, 'data');
-const FILE = path.join(DATA, 'catalog.json');
-
 const args = process.argv.slice(2);
 const arg = (k, d) => {
   const i = args.indexOf('--' + k);
@@ -26,6 +24,8 @@ const arg = (k, d) => {
 const TAG = arg('tag', '');
 const MAX_PAGES = Number(arg('max-pages', TAG ? '400' : '2400')) || (TAG ? 400 : 2400);
 const CONCURRENCY = Number(arg('concurrency', '3')) || 3;
+// --out 默认 data/catalog.json；抓 galgame 全库时写 data/vn.json（只给分区用，体积小）
+const FILE = path.join(DATA, arg('out', 'catalog.json'));
 
 const cfg = loadConfig();
 

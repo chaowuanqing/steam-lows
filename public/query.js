@@ -436,9 +436,12 @@
   function sortList(list, sort, tab) {
     var arr = list.slice();
     if (tab === 'gal' && (!sort || sort === 'smart')) {
-      // galgame 分区默认按知名度排：不然一屏全是素材包式"视觉小说"
+      // galgame 分区默认按知名度排；没打折的排在有特惠的后面
       arr.sort(function (a, b) {
-        return (b.reviewCount || 0) - (a.reviewCount || 0) || b.discount - a.discount || a.finalPrice - b.finalPrice;
+        return (a.offSale ? 1 : 0) - (b.offSale ? 1 : 0) ||
+          (b.reviewCount || 0) - (a.reviewCount || 0) ||
+          b.discount - a.discount ||
+          a.finalPrice - b.finalPrice;
       });
     } else if (tab === 'popular') {
       arr.sort(function (a, b) {

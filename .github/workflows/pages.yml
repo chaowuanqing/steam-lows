@@ -54,6 +54,11 @@ jobs:
         run: |
           node scripts/refresh.mjs || (echo "第一次失败，等 90 秒重试" && sleep 90 && node scripts/refresh.mjs)
 
+      # galgame 分区要能看到「没打折的」galgame：单独抓一遍视觉小说标签全库（约 14 页，很快）
+      - name: 抓 galgame 全库（含未打折）
+        continue-on-error: true
+        run: node scripts/build-catalog.mjs --tag 3799 --max-pages 60 --out vn.json
+
       - name: 打包静态站
         run: node scripts/build-static.mjs
 
