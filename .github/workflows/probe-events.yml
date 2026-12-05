@@ -1,0 +1,36 @@
+name: 探针（活动页游戏列表）
+
+on:
+  workflow_dispatch:
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: 抓活动（带调试输出）
+        run: node scripts/build-events.mjs --max-events 4 --max-appids 120 --debug || true
+
+      - name: 汇总结果
+        run: |
+          echo "=== events.json 摘要 ==="
+          node -e "
+          const fs=require('fs');
+          try{
+            const j=JSON.parse(fs.readFileSync('data/events.json','utf8'));
+            console.log('活动数', j.events.length);
+            for(const e of j.events) console.log(' -', e.name, '| slug', e.slug, '| appids', (e.appids||[]).length, '| endsAt', e.endsAt||0);
+          }catch(err){ console.log('没有 events.json：', err.message); }
+          "
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: events-json
+          path: data/events.json
+          if-no-files-found: ignore

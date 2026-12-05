@@ -28,6 +28,7 @@ const OUT = path.join(DATA, 'events.json');
 
 const MAX_EVENTS = Number(arg('max-events', '10')) || 10;
 const MAX_APPIDS = Number(arg('max-appids', '300')) || 300;
+const DEBUG = args.includes('--debug');
 const CC = 'cn';
 const LANG = 'schinese';
 const UA =
@@ -113,6 +114,52 @@ function searchLinks(html) {
     if (out.length >= 4) break;
   }
   return out;
+}
+
+/** 从活动页里找 clan account id / sale id（Steam 的 ajax 接口要这两个） */
+function saleIds(html) {
+  const out = { clan: '', sale: '' };
+  for (const re of [
+    /clan_accountid["'=:\s]+(\d{4,})/i,
+    /"clanSteamID"\s*:\s*"?(\d{4,})/i,
+    /data-clanid="(\d+)"/i,
+  ]) {
+    const m = re.exec(html);
+    if (m) {
+      out.clan = m[1];
+      break;
+    }
+  }
+  for (const re of [/"saleID"\s*:\s*"?(\d{4,})/i, /sale_id["'=:\s]+(\d{4,})/i, /"saleid"\s*:\s*"?(\d{4,})/i]) {
+    const m = re.exec(html);
+    if (m) {
+      out.sale = m[1];
+      break;
+    }
+  }
+  return out;
+}
+
+/** 试试 Steam 活动页的 ajax 接口能不能直接拿到商品列表 */
+async function trySaleAjax(ids, debug) {
+  if (!ids.clan) return [];
+  const candidates = [
+    `https://store.steampowered.com/saleaction/ajaxgetitemlist?clan_accountid=${ids.clan}${ids.sale ? '&sale_id=' + ids.sale : ''}&cc=${CC}&l=${LANG}&start=0&count=100`,
+    `https://store.steampowered.com/saleaction/ajaxgetitemlist?clan_accountid=${ids.clan}&cc=${CC}&l=${LANG}&start=0&count=100`,
+    `https://store.steampowered.com/sale/${ids.sale || ''}?cc=${CC}&l=${LANG}&infinite=1&start=0&count=100`,
+  ];
+  for (const url of candidates) {
+    try {
+      const txt = await get(url, 1);
+      if (!txt) continue;
+      const ids2 = appidsFromHtml(txt, MAX_APPIDS);
+      if (debug) console.log(`      ajax ${url.slice(0, 90)} → ${txt.length} 字节, ${ids2.length} 个 appid`);
+      if (ids2.length) return ids2;
+    } catch (e) {
+      if (debug) console.log(`      ajax 失败 ${url.slice(0, 70)}: ${e.message}`);
+    }
+  }
+  return [];
 }
 
 function parseEventPage(html, slug) {
@@ -245,6 +292,16 @@ for (const slug of slugs) {
   try {
     const html = await get(`https://store.steampowered.com/sale/${slug}?cc=${CC}&l=${LANG}`);
     const ev = parseEventPage(html, slug);
+    const ids = saleIds(html);
+    if (DEBUG) console.log(`      page ${html.length} 字节 | clan=${ids.clan || '-'} sale=${ids.sale || '-'} | 直取 ${ev.appids.length} 个`);
+    // 兜底 0：Steam 活动页的 ajax 接口
+    if (ev.appids.length < 10) {
+      const more = await trySaleAjax(ids, DEBUG);
+      if (more.length) {
+        console.log(`      ajax 补到 ${more.length} 款`);
+        for (const id of more) if (!ev.appids.includes(id)) ev.appids.push(id);
+      }
+    }
     // 兜底 1：活动页里的「查看全部」搜索链接
     if (ev.appids.length < 10 && ev.links.length) {
       for (const link of ev.links) {
