@@ -32,11 +32,15 @@
     statusEl.className = 'hint' + (warn ? ' warn' : '');
   }
 
+  // 内置的识图中转服务（Netlify Function）。用户清空设置时回落到它。
+  var DEFAULT_PROXY = 'https://suizhi-image-fn.netlify.app/api/identify';
+
   function apiBase() {
     try {
-      return (localStorage.getItem(LS_PROXY) || '').trim().replace(/\/+$/, '');
+      var v = (localStorage.getItem(LS_PROXY) || '').trim().replace(/\/+$/, '');
+      return v || DEFAULT_PROXY;
     } catch (e) {
-      return '';
+      return DEFAULT_PROXY;
     }
   }
 
@@ -163,6 +167,12 @@
 
   // ---------- 识别 ----------
   function endpoint() {
+    var explicit = '';
+    try { explicit = (localStorage.getItem(LS_PROXY) || '').trim(); } catch (e) {}
+    // 本机开发时用本地后端，线上走内置的中转服务
+    if (!explicit && (location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
+      return '/api/image-search?mode=auto';
+    }
     var base = apiBase();
     return base ? base + '/?mode=auto' : '/api/image-search?mode=auto';
   }
