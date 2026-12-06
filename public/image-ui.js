@@ -35,8 +35,8 @@
     statusEl.className = 'hint' + (warn ? ' warn' : '');
   }
 
-  // 内置的识图中转服务（Netlify Function）。用户清空设置时回落到它。
-  var DEFAULT_PROXY = 'https://suizhi-image-fn.netlify.app/api/identify';
+  // 内置的识图中转服务（Cloudflare Pages，2026-12 从 Netlify 迁过来）。用户清空设置时回落到它。
+  var DEFAULT_PROXY = 'https://suizhi-relay.pages.dev/api/identify';
 
   function apiBase() {
     try {
