@@ -331,22 +331,16 @@ public class ScreenLingoPlugin extends Plugin {
                 ? call.getInt("subtitleOffset", LayoutStore.subtitleOffset(getContext()))
                 : LayoutStore.subtitleOffset(getContext());
 
-        float density = getContext().getResources().getDisplayMetrics().density;
-        int gap = Math.round(6 * density);
-        int width = Math.max(region.width(), 240);
-        int measured;
-        if (!OverlayBus.init(getContext(), false)) {
+        final JSObject ret = new JSObject();
+        boolean started = OverlayBus.previewLayout(region, mode, offset, size[1], 5000, (ok, subtitle) -> {
+            ret.put("ok", ok);
+            ret.put("region", rectJson(region));
+            if (subtitle != null) ret.put("subtitle", rectJson(subtitle));
+            call.resolve(ret);
+        });
+        if (!started) {
             call.reject("悬浮层没建起来（检查悬浮窗权限）");
-            return;
         }
-        measured = OverlayBus.measureSubtitle(width, density);
-        Rect subtitle = OverlayBus.subtitleRect(region, mode, offset, size[1], width, measured, gap);
-        boolean ok = OverlayBus.previewLayout(region, subtitle, 5000);
-        JSObject ret = new JSObject();
-        ret.put("ok", ok);
-        ret.put("region", rectJson(region));
-        ret.put("subtitle", rectJson(subtitle));
-        call.resolve(ret);
     }
 
     private JSObject layoutJson() {
