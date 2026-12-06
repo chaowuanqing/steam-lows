@@ -158,6 +158,8 @@ public class ScreenLingoPlugin extends Plugin {
             r.put("right", region.right);
             r.put("bottom", region.bottom);
             ret.put("region", r);
+            ret.put("subtitleMode", LayoutStore.subtitleMode(getContext()));
+            ret.put("subtitleOffset", LayoutStore.subtitleOffset(getContext()));
         } catch (Throwable e) {
             ret.put("error", String.valueOf(e.getMessage()));
         }
@@ -264,23 +266,108 @@ public class ScreenLingoPlugin extends Plugin {
         call.resolve(ret);
     }
 
-    /** 设置识别区域，参数是整屏百分比（0~100）。 */
+    /** 设置识别区域，参数是整屏百分比（0~100）。保留旧接口，新页面用 setLayout。 */
     @PluginMethod
     public void setRegion(PluginCall call) {
         Integer left = call.getInt("left", 4);
-        Integer top = call.getInt("top", 70);
+        Integer top = call.getInt("top", 60);
         Integer right = call.getInt("right", 96);
-        Integer bottom = call.getInt("bottom", 96);
-        Rect before = CaptureService.getRegion();
-        CaptureService.setRegion(left, top, right, bottom);
-        Rect after = CaptureService.getRegion();
-        JSObject ret = new JSObject();
-        ret.put("left", after.left);
-        ret.put("top", after.top);
-        ret.put("right", after.right);
-        ret.put("bottom", after.bottom);
-        ret.put("changed", !before.equals(after));
+        Integer bottom = call.getInt("bottom", 98);
+        CaptureService.setRegion(getContext(), left, top, right, bottom);
+        JSObject ret = layoutJson();
         call.resolve(ret);
+    }
+
+    /** 读当前的「识别区域 + 译文位置」设置 */
+    @PluginMethod
+    public void getLayout(PluginCall call) {
+        call.resolve(layoutJson());
+    }
+
+    /**
+     * 改「识别区域 + 译文位置」。传了哪个字段就改哪个，没传的保持原值。
+     * 区域是整屏百分比；subtitleMode：0 识别区上方 / 1 识别区下方 / 2 屏幕顶部 / 3 屏幕底部；
+     * subtitleOffset 是整屏高度的百分比微调（-40 ~ 40）。
+     */
+    @PluginMethod
+    public void setLayout(PluginCall call) {
+        Rect cur = CaptureService.getRegion();
+        Integer left = call.getInt("left", cur.left);
+        Integer top = call.getInt("top", cur.top);
+        Integer right = call.getInt("right", cur.right);
+        Integer bottom = call.getInt("bottom", cur.bottom);
+        CaptureService.setRegion(getContext(), left, top, right, bottom);
+        if (call.hasOption("subtitleMode")) {
+            LayoutStore.saveSubtitleMode(getContext(), call.getInt("subtitleMode", 0));
+        }
+        if (call.hasOption("subtitleOffset")) {
+            LayoutStore.saveSubtitleOffset(getContext(), call.getInt("subtitleOffset", 0));
+        }
+        RunLog.add(getContext(), "布局改到 " + CaptureService.getRegion().toShortString()
+                + " 字幕 mode=" + LayoutStore.subtitleMode(getContext())
+                + " offset=" + LayoutStore.subtitleOffset(getContext()));
+        JSObject ret = layoutJson();
+        ret.put("ok", true);
+        call.resolve(ret);
+    }
+
+    /** 在屏幕上画几秒虚线框，预览「识别区域 / 译文位置」 */
+    @PluginMethod
+    public void previewLayout(PluginCall call) {
+        if (!canDrawOverlays()) {
+            call.reject("先给「显示在其他应用上层」权限，否则画不出预览框");
+            return;
+        }
+        int[] size = CaptureService.displaySize(getContext());
+        if (size == null) {
+            android.util.DisplayMetrics dm = getContext().getResources().getDisplayMetrics();
+            size = new int[]{dm.widthPixels, dm.heightPixels};
+        }
+        Rect region = CaptureService.toPixels(CaptureService.getRegion(), size[0], size[1]);
+        int mode = call.hasOption("subtitleMode")
+                ? call.getInt("subtitleMode", LayoutStore.subtitleMode(getContext()))
+                : LayoutStore.subtitleMode(getContext());
+        int offset = call.hasOption("subtitleOffset")
+                ? call.getInt("subtitleOffset", LayoutStore.subtitleOffset(getContext()))
+                : LayoutStore.subtitleOffset(getContext());
+
+        float density = getContext().getResources().getDisplayMetrics().density;
+        int gap = Math.round(6 * density);
+        int width = Math.max(region.width(), 240);
+        int measured;
+        if (!OverlayBus.init(getContext(), false)) {
+            call.reject("悬浮层没建起来（检查悬浮窗权限）");
+            return;
+        }
+        measured = OverlayBus.measureSubtitle(width, density);
+        Rect subtitle = OverlayBus.subtitleRect(region, mode, offset, size[1], width, measured, gap);
+        boolean ok = OverlayBus.previewLayout(region, subtitle, 5000);
+        JSObject ret = new JSObject();
+        ret.put("ok", ok);
+        ret.put("region", rectJson(region));
+        ret.put("subtitle", rectJson(subtitle));
+        call.resolve(ret);
+    }
+
+    private JSObject layoutJson() {
+        JSObject ret = new JSObject();
+        Rect r = CaptureService.getRegion();
+        ret.put("left", r.left);
+        ret.put("top", r.top);
+        ret.put("right", r.right);
+        ret.put("bottom", r.bottom);
+        ret.put("subtitleMode", LayoutStore.subtitleMode(getContext()));
+        ret.put("subtitleOffset", LayoutStore.subtitleOffset(getContext()));
+        return ret;
+    }
+
+    private static JSObject rectJson(Rect r) {
+        JSObject o = new JSObject();
+        o.put("left", r.left);
+        o.put("top", r.top);
+        o.put("right", r.right);
+        o.put("bottom", r.bottom);
+        return o;
     }
 
     private boolean canDrawOverlays() {
