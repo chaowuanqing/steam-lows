@@ -259,19 +259,13 @@
     <div id="gal-detail" hidden></div>
 
     <details class="tr-adv" id="gal-cfg">
-      <summary>下载站地址（可选，{query} 会被替换成作品名）</summary>
-      <p class="hint">填好后，作品详情里会出现「在 XX 站搜索」按钮。示例：
-        <code>https://example.com/search?q={query}</code>；也支持 <code>{id}</code>（VNDB ID）。</p>
-      <label class="field">
-        <span>站点名称</span>
-        <input id="gal-site-name" type="text" placeholder="例如：XX 站" autocomplete="off">
-      </label>
-      <label class="field">
-        <span>搜索地址模板</span>
-        <input id="gal-site-url" type="text" placeholder="https://example.com/search?q={query}" autocomplete="off">
-      </label>
+      <summary>下载站设置（3 个站点的搜索链接，可改）</summary>
+      <p class="hint">每部作品的「下载」区会按这里的模板生成按钮。<code>{query}</code> = 作品名，
+        <code>{id}</code> = VNDB ID。哪个站的搜索链接不对，就改成你看到的搜索页地址。</p>
+      <div id="gal-sites"></div>
       <div class="tr-actions">
         <button class="btn primary" id="gal-site-save">保存</button>
+        <button class="btn ghost" id="gal-site-reset">恢复默认</button>
       </div>
       <p class="hint" id="gal-site-status"></p>
     </details>
