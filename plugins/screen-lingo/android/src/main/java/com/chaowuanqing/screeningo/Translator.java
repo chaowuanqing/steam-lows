@@ -42,8 +42,8 @@ final class Translator {
 
     private Translator() {}
 
-    /** 内置译文中转地址（和识图同一个 Netlify 站点，函数的代码在 suizhi-image-api 仓库） */
-    private static final String RELAY_URL = "https://suizhi-image-fn.netlify.app/api/translate";
+    /** 内置译文中转地址（和识图同一个 Cloudflare Pages 项目 suizhi-relay） */
+    private static final String RELAY_URL = "https://suizhi-relay.pages.dev/api/translate";
 
     static SharedPreferences prefs(Context context) {
         return context.getApplicationContext().getSharedPreferences("screeningo", Context.MODE_PRIVATE);
