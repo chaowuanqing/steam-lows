@@ -562,13 +562,15 @@
     if (data && data.attempts === 2) tried.push('第一次没命中，已自动换框（居中 60%）再查一次');
     if (tried.length) html += '<p class="hint">' + esc(tried.join('；')) + '</p>';
 
-    // 认出作品名 → 直接跳雷达看价格
+    // 认出作品名 → 直接跳雷达看价格 / 跳作品库看资料
     var cands = jumpCandidates(matches, vision);
     if (cands.length) {
-      html += '<h3 class="img-h">看这个作品的价格</h3><div class="img-jump">';
+      html += '<h3 class="img-h">认出来了，下一步</h3><div class="img-jump">';
       cands.forEach(function (n) {
         html += '<button class="btn primary" type="button" data-jump="' + esc(n) + '">雷达里看「' + esc(n) + '」</button>';
       });
+      // 去 Galgame 库看作品资料（简介 / 下载 / Steam 价格）
+      html += '<button class="btn" type="button" data-gal="' + esc(cands[0]) + '">看作品资料「' + esc(cands[0]) + '」</button>';
       html += '</div>';
     }
 
@@ -605,6 +607,14 @@
     Array.prototype.forEach.call(resultEl.querySelectorAll('[data-jump]'), function (b) {
       b.addEventListener('click', function () {
         gotoRadar(b.getAttribute('data-jump'));
+      });
+    });
+    // 去 Galgame 库看作品资料
+    Array.prototype.forEach.call(resultEl.querySelectorAll('[data-gal]'), function (b) {
+      b.addEventListener('click', function () {
+        var name = b.getAttribute('data-gal');
+        if (window.szGotoGalgame) window.szGotoGalgame(name);
+        else setStatus('作品库还没准备好，稍后再试', true);
       });
     });
   }
