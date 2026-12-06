@@ -1,4 +1,4 @@
-<!doctype html>
+﻿<!doctype html>
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
@@ -53,6 +53,7 @@
   <button class="mode-btn active" data-mode="deals">史低雷达</button>
   <button class="mode-btn" data-mode="translate">屏幕翻译</button>
   <button class="mode-btn" data-mode="image">识图</button>
+  <button class="mode-btn" data-mode="galgame">作品库</button>
 </nav>
 
 <div class="update-bar" id="update-bar" hidden></div>
@@ -244,6 +245,38 @@
         部署方法写在仓库 <code>worker/image-search.js</code> 开头的注释里，免费，5 分钟。</p>
     </details>
   </section>
+  <section class="tr-page" id="gal-page" hidden>
+    <h2 class="tr-title">Galgame 作品库</h2>
+    <p class="tr-sub">搜作品名 → 作品信息（VNDB）+ Steam 价格 + 下载入口。识图认出作品后也能直接跳过来。</p>
+
+    <div class="gal-search">
+      <input id="gal-q" type="search" placeholder="千恋万花 / Senren Banka / v19073" autocomplete="off" spellcheck="false">
+      <button class="btn primary" id="gal-go">搜索</button>
+    </div>
+    <p class="hint" id="gal-status"></p>
+
+    <div id="gal-list"></div>
+    <div id="gal-detail" hidden></div>
+
+    <details class="tr-adv" id="gal-cfg">
+      <summary>下载站地址（可选，{query} 会被替换成作品名）</summary>
+      <p class="hint">填好后，作品详情里会出现「在 XX 站搜索」按钮。示例：
+        <code>https://example.com/search?q={query}</code>；也支持 <code>{id}</code>（VNDB ID）。</p>
+      <label class="field">
+        <span>站点名称</span>
+        <input id="gal-site-name" type="text" placeholder="例如：XX 站" autocomplete="off">
+      </label>
+      <label class="field">
+        <span>搜索地址模板</span>
+        <input id="gal-site-url" type="text" placeholder="https://example.com/search?q={query}" autocomplete="off">
+      </label>
+      <div class="tr-actions">
+        <button class="btn primary" id="gal-site-save">保存</button>
+      </div>
+      <p class="hint" id="gal-site-status"></p>
+    </details>
+  </section>
+
 
 </main>
 
@@ -308,7 +341,8 @@
 <script src="/query.js?v=1"></script>
 <script src="/app.js?v=19"></script>
 <script src="/translate-ui.js?v=1"></script>
-<script src="/image-ui.js?v=1"></script>
+<script src="/image-ui.js?v=2"></script>
+<script src="/galgame-ui.js?v=1"></script>
 <script src="/update-check.js?v=1"></script>
 </body>
 </html>
