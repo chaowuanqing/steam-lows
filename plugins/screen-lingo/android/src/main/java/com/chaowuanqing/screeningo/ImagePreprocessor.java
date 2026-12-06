@@ -20,6 +20,20 @@ final class ImagePreprocessor {
     private ImagePreprocessor() {}
 
     static Bitmap prepare(Bitmap src) {
+        return prepare(src, willInvert(src));
+    }
+
+    /** 这一块整体偏暗吗？（白字黑底 → 要反相成黑字白底，引擎才认） */
+    static boolean willInvert(Bitmap src) {
+        if (src == null) return false;
+        return meanLuma(src) < 120;
+    }
+
+    /**
+     * @param invert true=反相，false=不反相。
+     *               识别结果可疑时，调用方会用「相反的极性」再认一次，挑更像人话的那份。
+     */
+    static Bitmap prepare(Bitmap src, boolean invert) {
         if (src == null || src.getWidth() <= 0 || src.getHeight() <= 0) return src;
 
         int w = src.getWidth();
@@ -44,14 +58,14 @@ final class ImagePreprocessor {
         });
 
         Paint paint = new Paint(Paint.FILTER_BITMAP_FLAG);
-        if (meanLuma(scaled) < 120) {
-            ColorMatrix invert = new ColorMatrix(new float[]{
+        if (invert) {
+            ColorMatrix invertMatrix = new ColorMatrix(new float[]{
                     -1, 0, 0, 0, 255,
                     0, -1, 0, 0, 255,
                     0, 0, -1, 0, 255,
                     0, 0, 0, 1, 0
             });
-            gray.postConcat(invert);
+            gray.postConcat(invertMatrix);
         }
         paint.setColorFilter(new ColorMatrixColorFilter(gray));
         canvas.drawBitmap(scaled, 0, 0, paint);
