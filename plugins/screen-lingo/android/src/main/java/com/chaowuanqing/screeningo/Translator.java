@@ -92,14 +92,45 @@ final class Translator {
     /**
      * 不用 key 的翻译：优先 Bing 中国站（实测质量最好），
      * 不行退 MyMemory，再不行退 Google（国内通常不通）。
+     *
+     * 加了一道「译文里还留着假名」的检查：Bing 遇到「南無三っ！！！」会把整句判成中文，
+     * 只回「南无三ッ！！！」（藏着个片假名 ッ），等于没翻。这时换下一个引擎再试。
      */
     private static String requestFree(String text) {
+        String best = null;
+
         String out = bingTranslate(text);
-        if (out != null && !out.trim().isEmpty()) { lastEngine = "bing"; return out; }
+        if (usable(out)) { lastEngine = "bing"; return out; }
+        if (okText(out)) best = out;
+
         out = myMemoryTranslate(text);
-        if (out != null && !out.trim().isEmpty()) { lastEngine = "mymemory"; return out; }
+        if (usable(out)) { lastEngine = "mymemory"; return out; }
+        if (best == null && okText(out)) best = out;
+
+        out = googleTranslate(text);
+        if (usable(out)) { lastEngine = "google"; return out; }
+        if (best == null && okText(out)) best = out;
+
+        if (best != null) { lastEngine = "fallback"; return best; }
         lastEngine = "google";
-        return googleTranslate(text);
+        return null;
+    }
+
+    private static boolean okText(String s) {
+        return s != null && !s.trim().isEmpty();
+    }
+
+    /** 能直接用：有内容，而且不带假名（带假名说明日文没被翻掉） */
+    private static boolean usable(String s) {
+        return okText(s) && !hasKana(s);
+    }
+
+    private static boolean hasKana(String s) {
+        for (int i = 0; i < s.length(); i++) {
+            char c = s.charAt(i);
+            if ((c >= 0x3041 && c <= 0x309F) || (c >= 0x30A1 && c <= 0x30FF && c != 0x30FB)) return true;
+        }
+        return false;
     }
 
     // ---- Bing 会话缓存：IG / IID / token，10 分钟内复用 ----
