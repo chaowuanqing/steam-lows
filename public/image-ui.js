@@ -300,6 +300,71 @@
    *   ② 第一次没命中，再自动用「居中裁 60%」查一次（只走反查，不重复调模型）；
    *   ③ 两次的结论合并展示：模型判断用第一次的，命中结果用第二次的。
    */
+  // ---------- 结果缓存（同一张图不重复打 SauceNAO） ----------
+  var LS_CACHE = 'steam-lows.imageCache';
+
+  function cacheAll() {
+    try {
+      return JSON.parse(localStorage.getItem(LS_CACHE) || '{}') || {};
+    } catch (e) {
+      return {};
+    }
+  }
+
+  function cacheGet(fp) {
+    var c = cacheAll();
+    var hit = c[fp];
+    if (!hit || !hit.data) return null;
+    if (Date.now() - (hit.at || 0) > 7 * 24 * 3600 * 1000) return null;
+    return hit.data;
+  }
+
+  function cachePut(fp, data) {
+    try {
+      var c = cacheAll();
+      c[fp] = { at: Date.now(), data: data };
+      var keys = Object.keys(c);
+      if (keys.length > 15) {
+        keys.sort(function (a, b) {
+          return (c[a].at || 0) - (c[b].at || 0);
+        });
+        while (keys.length > 15) delete c[keys.shift()];
+      }
+      localStorage.setItem(LS_CACHE, JSON.stringify(c));
+    } catch (e) {
+      // 存不下就算了
+    }
+  }
+
+  /** 图指纹：缩到 16×16 采样做 FNV 哈希，只用来当缓存 key */
+  function fingerprint(img) {
+    try {
+      var c = document.createElement('canvas');
+      c.width = 16;
+      c.height = 16;
+      var ctx = c.getContext('2d');
+      ctx.drawImage(img, 0, 0, 16, 16);
+      var d = ctx.getImageData(0, 0, 16, 16).data;
+      var h = 0x811c9dc5;
+      for (var i = 0; i < d.length; i += 4) {
+        h ^= d[i] | (d[i + 1] << 8) | (d[i + 2] << 16);
+        h = (h * 0x01000193) >>> 0;
+      }
+      return h.toString(36) + '-' + img.width + 'x' + img.height;
+    } catch (e) {
+      return '';
+    }
+  }
+
+  /** 中转把「被 SauceNAO 限速」写进 errors，这里认出来 */
+  function isRateLimited(data) {
+    var errs = (data && data.errors) || [];
+    for (var i = 0; i < errs.length; i++) {
+      if (/限速|429|rate limit/i.test(String(errs[i]))) return true;
+    }
+    return false;
+  }
+
   function identify() {
     if (!currentBlob) {
       setStatus('先选一张图', true);
@@ -312,6 +377,18 @@
 
     var mode = currentMode();
     var frame = sourceImage ? detectFrame(sourceImage) : { x: 0, y: 0, w: 1, h: 1, trimmed: false };
+
+    // 同一张图查过就直接给结果（省 SauceNAO 的限速额度）
+    var fp = sourceImage ? fingerprint(sourceImage) : '';
+    var cached = fp ? cacheGet(fp) : null;
+    if (cached) {
+      render(cached);
+      setStatus('这张图之前查过，直接用上次的结果（想重查点「清空」再选一次）');
+      busy = false;
+      goBtn.disabled = false;
+      return;
+    }
+
     var first = frame.trimmed && sourceImage
       ? blobFromImage(sourceImage, 1600, 0.85, frame)
       : Promise.resolve(currentBlob);
@@ -330,6 +407,11 @@
           var hit = (data.matches || []).length > 0;
           if (hit || mode === 'vision' || !sourceImage) {
             if (frame.trimmed) data.trimmed = true;
+            return data;
+          }
+          // 被 SauceNAO 限速了就别再打第二次，越打越久
+          if (isRateLimited(data)) {
+            data.limited = true;
             return data;
           }
           // 没命中：换个框（居中 60%）再试一次
@@ -355,7 +437,10 @@
       })
       .then(function (data) {
         render(data);
-        setStatus('');
+        if (data && !data.limited && fp && ((data.matches || []).length || (data.vision && data.vision.text))) {
+          cachePut(fp, data);
+        }
+        setStatus(data && data.limited ? '被 SauceNAO 限速了（免费额度），等一分钟再试；这次先给模型那边的结果' : '');
       })
       .catch(function (err) {
         setStatus(
@@ -498,6 +583,11 @@
         '<p class="hint">想买/看看这个作品：' +
         '<a class="btn ghost" target="_blank" rel="noopener" href="https://store.steampowered.com/search/?term=' +
         encodeURIComponent(steamName) + '">在 Steam 搜「' + esc(steamName) + '」</a></p>';
+    }
+
+    if (data && data.limited) {
+      html += '<p class="hint warn">SauceNAO 被限速了（免费额度约 4 次/分）：等一分钟再点「识别」；' +
+        '同一张图再查会直接用缓存，不再占用额度。</p>';
     }
 
     // 诊断信息：默认收起，但把「用了什么/花了多久」写在摘要里，出问题一眼能看出是哪条腿
