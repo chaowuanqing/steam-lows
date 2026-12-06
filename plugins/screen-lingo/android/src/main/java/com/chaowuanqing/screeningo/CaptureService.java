@@ -72,18 +72,23 @@ public class CaptureService extends Service {
         return running;
     }
 
-    /** 默认区域：屏幕下方 60%~98%（galgame 对话框常在这），归一化百分比。 */
+    /** 默认区域：屏幕下方 60%~98%（galgame 对话框常在这），归一化百分比。用户可以在页面里改。 */
     private static Rect normalizedRegion = new Rect(4, 60, 96, 98);
 
-    /** 设置识别区域，参数是百分比（0~100）。 */
-    static void setRegion(int left, int top, int right, int bottom) {
-        Rect r = new Rect(
-                Math.max(0, Math.min(100, left)),
-                Math.max(0, Math.min(100, top)),
-                Math.max(0, Math.min(100, right)),
-                Math.max(0, Math.min(100, bottom)));
-        if (r.right - r.left < 5 || r.bottom - r.top < 5) return;
+    /** 从设置里读回上次存的区域（Service 启动时调一次） */
+    static void loadLayout(Context context) {
+        try {
+            normalizedRegion = LayoutStore.region(context);
+        } catch (Throwable ignored) {
+            // 读不出来就用默认值
+        }
+    }
+
+    /** 设置识别区域，参数是百分比（0~100）；会同时存进设置。 */
+    static void setRegion(Context context, int left, int top, int right, int bottom) {
+        Rect r = LayoutStore.sanitize(new Rect(left, top, right, bottom));
         normalizedRegion = r;
+        if (context != null) LayoutStore.saveRegion(context, r);
     }
 
     static Rect getRegion() {
@@ -121,6 +126,9 @@ public class CaptureService extends Service {
             stopSelf();
             return START_NOT_STICKY;
         }
+
+        // 先把上次存的识别区域读回来，再开截屏
+        loadLayout(this);
 
         // Android 14 起必须先把自己提成前台服务，才能拿 MediaProjection
         startAsForeground();
@@ -199,8 +207,12 @@ public class CaptureService extends Service {
 
     /** 当前旋转下屏幕的真实像素尺寸（竖屏/横屏不一样，必须用 WindowMetrics 取） */
     private int[] currentDisplaySize() {
+        return displaySize(this);
+    }
+
+    static int[] displaySize(Context context) {
         try {
-            android.view.WindowManager wm = (android.view.WindowManager) getSystemService(WINDOW_SERVICE);
+            android.view.WindowManager wm = (android.view.WindowManager) context.getSystemService(WINDOW_SERVICE);
             if (wm == null) return null;
             if (Build.VERSION.SDK_INT >= 30) {
                 android.graphics.Rect bounds = wm.getCurrentWindowMetrics().getBounds();
@@ -212,6 +224,19 @@ public class CaptureService extends Service {
         } catch (Exception e) {
             return null;
         }
+    }
+
+    /** 归一化百分比（0~100）→ 真实像素矩形 */
+    static Rect toPixels(Rect normalized, int width, int height) {
+        int left = Math.round(width * normalized.left / 100f);
+        int top = Math.round(height * normalized.top / 100f);
+        int right = Math.round(width * normalized.right / 100f);
+        int bottom = Math.round(height * normalized.bottom / 100f);
+        left = Math.max(0, Math.min(width - 2, left));
+        top = Math.max(0, Math.min(height - 2, top));
+        right = Math.max(left + 2, Math.min(width, right));
+        bottom = Math.max(top + 2, Math.min(height, bottom));
+        return new Rect(left, top, right, bottom);
     }
 
     private void createVirtualDisplay() {
@@ -449,9 +474,14 @@ public class CaptureService extends Service {
             busy = false;
             lastTranslated = translated;
             RunLog.add(this, "译[" + Translator.lastEngine + "]:" + brief(text));
-            // 贴在识别区域上方，透明底 + 白字黑边（多行也能显示）
+            // 画在用户选的位置（默认识别区上方），透明底 + 白字黑边（多行也能显示）
             if (translated) {
-                OverlayBus.showAbove(text, region);
+                OverlayBus.showTranslated(
+                        text,
+                        region,
+                        LayoutStore.subtitleMode(this),
+                        LayoutStore.subtitleOffset(this),
+                        captureHeight);
             } else {
                 OverlayBus.hideSubtitle();
             }
@@ -477,16 +507,7 @@ public class CaptureService extends Service {
     }
 
     private Rect regionPixels(int width, int height) {
-        Rect n = normalizedRegion;
-        int left = Math.round(width * n.left / 100f);
-        int top = Math.round(height * n.top / 100f);
-        int right = Math.round(width * n.right / 100f);
-        int bottom = Math.round(height * n.bottom / 100f);
-        left = Math.max(0, Math.min(width - 2, left));
-        top = Math.max(0, Math.min(height - 2, top));
-        right = Math.max(left + 2, Math.min(width, right));
-        bottom = Math.max(top + 2, Math.min(height, bottom));
-        return new Rect(left, top, right, bottom);
+        return toPixels(normalizedRegion, width, height);
     }
 
     private int quickSignature(Bitmap bitmap) {
