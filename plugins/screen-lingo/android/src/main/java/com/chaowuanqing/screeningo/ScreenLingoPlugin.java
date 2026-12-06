@@ -1,4 +1,4 @@
-package com.chaowuanqing.screeningo;
+﻿package com.chaowuanqing.screeningo;
 
 import android.app.Activity;
 import android.content.Context;
@@ -264,6 +264,48 @@ public class ScreenLingoPlugin extends Plugin {
             ret.put("error", String.valueOf(e.getMessage()));
         }
         call.resolve(ret);
+    }
+
+    /**
+     * 对一张图片（base64）做日文 OCR，返回识别到的文字行。
+     * 识图页用它：反查认不出时，用截图里的台词去搜 Bing/百度，往往能直接找到作品。
+     */
+    @PluginMethod
+    public void ocrImage(PluginCall call) {
+        String b64 = call.getString("image", "");
+        if (b64 == null || b64.isEmpty()) {
+            call.reject("没有图片");
+            return;
+        }
+        android.graphics.Bitmap bmp;
+        try {
+            byte[] bytes = android.util.Base64.decode(b64, android.util.Base64.DEFAULT);
+            bmp = android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.length);
+        } catch (Throwable e) {
+            call.reject("图片解码失败：" + e.getMessage());
+            return;
+        }
+        if (bmp == null) {
+            call.reject("图片解码失败");
+            return;
+        }
+        try {
+            OcrEngine.get().recognize(bmp, (lines, rawChars) -> {
+                StringBuilder sb = new StringBuilder();
+                for (OcrEngine.Line l : lines) {
+                    String t = l.text == null ? "" : l.text.trim();
+                    if (t.isEmpty()) continue;
+                    if (sb.length() > 0) sb.append('\n');
+                    sb.append(t);
+                }
+                JSObject ret = new JSObject();
+                ret.put("text", sb.toString());
+                ret.put("lines", lines.size());
+                call.resolve(ret);
+            });
+        } catch (Throwable e) {
+            call.reject("OCR 失败：" + e.getMessage());
+        }
     }
 
     /** 设置识别区域，参数是整屏百分比（0~100）。保留旧接口，新页面用 setLayout。 */
