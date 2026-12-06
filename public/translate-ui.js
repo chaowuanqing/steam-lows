@@ -273,5 +273,170 @@
     });
   }
 
+  // ---------- 翻译框位置（认哪一块 / 译文贴哪） ----------
+  var lay = {
+    details: document.getElementById('tr-layout'),
+    top: document.getElementById('lay-top'),
+    topV: document.getElementById('lay-top-v'),
+    bottom: document.getElementById('lay-bottom'),
+    bottomV: document.getElementById('lay-bottom-v'),
+    left: document.getElementById('lay-left'),
+    leftV: document.getElementById('lay-left-v'),
+    right: document.getElementById('lay-right'),
+    rightV: document.getElementById('lay-right-v'),
+    mode: document.getElementById('lay-mode'),
+    offset: document.getElementById('lay-offset'),
+    offsetV: document.getElementById('lay-offset-v'),
+    save: document.getElementById('lay-save'),
+    preview: document.getElementById('lay-preview'),
+    reset: document.getElementById('lay-reset'),
+    status: document.getElementById('lay-status'),
+  };
+
+  var LAY_DEFAULT = { left: 4, top: 60, right: 96, bottom: 98, subtitleMode: 0, subtitleOffset: 0 };
+  var LAY_PRESETS = {
+    bottom: { left: 4, top: 60, right: 96, bottom: 98 },
+    middle: { left: 4, top: 32, right: 96, bottom: 76 },
+    top: { left: 4, top: 2, right: 96, bottom: 46 },
+    full: { left: 2, top: 2, right: 98, bottom: 98 },
+  };
+
+  function layStatus(text, warn) {
+    if (!lay.status) return;
+    lay.status.textContent = text || '';
+    lay.status.className = 'hint' + (warn ? ' warn' : '');
+  }
+
+  function layNum(el) {
+    return el ? Number(el.value) : 0;
+  }
+
+  function paintLayLabels() {
+    if (lay.topV) lay.topV.textContent = layNum(lay.top) + '%';
+    if (lay.bottomV) lay.bottomV.textContent = layNum(lay.bottom) + '%';
+    if (lay.leftV) lay.leftV.textContent = layNum(lay.left) + '%';
+    if (lay.rightV) lay.rightV.textContent = layNum(lay.right) + '%';
+    if (lay.offsetV) lay.offsetV.textContent = layNum(lay.offset) + '%';
+  }
+
+  function setLayUi(cfg) {
+    if (!cfg) return;
+    var c = {
+      left: typeof cfg.left === 'number' ? cfg.left : LAY_DEFAULT.left,
+      top: typeof cfg.top === 'number' ? cfg.top : LAY_DEFAULT.top,
+      right: typeof cfg.right === 'number' ? cfg.right : LAY_DEFAULT.right,
+      bottom: typeof cfg.bottom === 'number' ? cfg.bottom : LAY_DEFAULT.bottom,
+      subtitleMode: typeof cfg.subtitleMode === 'number' ? cfg.subtitleMode : 0,
+      subtitleOffset: typeof cfg.subtitleOffset === 'number' ? cfg.subtitleOffset : 0,
+    };
+    if (lay.left) lay.left.value = c.left;
+    if (lay.top) lay.top.value = c.top;
+    if (lay.right) lay.right.value = c.right;
+    if (lay.bottom) lay.bottom.value = c.bottom;
+    if (lay.mode) lay.mode.value = String(c.subtitleMode);
+    if (lay.offset) lay.offset.value = c.subtitleOffset;
+    paintLayLabels();
+  }
+
+  /** 从界面读数，顺手把非法组合掰回合法（宽高至少 5%） */
+  function readLayUi() {
+    var top = Math.min(95, Math.max(0, layNum(lay.top)));
+    var bottom = Math.min(100, Math.max(5, layNum(lay.bottom)));
+    var left = Math.min(95, Math.max(0, layNum(lay.left)));
+    var right = Math.min(100, Math.max(5, layNum(lay.right)));
+    if (bottom - top < 5) bottom = Math.min(100, top + 5);
+    if (right - left < 5) right = Math.min(100, left + 5);
+    return {
+      left: left,
+      top: top,
+      right: right,
+      bottom: bottom,
+      subtitleMode: lay.mode ? Number(lay.mode.value) || 0 : 0,
+      subtitleOffset: Math.min(40, Math.max(-40, layNum(lay.offset))),
+    };
+  }
+
+  var LAY_MODE_TEXT = ['识别区域上方', '识别区域下方', '屏幕顶部', '屏幕底部'];
+
+  function loadLayoutUi(p) {
+    p.getLayout()
+      .then(function (cfg) {
+        setLayUi(cfg);
+        layStatus('当前：' + (cfg.top + '%~' + cfg.bottom + '%') + ' · 译文在' +
+          (LAY_MODE_TEXT[cfg.subtitleMode] || LAY_MODE_TEXT[0]));
+      })
+      .catch(function () {
+        layStatus('读不到当前设置（先给悬浮窗权限）', true);
+      });
+  }
+
+  function applyLayout(p) {
+    var cfg = readLayUi();
+    return p.setLayout(cfg)
+      .then(function (saved) {
+        setLayUi(saved);
+        layStatus('已保存：识别 ' + saved.top + '%~' + saved.bottom + '% · 译文在' +
+          (LAY_MODE_TEXT[saved.subtitleMode] || LAY_MODE_TEXT[0]));
+      })
+      .catch(function (e) {
+        layStatus('保存失败：' + (e && e.message ? e.message : e), true);
+      });
+  }
+
+  ['top', 'bottom', 'left', 'right', 'offset'].forEach(function (k) {
+    if (lay[k]) lay[k].addEventListener('input', paintLayLabels);
+  });
+
+  Array.prototype.forEach.call(document.querySelectorAll('.lay-btn'), function (b) {
+    b.addEventListener('click', function () {
+      var preset = LAY_PRESETS[b.dataset.preset];
+      if (!preset) return;
+      if (lay.left) lay.left.value = preset.left;
+      if (lay.top) lay.top.value = preset.top;
+      if (lay.right) lay.right.value = preset.right;
+      if (lay.bottom) lay.bottom.value = preset.bottom;
+      paintLayLabels();
+      layStatus('已套用「' + b.textContent + '」，点「保存并生效」或「预览」');
+    });
+  });
+
+  if (lay.save) {
+    lay.save.addEventListener('click', guard(function (p) {
+      applyLayout(p);
+    }));
+  }
+
+  if (lay.preview) {
+    lay.preview.addEventListener('click', guard(function (p) {
+      var cfg = readLayUi();
+      layStatus('先保存，再画预览框…');
+      p.setLayout(cfg)
+        .then(function () {
+          setLayUi(readLayUi());
+          return p.previewLayout({ subtitleMode: cfg.subtitleMode, subtitleOffset: cfg.subtitleOffset });
+        })
+        .then(function () {
+          layStatus('屏幕上会出现两个虚线框（蓝=识别区域，绿=译文位置），5 秒后消失');
+        })
+        .catch(function (e) {
+          layStatus('预览失败：' + (e && e.message ? e.message : e) + '（先给悬浮窗权限）', true);
+        });
+    }));
+  }
+
+  if (lay.reset) {
+    lay.reset.addEventListener('click', guard(function (p) {
+      setLayUi(LAY_DEFAULT);
+      applyLayout(p);
+    }));
+  }
+
+  if (lay.details) {
+    lay.details.addEventListener('toggle', function () {
+      var p = plugin();
+      if (lay.details.open && p) loadLayoutUi(p);
+    });
+  }
+
   if (location.hash === '#translate') setMode('translate');
 })();
