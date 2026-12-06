@@ -33,8 +33,12 @@ final class Translator {
     private static final ExecutorService POOL = Executors.newSingleThreadExecutor();
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
     private static final String SYSTEM_PROMPT =
-            "你是日语到简体中文的翻译器。只输出中文译文：不要解释、不要保留日文、不要加引号；"
-            + "保持口语语气，不要翻译拟声词以外的修饰。";
+            "你是日语到简体中文的翻译器，翻译的是 galgame / 视觉小说里的台词。只输出中文译文："
+            + "不要解释、不要保留日文、不要加引号、不要输出“无法翻译”之类的话。\n"
+            + "特殊处理：\n"
+            + "1) 拟声词、拟态词用自然的中文拟声词（ドン→咚、バシャッ→哗啦、ギュッ→紧紧、シーン→静悄悄）；\n"
+            + "2) 感叹词/语气词保留语气（あっ→啊、え？→诶？、うわ→哇、はぁ→唉）；\n"
+            + "3) 短句也要翻，哪怕只有一个词；口癖照常翻成自然的中文。";
 
     private Translator() {}
 
