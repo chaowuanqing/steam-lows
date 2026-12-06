@@ -371,19 +371,79 @@ public class CaptureService extends Service {
     }
 
     /**
-     * 先跑预处理版（放大+灰度+按需反相）；如果一个字都没读到，
-     * 再用原图重试一次 —— 有些字体反相后反而更难认。
+     * 先跑预处理版（放大+灰度+按需反相）；读出来像乱码时再换两种「看法」重认：
+     *   ① 原图（不做灰度/放大）  ② 相反极性（该反相的不反、不该反的反）
+     * 三份里挑「最像人话」的那份（假名多、助词多、孤立汉字少）。
+     * 这是为了救「地磁気→地球配気」「太陽光→大時光」这种认错字。
      */
     private void runOcr(Bitmap crop, Rect region) {
-        Bitmap prepared = ImagePreprocessor.prepare(crop);
+        final Bitmap prepared = ImagePreprocessor.prepare(crop);
+        final boolean autoInverted = ImagePreprocessor.willInvert(crop);
         ocr.recognize(prepared, (lines, rawChars) -> {
-            if (rawChars == 0 && prepared != crop) {
-                ocr.recognize(crop, (lines2, raw2) -> finishOcr(lines2, raw2, region));
-            } else {
+            if (rawChars > 0 && !looksGarbled(lines)) {
                 finishOcr(lines, rawChars, region);
+                return;
             }
+            // ① 原图再认一次
+            ocr.recognize(crop, (lines2, raw2) -> {
+                final List<OcrEngine.Line> round1 = plausibility(lines2) > plausibility(lines) ? lines2 : lines;
+                final int round1Chars = round1 == lines2 ? raw2 : rawChars;
+                if (!looksGarbled(round1)) {
+                    finishOcr(round1, round1Chars, region);
+                    return;
+                }
+                // ② 相反极性再认一次
+                Bitmap flipped = ImagePreprocessor.prepare(crop, !autoInverted);
+                ocr.recognize(flipped, (lines3, raw3) -> {
+                    List<OcrEngine.Line> pick = plausibility(lines3) > plausibility(round1) ? lines3 : round1;
+                    finishOcr(pick, raw3, region);
+                });
+            });
         });
     }
+
+    /** 这段结果像不像人话？乱码（孤立汉字多、假名太少）就判可疑 */
+    private static boolean looksGarbled(List<OcrEngine.Line> lines) {
+        if (lines == null || lines.isEmpty()) return true;
+        int iso = 0, kana = 0, jp = 0;
+        for (OcrEngine.Line l : lines) {
+            String t = l.text == null ? "" : l.text;
+            if (kanaCount(t) == 0) continue;   // 没有假名的行反正会被丢掉，别拿来判断
+            iso += isolatedKanjiCount(t);
+            kana += kanaCount(t);
+            jp += jpCharCount(t);
+        }
+        if (jp == 0) return true;
+        if (iso >= 3) return true;
+        return kana * 4 < jp;
+    }
+
+    /** 识别结果的可信度打分：假名/助词越多越可信，孤立汉字/纯英文行越可疑 */
+    private static int plausibility(List<OcrEngine.Line> lines) {
+        if (lines == null) return -9999;
+        int score = 0;
+        for (OcrEngine.Line l : lines) {
+            String t = l.text == null ? "" : l.text;
+            score += kanaCount(t) * 2;
+            score += particleCount(t) * 3;
+            score -= isolatedKanjiCount(t) * 3;
+            if (looksLikeUiNoise(t)) score -= 4;
+        }
+        return score;
+    }
+
+    /** 日语助词个数：真句子几乎不会没有助词 */
+    private static int particleCount(String text) {
+        if (text == null) return 0;
+        int n = 0;
+        for (int i = 0; i < text.length(); i++) {
+            char c = text.charAt(i);
+            if (c == 'は' || c == 'が' || c == 'を' || c == 'に' || c == 'の'
+                    || c == 'で' || c == 'と' || c == 'も' || c == 'へ' || c == 'や') n++;
+        }
+        return n;
+    }
+
 
     private void finishOcr(List<OcrEngine.Line> lines, int rawChars, Rect region) {
         if (ocrRuns == 0) RunLog.add(this, "首次OCR " + rawChars + "字");
@@ -475,25 +535,37 @@ public class CaptureService extends Service {
         Collections.sort(best, (a, b) -> a.box.top - b.box.top);
 
         StringBuilder sb = new StringBuilder();
-        Rect union = null;
         for (OcrEngine.Line l : best) {
             String t = l.text.trim();
             if (t.isEmpty()) continue;
             // 日文的换行是句子中间断开，直接拼（不加空格），翻出来才连贯
             sb.append(t);
-            Rect b = new Rect(l.box);
-            b.offset(region.left, region.top);
-            if (union == null) union = b;
-            else union.union(b);
             if (sb.length() > 240) break;
         }
-        Rect target = union == null ? region : union;
 
         final String source = sb.toString()
                 .replace("\u300c", "").replace("\u300d", "")
                 .replace("\u300e", "").replace("\u300f", "")
                 .trim();
-        final Rect cover = target;
+
+        /*
+         * 「翻对了又被改错」的根子：同一句话每 1.4 秒会重认一次，OCR 每次认出来的字略有不同，
+         * 于是译文跟着来回变，偶尔变差的那一版还盖掉了好的。
+         * 这里做防抖：和上一句「很像」就当成同一句，保留已经显示的译文，不再重翻。
+         * 只有两种情况要重新翻：
+         *   ① 真的换了台词（或打字机效果把句子补长）；
+         *   ② 新认出来的这一版明显更「像人话」（假名/助词更多、乱码更少）—— 这是升级，不是改坏。
+         */
+        int score = textScore(source);
+        boolean grown = !lastSource.isEmpty() && source.length() > lastSource.length()
+                && source.startsWith(lastSource);
+        boolean same = !grown && similarity(source, lastSource) >= 0.6;
+        boolean better = score > lastScore + 2;
+        if (same && !better) {
+            busy = false;   // 同一句：屏幕上的译文保持不动
+            return;
+        }
+
         if (!source.equals(lastLogged)) {
             lastLogged = source;
             RunLog.add(this, "OCR(" + best.size() + "行):" + brief(source));
@@ -504,6 +576,8 @@ public class CaptureService extends Service {
             RunLog.add(this, "译[" + Translator.lastEngine + "]:" + brief(text));
             // 画在用户选的位置（默认识别区上方），透明底 + 白字黑边（多行也能显示）
             if (translated) {
+                lastSource = source;
+                lastScore = score;
                 OverlayBus.showTranslated(
                         text,
                         region,
@@ -514,6 +588,32 @@ public class CaptureService extends Service {
                 OverlayBus.hideSubtitle();
             }
         });
+    }
+
+    /** 上一句已经翻译过的原文（用于「同一句不要重翻」的防抖） */
+    private static String lastSource = "";
+    /** 上一句的「像人话」得分，后面认出来更清楚的版本就允许升级一次 */
+    private static int lastScore = Integer.MIN_VALUE;
+
+    /** 一段日文的「像人话」程度：假名/助词多加分，孤立汉字/纯英文扣分 */
+    private static int textScore(String text) {
+        if (text == null) return Integer.MIN_VALUE;
+        return kanaCount(text) * 2 + particleCount(text) * 3 - isolatedKanjiCount(text) * 3;
+    }
+
+    /** 两句日文的相似度（字符二元组 Dice 系数），0~1 */
+    private static double similarity(String a, String b) {
+        if (a == null || b == null || a.isEmpty() || b.isEmpty()) return 0;
+        if (a.equals(b)) return 1;
+        if (a.length() < 2 || b.length() < 2) return 0;
+        java.util.Set<String> sa = new java.util.HashSet<>();
+        java.util.Set<String> sb = new java.util.HashSet<>();
+        for (int i = 0; i + 1 < a.length(); i++) sa.add(a.substring(i, i + 2));
+        for (int i = 0; i + 1 < b.length(); i++) sb.add(b.substring(i, i + 2));
+        if (sa.isEmpty() || sb.isEmpty()) return 0;
+        int inter = 0;
+        for (String s : sa) if (sb.contains(s)) inter++;
+        return 2.0 * inter / (sa.size() + sb.size());
     }
 
     private static String lastLogged = "";
