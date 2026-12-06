@@ -100,7 +100,164 @@
     });
   }
 
+  // ---- 模糊搜索：原标题 / 去符号 / 全半角 / 拆词，逐个试 ----
+  function normalizeQuery(q) {
+    return String(q || '')
+      .replace(/[\uFF01-\uFF5E]/g, function (c) { return String.fromCharCode(c.charCodeAt(0) - 0xFEE0); })
+      .replace(/[\u3000-\u303F\uFF00-\uFFEF]/g, ' ')
+      .replace(/[\s*・･!！?？:：;；~〜\-—–_/\\|()\[\]{}<>、,，.。'"]/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+  }
+
+  function queryVariants(q) {
+    var out = [];
+    function add(v) {
+      v = String(v || '').trim();
+      if (v && out.indexOf(v) < 0) out.push(v);
+    }
+    add(q);
+    var n = normalizeQuery(q);
+    add(n);
+    add(String(n).replace(/\s+/g, ''));
+    var parts = n.split(' ').filter(function (w) { return w.length >= 2; });
+    if (parts.length > 1) add(parts.slice(0, 3).join(' '));
+    return out.slice(0, 4);
+  }
+
+  function vndbSearchRaw(query, limit) {
+    return fetch(VNDB, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        filters: ['search', '=', query],
+        fields: SEARCH_FIELDS,
+        sort: 'searchrank',
+        results: limit || 10,
+      }),
+    })
+      .then(function (r) {
+        if (!r.ok) throw new Error('VNDB HTTP ' + r.status);
+        return r.json();
+      })
+      .then(function (j) { return (j && j.results) || []; });
+  }
+
+  /** 依次用几种写法搜，合并去重 */
+  function vndbSmart(q, limit) {
+    var variants = queryVariants(q);
+    var seen = {};
+    var out = [];
+    var err = null;
+    function step(i) {
+      if (i >= variants.length || out.length >= 6) return Promise.resolve(out);
+      return vndbSearchRaw(variants[i], limit)
+        .then(function (list) {
+          list.forEach(function (it) {
+            if (!it || !it.id || seen[it.id]) return;
+            seen[it.id] = 1;
+            it._q = variants[i];
+            out.push(it);
+          });
+          if (out.length) return out;
+          return step(i + 1);
+        })
+        .catch(function (e) {
+          err = err || e;
+          return step(i + 1);
+        });
+    }
+    return step(0).then(function (res) {
+      if (!res.length && err) throw err;
+      return res;
+    });
+  }
+
+  /** 按会社（开发商）拿全部作品 */
+  function vndbByDeveloper(devId, limit) {
+    return fetch(VNDB, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        filters: ['developer', '=', ['id', '=', devId]],
+        fields: SEARCH_FIELDS,
+        sort: 'rating',
+        reverse: true,
+        results: limit || 40,
+      }),
+    })
+      .then(function (r) {
+        if (!r.ok) throw new Error('VNDB HTTP ' + r.status);
+        return r.json();
+      })
+      .then(function (j) { return (j && j.results) || []; });
+  }
+
+  var VN_CACHE_PREFIX = 'steam-lows.vn:';
+  var VN_CACHE_MS = 12 * 60 * 60 * 1000;
+
+  function vnCacheGet(id) {
+    try {
+      var raw = localStorage.getItem(VN_CACHE_PREFIX + id);
+      if (!raw) return null;
+      var o = JSON.parse(raw);
+      if (!o || !o.t || Date.now() - o.t > VN_CACHE_MS) return null;
+      return o.v;
+    } catch (e) { return null; }
+  }
+
+  function vnCachePut(id, vn) {
+    try { localStorage.setItem(VN_CACHE_PREFIX + id, JSON.stringify({ t: Date.now(), v: vn })); } catch (e) {}
+  }
+
+  var RELAY_TRANSLATE = [
+    'https://suizhi-relay.pages.dev/api/translate',
+    'https://suizhi-image-fn.netlify.app/api/translate',
+  ];
+
+  function needsTranslate(s) {
+    s = String(s || '');
+    if (!s) return false;
+    if (/[\u3040-\u30FF]/.test(s)) return true;
+    var zh = (s.match(/[\u4e00-\u9fff]/g) || []).length;
+    return zh < s.length * 0.15;
+  }
+
+  /** 调中转把简介翻成中文；结果按 VN id 缓存 */
+  function translateDescription(vnId, text) {
+    var key = 'steam-lows.descZh:' + vnId;
+    try {
+      var hit = localStorage.getItem(key);
+      if (hit) return Promise.resolve(hit);
+    } catch (e) {}
+    var body = JSON.stringify({ text: String(text).slice(0, 1200) });
+    var i = 0;
+    function next() {
+      if (i >= RELAY_TRANSLATE.length) return Promise.reject(new Error('翻译中转都不通'));
+      var url = RELAY_TRANSLATE[i++];
+      return fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: body,
+      })
+        .then(function (r) {
+          if (!r.ok) throw new Error('HTTP ' + r.status);
+          return r.json();
+        })
+        .then(function (j) {
+          var out = String((j && j.text) || '').trim();
+          if (!out) throw new Error('空译文');
+          try { localStorage.setItem(key, out); } catch (e) {}
+          return out;
+        })
+        .catch(function () { return next(); });
+    }
+    return next();
+  }
+
   function vndbDetail(id) {
+    var cached = vnCacheGet(id);
+    if (cached) return Promise.resolve(cached);
     return fetch(VNDB, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -111,11 +268,27 @@
         return r.json();
       })
       .then(function (j) {
-        return (j.results && j.results[0]) || null;
+        var vn = (j.results && j.results[0]) || null;
+        if (vn) vnCachePut(id, vn);
+        return vn;
       });
   }
 
   // ---------- Steam 价格 ----------
+  function steamCacheGet(q) {
+    try {
+      var raw = localStorage.getItem('steam-lows.steam:' + q);
+      if (!raw) return undefined;
+      var o = JSON.parse(raw);
+      if (!o || Date.now() - o.t > 6 * 60 * 60 * 1000) return undefined;
+      return o.v;
+    } catch (e) { return undefined; }
+  }
+
+  function steamCachePut(q, v) {
+    try { localStorage.setItem('steam-lows.steam:' + q, JSON.stringify({ t: Date.now(), v: v })); } catch (e) {}
+  }
+
   function steamLookup(names) {
     var tried = [];
     function attempt(i) {
@@ -123,6 +296,8 @@
       var q = String(names[i] || '').trim();
       if (!q) return attempt(i + 1);
       tried.push(q);
+      var cached = steamCacheGet(q);
+      if (cached !== undefined) return Promise.resolve(cached);
       return fetch('/api/catalog-search?q=' + encodeURIComponent(q) + '&limit=5')
         .then(function (r) {
           return r.json();
@@ -389,7 +564,8 @@
       if (!ja && titles[i].lang === 'ja') ja = titles[i].title;
     }
     var mainTitle = ja || vn.title || '';
-    var dev = (vn.developers || []).map(function (d) { return d.name; }).join('、');
+    var devList = vn.developers || [];
+    var dev = devList.map(function (d) { return d.name; }).join('、');
     var tags = (vn.tags || [])
       .filter(function (t) { return !t.spoiler; })
       .sort(function (a, b) { return (b.rating || 0) - (a.rating || 0); })
@@ -411,6 +587,11 @@
     if (vn.rating) meta.push('评分 ' + Number(vn.rating).toFixed(1) + '/' + (vn.votecount || 0) + '人');
     if (vn.length_minutes) meta.push('约 ' + Math.round(vn.length_minutes / 60) + ' 小时');
     if (meta.length) html += '<p class="hint">' + esc(meta.join(' · ')) + '</p>';
+    if (devList.length) {
+      html += '<div class="gal-tags gal-dev-tags">' + devList.map(function (d) {
+        return '<button class="gal-tag gal-dev" type="button" data-dev="' + esc(d.id) + '" data-devname="' + esc(d.name) + '">会社 · ' + esc(d.name) + '</button>';
+      }).join('') + '</div>';
+    }
     html += '</div></div>';
 
     // Steam 价格
@@ -445,6 +626,46 @@
     html += '<div class="gal-section"><h4>链接</h4><div class="tr-actions">' + links + '</div></div>';
 
     detailEl.innerHTML = html;
+
+    // 会社标签：点一下看这家会社的全部作品
+    Array.prototype.forEach.call(detailEl.querySelectorAll('[data-dev]'), function (b) {
+      b.addEventListener('click', function () {
+        var devId = b.getAttribute('data-dev');
+        var devName = b.getAttribute('data-devname') || '';
+        if (!devId) return;
+        if (input) input.value = devName;
+        listEl.innerHTML = '<p class="hint">正在读「' + devName + '」的作品…</p>';
+        detailEl.hidden = true;
+        setStatus('会社：' + devName);
+        vndbByDeveloper(devId)
+          .then(function (list) {
+            renderList(list || []);
+            setStatus('「' + devName + '」共 ' + (list || []).length + ' 部' + (list && list.length >= 40 ? '（只显示前 40 部）' : ''));
+            if (listEl.scrollIntoView) listEl.scrollIntoView({ block: 'start' });
+          })
+          .catch(function (e) {
+            listEl.innerHTML = '';
+            setStatus('读会社作品失败：' + (e.message || e), true);
+          });
+      });
+    });
+
+    // 简介翻成中文（异步，失败就保留原文）
+    if (desc && needsTranslate(desc)) {
+      var descEl = detailEl.querySelector('.gal-desc');
+      if (descEl) {
+        descEl.setAttribute('data-zh', 'pending');
+        translateDescription(vn.id, desc)
+          .then(function (zhText) {
+            if (!zhText) return;
+            descEl.innerHTML = esc(zhText).replace(/\n/g, '<br>');
+            descEl.removeAttribute('data-zh');
+          })
+          .catch(function () {
+            descEl.removeAttribute('data-zh');
+          });
+      }
+    }
 
     // Steam 价格（异步填）
     var names = [mainTitle, vn.title, zh, vn.alttitle].filter(Boolean);
@@ -558,10 +779,11 @@
     detailEl.hidden = true;
     listEl.innerHTML = '';
 
-    vndb(q)
-      .then(function (j) {
-        renderList((j && j.results) || []);
-        setStatus('搜到 ' + ((j && j.results) || []).length + ' 个结果');
+    vndbSmart(q)
+      .then(function (list) {
+        renderList(list || []);
+        var how = list && list[0] && list[0]._q && list[0]._q !== q ? '（按「' + list[0]._q + '」模糊匹配）' : '';
+        setStatus('搜到 ' + (list || []).length + ' 个结果' + how);
       })
       .catch(function (e) {
         setStatus('搜索失败：' + (e.message || e) + '（VNDB 需要联网；国内偶尔要重试）', true);
