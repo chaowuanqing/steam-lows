@@ -302,6 +302,8 @@
           '</span></a>';
       });
       html += '</div>';
+      html += '<p class="hint">来源是 SauceNAO 这类图站索引（Pixiv / Twitter / Danbooru / E-Hentai 等）。' +
+        '相似度高（80%+）基本就是同一张图；点进去能看到原图页面。</p>';
     }
 
     if (vision && vision.text) {
@@ -313,13 +315,13 @@
     if (!matches.length && !(vision && vision.text)) {
       html += '<p class="hint">没认出来。</p>';
       if (unknown) {
-        html += '<p class="hint">模型看过这张图，但回答是「不确定」——多半是冷门作品、同人原创或画得太糊。' +
-          '换一张更清晰的原图/截图再试，命中率会高不少。</p>';
+        html += '<p class="hint">图站索引里没有这张图，模型也说不确定 —— 多半是冷门作品、同人原创、AI 图，或者被裁得太小。</p>';
       } else {
-        html += '<p class="hint">反查图站不认识这张图，模型也没给出结论。可以换一张更清晰的原图再试。</p>';
+        html += '<p class="hint">图站索引里没有这张图，模型也没给出结论。</p>';
       }
-      html += '<p class="hint">想更准：在中转里配一个 <b>SauceNAO</b> 的免费 key（反查二次元图最准，能直接给 Pixiv/DLsite 原图链接），' +
-        '或者选「只问模型」再试一次。</p>';
+      html += '<p class="hint"><b>能提高命中率的做法</b>：① 用游戏里的<b>原尺寸截图</b>（别缩、别加滤镜）；' +
+        '② 尽量截<b>角色 / CG 本身</b>，不要把整屏 UI 一起截进去；' +
+        '③ 换「只问模型」再试一次（两边结论不同时，两个都看看）。</p>';
     }
 
     // 认出作品名 → 直接跳雷达看价格
@@ -332,22 +334,24 @@
       html += '</div>';
     }
 
-    // 搜到标题就能直接跳 Steam
-    if (matches.length) {
-      var t = matches[0].title || '';
-      if (t) {
-        html +=
-          '<p class="hint">想买/看看这个作品：' +
-          '<a class="btn ghost" target="_blank" rel="noopener" href="https://store.steampowered.com/search/?term=' +
-          encodeURIComponent(t) + '">在 Steam 搜「' + esc(t) + '」</a></p>';
-      }
+    // 知道作品名就能直接去 Steam 看
+    var steamName = (vision && vision.work) || '';
+    if (!steamName && matches.length) {
+      var t0 = matches[0].title || '';
+      if (t0 && !/原图$|命中$/.test(t0)) steamName = t0;
+    }
+    if (steamName) {
+      html +=
+        '<p class="hint">想买/看看这个作品：' +
+        '<a class="btn ghost" target="_blank" rel="noopener" href="https://store.steampowered.com/search/?term=' +
+        encodeURIComponent(steamName) + '">在 Steam 搜「' + esc(steamName) + '」</a></p>';
     }
 
     // 诊断信息：默认收起，但把「用了什么/花了多久」写在摘要里，出问题一眼能看出是哪条腿
     var diag = [];
     if (data && typeof data.ms === 'number') diag.push('服务端耗时 ' + data.ms + 'ms');
     if (vision && vision.model) diag.push('模型 ' + vision.model);
-    if (data && data.hasSauce === false && matches.length === 0) diag.push('未配 SauceNAO key');
+    if (data && data.hasSauce === false && matches.length === 0) diag.push('SauceNAO 走免 key 的网页查询（限速较低）');
     if (data && data.errors && data.errors.length) diag.push.apply(diag, data.errors);
     if (diag.length) {
       html += '<details class="img-err"><summary>诊断信息（' + diag.length + ' 条）</summary><pre>' +
