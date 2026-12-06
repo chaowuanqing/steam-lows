@@ -18,9 +18,11 @@
   var clearBtn = document.getElementById('img-clear');
   var proxyEl = document.getElementById('img-proxy');
   var proxySave = document.getElementById('img-proxy-save');
+  var modeEl = document.getElementById('img-mode');
   if (!page || !drop) return;
 
   var LS_PROXY = 'steam-lows.imageProxy';
+  var LS_MODE = 'steam-lows.imageMode';
   var DEALS_NODES = ['.tabs', '.toolbar', '.stats', '#grid', '#empty', '.sentinel', '#btn-more', '#notice', '.foot'];
   var TOP_NODES = ['#btn-export', '#btn-refresh', '#btn-settings'];
 
@@ -166,15 +168,26 @@
   });
 
   // ---------- 识别 ----------
+  /** auto = 反查 + 模型并行；vision = 只问模型（快，1~2 秒）；search = 只反查 */
+  function currentMode() {
+    var m = '';
+    if (modeEl) m = modeEl.value;
+    if (!m) {
+      try { m = localStorage.getItem(LS_MODE) || ''; } catch (e) {}
+    }
+    return m === 'vision' || m === 'search' ? m : 'auto';
+  }
+
   function endpoint() {
     var explicit = '';
     try { explicit = (localStorage.getItem(LS_PROXY) || '').trim(); } catch (e) {}
+    var mode = currentMode();
     // 本机开发时用本地后端，线上走内置的中转服务
     if (!explicit && (location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
-      return '/api/image-search?mode=auto';
+      return '/api/image-search?mode=' + mode;
     }
     var base = apiBase();
-    return base ? base + '/?mode=auto' : '/api/image-search?mode=auto';
+    return (base ? base : '/api/image-search') + '?mode=' + mode;
   }
 
   function identify() {
@@ -185,7 +198,7 @@
     if (busy) return;
     busy = true;
     goBtn.disabled = true;
-    setStatus('识别中…（反查可能要几秒）');
+    setStatus(currentMode() === 'vision' ? '问模型…（1~2 秒）' : '识别中…（反查可能要几秒）');
     resultEl.innerHTML = '';
 
     fetch(endpoint(), { method: 'POST', headers: { 'Content-Type': 'image/jpeg' }, body: currentBlob })
@@ -264,7 +277,11 @@
       var t = String(matches[0].title || '');
       push(t.split(/\s*\/\s*/)[0]); // SauceNAO 常见 "中文名 / English name"
     }
-    if (vision && vision.text) push(vision.text);
+    // 中转（v1.00.14 起）会直接给清洗好的 work，优先用它；老服务只给 text，退回取第一行
+    if (vision) {
+      if (vision.work) push(vision.work);
+      else if (vision.text) push(vision.text);
+    }
     return out.slice(0, 2);
   }
 
@@ -288,13 +305,21 @@
     }
 
     if (vision && vision.text) {
-      html += '<h3 class="img-h">模型判断</h3><div class="img-vision">' + esc(vision.text).replace(/\n/g, '<br>') + '</div>';
+      var badge = vision.model ? '<i class="img-model">' + esc(vision.model) + '</i>' : '';
+      html += '<h3 class="img-h">模型判断' + badge + '</h3><div class="img-vision">' + esc(vision.text).replace(/\n/g, '<br>') + '</div>';
     }
 
+    var unknown = vision && (vision.unknown || (!vision.text && !vision.work));
     if (!matches.length && !(vision && vision.text)) {
-      html +=
-        '<p class="hint">没认出来。</p>' +
-        '<p class="hint">反查图站不认识这张图时，可以在中转里配一个视觉模型（能认二创/同人/P图）。</p>';
+      html += '<p class="hint">没认出来。</p>';
+      if (unknown) {
+        html += '<p class="hint">模型看过这张图，但回答是「不确定」——多半是冷门作品、同人原创或画得太糊。' +
+          '换一张更清晰的原图/截图再试，命中率会高不少。</p>';
+      } else {
+        html += '<p class="hint">反查图站不认识这张图，模型也没给出结论。可以换一张更清晰的原图再试。</p>';
+      }
+      html += '<p class="hint">想更准：在中转里配一个 <b>SauceNAO</b> 的免费 key（反查二次元图最准，能直接给 Pixiv/DLsite 原图链接），' +
+        '或者选「只问模型」再试一次。</p>';
     }
 
     // 认出作品名 → 直接跳雷达看价格
@@ -318,8 +343,15 @@
       }
     }
 
-    if (data && data.errors && data.errors.length) {
-      html += '<details class="img-err"><summary>诊断信息</summary><pre>' + esc(data.errors.join('\n')) + '</pre></details>';
+    // 诊断信息：默认收起，但把「用了什么/花了多久」写在摘要里，出问题一眼能看出是哪条腿
+    var diag = [];
+    if (data && typeof data.ms === 'number') diag.push('服务端耗时 ' + data.ms + 'ms');
+    if (vision && vision.model) diag.push('模型 ' + vision.model);
+    if (data && data.hasSauce === false && matches.length === 0) diag.push('未配 SauceNAO key');
+    if (data && data.errors && data.errors.length) diag.push.apply(diag, data.errors);
+    if (diag.length) {
+      html += '<details class="img-err"><summary>诊断信息（' + diag.length + ' 条）</summary><pre>' +
+        esc(diag.join('\n')) + '</pre></details>';
     }
 
     resultEl.innerHTML = html;
@@ -331,6 +363,22 @@
   }
 
   goBtn.addEventListener('click', identify);
+
+  // ---------- 识别方式 ----------
+  try {
+    var savedMode = localStorage.getItem(LS_MODE);
+    if (savedMode && modeEl) modeEl.value = savedMode;
+  } catch (e) {}
+  if (modeEl) {
+    modeEl.addEventListener('change', function () {
+      try { localStorage.setItem(LS_MODE, modeEl.value); } catch (e) {}
+      setStatus(
+        modeEl.value === 'vision' ? '只问模型：不反查，1~2 秒出结果'
+          : modeEl.value === 'search' ? '只反查：不花模型额度，命中的图才有结果'
+            : '自动：反查和模型同时跑'
+      );
+    });
+  }
 
   // ---------- 中转地址 ----------
   try {
