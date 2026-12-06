@@ -1,4 +1,4 @@
-﻿package com.chaowuanqing.screeningo;
+package com.chaowuanqing.screeningo;
 
 import android.app.Activity;
 import android.content.Context;
