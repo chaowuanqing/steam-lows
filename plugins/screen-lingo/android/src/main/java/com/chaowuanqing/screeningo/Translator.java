@@ -42,6 +42,9 @@ final class Translator {
 
     private Translator() {}
 
+    /** 内置译文中转地址（和识图同一个 Netlify 站点，函数的代码在 suizhi-image-api 仓库） */
+    private static final String RELAY_URL = "https://suizhi-image-fn.netlify.app/api/translate";
+
     static SharedPreferences prefs(Context context) {
         return context.getApplicationContext().getSharedPreferences("screeningo", Context.MODE_PRIVATE);
     }
@@ -99,9 +102,15 @@ final class Translator {
     private static String requestFree(String text) {
         String best = null;
 
-        String out = bingTranslate(text);
-        if (usable(out)) { lastEngine = "bing"; return out; }
+        // ① 自家的译文中转（大模型，能按上下文纠正 OCR 错字）—— 不用用户填 key
+        String out = relayTranslate(text);
+        if (usable(out)) { lastEngine = "relay"; return out; }
         if (okText(out)) best = out;
+
+        // ② 逐级退回传统机翻
+        out = bingTranslate(text);
+        if (usable(out)) { lastEngine = "bing"; return out; }
+        if (best == null && okText(out)) best = out;
 
         out = myMemoryTranslate(text);
         if (usable(out)) { lastEngine = "mymemory"; return out; }
@@ -114,6 +123,38 @@ final class Translator {
         if (best != null) { lastEngine = "fallback"; return best; }
         lastEngine = "google";
         return null;
+    }
+
+    /**
+     * 内置译文中转（Netlify Function → 智谱 glm-4-flash）。
+     * 比机翻强的地方：能结合上下文把 OCR 错字猜回来（地磁気 被认成 地球配気 也能翻对），
+     * 专有名词（御一夜市 / まいてつ 的角色）不会乱改，拟声词/语气词也有规则约束。
+     */
+    private static String relayTranslate(String text) {
+        HttpURLConnection conn = null;
+        try {
+            URL url = new URL(RELAY_URL);
+            conn = (HttpURLConnection) url.openConnection();
+            conn.setConnectTimeout(3000);
+            conn.setReadTimeout(6000);
+            conn.setRequestMethod("POST");
+            conn.setDoOutput(true);
+            conn.setRequestProperty("Content-Type", "application/json; charset=utf-8");
+            conn.setRequestProperty("User-Agent", "suizhi-screeningo");
+            JSONObject body = new JSONObject();
+            body.put("text", text);
+            try (OutputStream os = conn.getOutputStream()) {
+                os.write(body.toString().getBytes(StandardCharsets.UTF_8));
+            }
+            if (conn.getResponseCode() >= 400) return null;
+            JSONObject json = new JSONObject(readAll(conn.getInputStream()));
+            String out = json.optString("text", "");
+            return out.trim().isEmpty() ? null : out.trim();
+        } catch (Exception e) {
+            return null;
+        } finally {
+            if (conn != null) conn.disconnect();
+        }
     }
 
     private static boolean okText(String s) {
