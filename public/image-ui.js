@@ -300,6 +300,55 @@
    *   ② 第一次没命中，再自动用「居中裁 60%」查一次（只走反查，不重复调模型）；
    *   ③ 两次的结论合并展示：模型判断用第一次的，命中结果用第二次的。
    */
+  // ---------- 台词兜底：本地 OCR → 用台词去搜 ----------
+  function blobToBase64(blob) {
+    return new Promise(function (resolve, reject) {
+      var fr = new FileReader();
+      fr.onload = function () {
+        var s = String(fr.result || '');
+        resolve(s.slice(s.indexOf(',') + 1));
+      };
+      fr.onerror = reject;
+      fr.readAsDataURL(blob);
+    });
+  }
+
+  function hasKana(s) {
+    var n = 0;
+    for (var i = 0; i < s.length; i++) {
+      var c = s.charCodeAt(i);
+      if (c >= 0x3041 && c <= 0x30FF) n++;
+    }
+    return n;
+  }
+
+  /** 从 OCR 结果里挑「最像台词」的一行（含假名、够长） */
+  function pickQuote(text) {
+    var lines = String(text || '').split(/\r?\n/);
+    var best = '';
+    var bestScore = 0;
+    for (var i = 0; i < lines.length; i++) {
+      var t = lines[i].trim();
+      if (t.length < 6) continue;
+      var k = hasKana(t);
+      if (!k) continue;
+      var score = t.length + k * 2;
+      if (score > bestScore) {
+        bestScore = score;
+        best = t;
+      }
+    }
+    return best;
+  }
+
+  function searchLinks(q) {
+    var enc = encodeURIComponent(q);
+    return {
+      bing: 'https://cn.bing.com/search?q=%22' + enc + '%22',
+      baidu: 'https://www.baidu.com/s?wd=%22' + enc + '%22',
+    };
+  }
+
   // ---------- 结果缓存（同一张图不重复打 SauceNAO） ----------
   var LS_CACHE = 'steam-lows.imageCache';
 
@@ -462,6 +511,44 @@
       });
   }
 
+  /** 用截图里的台词去搜：本地 ML Kit OCR → 挑最长的一句 → Bing/百度 */
+  function runQuoteSearch() {
+    var p = plugin();
+    if (!p || !p.ocrImage) {
+      setStatus('这一版没有 OCR 能力（要装新版 APK）', true);
+      return;
+    }
+    if (!currentBlob) {
+      setStatus('先选一张图', true);
+      return;
+    }
+    var box = document.getElementById('img-quote-box');
+    if (box) box.innerHTML = '<p class="hint">正在识别截图里的文字…</p>';
+    blobToBase64(currentBlob)
+      .then(function (b64) {
+        return p.ocrImage({ image: b64 });
+      })
+      .then(function (r) {
+        var quote = pickQuote(r && r.text);
+        if (!box) return;
+        if (!quote) {
+          box.innerHTML = '<p class="hint">没识别到能用来搜索的台词（立绘/纯图没有文字，这条办法帮不上）。</p>';
+          return;
+        }
+        var links = searchLinks(quote);
+        box.innerHTML =
+          '<p class="hint">识别到的台词：<b>' + esc(quote) + '</b></p>' +
+          '<div class="tr-actions">' +
+          '<a class="btn primary" href="' + links.bing + '" target="_blank" rel="noopener">Bing 搜这句</a>' +
+          '<a class="btn" href="' + links.baidu + '" target="_blank" rel="noopener">百度搜这句</a>' +
+          '</div>' +
+          '<p class="hint">搜到结果后，把作品名填进「作品库」就能看资料和价格。</p>';
+      })
+      .catch(function (e) {
+        if (box) box.innerHTML = '<p class="hint warn">OCR 失败：' + esc(e.message || e) + '</p>';
+      });
+  }
+
   function esc(s) {
     return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
       return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
@@ -562,6 +649,9 @@
       html += '<p class="hint"><b>能提高命中率的做法</b>：① 用游戏里的<b>原尺寸截图</b>（别缩、别加滤镜）；' +
         '② 尽量截<b>角色 / CG 本身</b>，不要把整屏 UI 一起截进去；' +
         '③ 换「只问模型」再试一次（两边结论不同时，两个都看看）。</p>';
+      // 图站没这张图时，试试「认字」：OCR 台词 → 用台词去搜
+      html += '<div class="tr-actions"><button class="btn primary" type="button" id="img-quote">用截图里的台词去搜</button></div>';
+      html += '<div id="img-quote-box"></div>';
     }
 
     // 这次识别做了哪些「提高命中率」的动作
@@ -617,6 +707,9 @@
         gotoRadar(b.getAttribute('data-jump'));
       });
     });
+    var quoteBtn = resultEl.querySelector('#img-quote');
+    if (quoteBtn) quoteBtn.addEventListener('click', runQuoteSearch);
+
     // 去 Galgame 库看作品资料
     Array.prototype.forEach.call(resultEl.querySelectorAll('[data-gal]'), function (b) {
       b.addEventListener('click', function () {
