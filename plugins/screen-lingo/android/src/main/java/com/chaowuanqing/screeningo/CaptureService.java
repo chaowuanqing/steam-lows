@@ -28,7 +28,9 @@ import androidx.core.app.ServiceCompat;
 
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 /**
  * 截屏翻译服务：
@@ -395,12 +397,17 @@ public class CaptureService extends Service {
             return;
         }
 
-        // 收集「像台词的行」：有假名、长度够
+        // 收集「像台词的行」：有假名、够长、不是纯 UI 数字/英文
         List<OcrEngine.Line> cand = new ArrayList<>();
         for (OcrEngine.Line line : lines) {
             String t = line.text == null ? "" : line.text.trim();
             if (t.length() < 2) continue;
-            if (!hasKana(t)) continue;   // 没有假名 = 不是日文（多半是我们自己的译文）
+            if (!hasKana(t)) continue;        // 没有假名 = 不是日文（多半是我们自己的译文）
+            if (jpCharCount(t) < 3) continue; // 汉字/假名太少，多半是 "4 1 3" 这种 UI 数字
+            if (looksLikeUiNoise(t)) continue;
+            // 真日文句子里助词/送假名很多；几乎没有平假名的「汉字串」基本是 OCR 乱码
+            // （典型："立7光 出日一山z 的レ同い" —— 12 个字符里只有 2 个平假名）
+            if (t.length() >= 5 && hiraganaCount(t) * 5 < t.length()) continue;
             cand.add(line);
         }
         if (cand.isEmpty()) {
@@ -408,43 +415,58 @@ public class CaptureService extends Service {
             OverlayBus.hideSubtitle();
             return;
         }
-        Collections.sort(cand, (a, b) -> a.box.top - b.box.top);
 
         /*
-         * 以前只翻「最长的那一行」，结果 galgame 里一句台词被排成两三行时，译文只剩半句。
-         * 现在按「竖直方向挨得够近」把同一对话框的换行归成一组，拼成整段再翻。
+         * 按 ML Kit 的文本块聚段，而不是「按 y 排一遍就往下拼」。
+         *
+         * 卡牌 / 策略游戏一屏上会同时有：左边规则面板、中间卡牌、右边数值。
+         * 旧的算法只看竖直距离，只要两行的 y 挨得近就拼在一起 ——
+         * 于是「卡牌效果」和「左侧面板」被拼成一句话，翻出来就是
+         * 「对敌方后方支援中的1个单位造成2点伤害。立7光 出日一山z 的レ同い」这种乱码。
+         * 现在：同一 block 的行才算一段；不同 block 只在「同列 + 紧挨着 + 左边对得齐」时才合并。
          */
-        List<List<OcrEngine.Line>> groups = new ArrayList<>();
-        List<OcrEngine.Line> cur = new ArrayList<>();
+        Map<Integer, List<OcrEngine.Line>> byBlock = new LinkedHashMap<>();
         for (OcrEngine.Line line : cand) {
-            if (cur.isEmpty()) {
-                cur.add(line);
-                continue;
+            List<OcrEngine.Line> list = byBlock.get(line.block);
+            if (list == null) {
+                list = new ArrayList<>();
+                byBlock.put(line.block, list);
             }
-            OcrEngine.Line prev = cur.get(cur.size() - 1);
-            int h = Math.max(1, Math.min(prev.box.height(), line.box.height()));
-            int gap = line.box.top - prev.box.bottom;
-            // 行距不超过 0.9 行高 → 同一段；一段最多 4 行（再多就超出对话框了）
-            if (gap <= Math.round(h * 0.9f) && cur.size() < 4) cur.add(line);
-            else {
-                groups.add(cur);
-                cur = new ArrayList<>();
-                cur.add(line);
-            }
+            list.add(line);
         }
-        if (!cur.isEmpty()) groups.add(cur);
+        List<List<OcrEngine.Line>> blocks = new ArrayList<>();
+        for (List<OcrEngine.Line> g : byBlock.values()) {
+            Collections.sort(g, (a, b) -> a.box.top - b.box.top);
+            blocks.add(g);
+        }
+        Collections.sort(blocks, (a, b) -> a.get(0).box.top - b.get(0).box.top);
 
-        // 挑「总字数最多」的那一组：galgame 里台词永远比人名/按钮长
+        List<List<OcrEngine.Line>> groups = new ArrayList<>();
+        for (List<OcrEngine.Line> block : blocks) {
+            List<OcrEngine.Line> hit = null;
+            for (List<OcrEngine.Line> g : groups) {
+                if (canJoinBlock(g, block)) {
+                    hit = g;
+                    break;
+                }
+            }
+            if (hit == null) groups.add(new ArrayList<>(block));
+            else hit.addAll(block);
+        }
+
+        // 挑「日文字数最多」的一组：galgame 里台词永远比人名/按钮长；
+        // 卡牌游戏里则是效果文本最长。
         List<OcrEngine.Line> best = groups.get(0);
-        int bestLen = -1;
+        int bestScore = -1;
         for (List<OcrEngine.Line> g : groups) {
             int n = 0;
-            for (OcrEngine.Line l : g) n += l.text.trim().length();
-            if (n > bestLen) {
-                bestLen = n;
+            for (OcrEngine.Line l : g) n += jpCharCount(l.text);
+            if (n > bestScore) {
+                bestScore = n;
                 best = g;
             }
         }
+        Collections.sort(best, (a, b) -> a.box.top - b.box.top);
 
         StringBuilder sb = new StringBuilder();
         Rect union = null;
@@ -498,6 +520,60 @@ public class CaptureService extends Service {
             if (c >= 0x3041 && c <= 0x309F) { count++; if (count >= 2) return true; }
         }
         return false;
+    }
+
+    /** 平假名个数（判断「这行像不像正常的日语句子」用） */
+    private static int hiraganaCount(String text) {
+        if (text == null) return 0;
+        int n = 0;
+        for (int i = 0; i < text.length(); i++) {
+            char c = text.charAt(i);
+            if (c >= 0x3041 && c <= 0x309F) n++;
+        }
+        return n;
+    }
+
+    /** 假名 + 汉字个数：衡量「这段话有多少实义日文字符」 */
+    private static int jpCharCount(String text) {
+        if (text == null) return 0;
+        int n = 0;
+        for (int i = 0; i < text.length(); i++) {
+            char c = text.charAt(i);
+            if ((c >= 0x3041 && c <= 0x30FF) || (c >= 0x4E00 && c <= 0x9FFF)) n++;
+        }
+        return n;
+    }
+
+    /** 一半以上是 ASCII（英文/数字/符号）→ 多半是 UI 上的数字、按钮，不是台词 */
+    private static boolean looksLikeUiNoise(String text) {
+        if (text == null) return true;
+        int ascii = 0, total = 0;
+        for (int i = 0; i < text.length(); i++) {
+            char c = text.charAt(i);
+            if (Character.isWhitespace(c)) continue;
+            total++;
+            if (c < 0x80) ascii++;
+        }
+        return total > 0 && ascii * 2 > total;
+    }
+
+    /**
+     * 两个文本块能不能当成同一段：紧挨着（行距不超过 1.2 行高）+ 同一列（横向重叠 ≥40%）
+     * + 左边基本对得齐。卡牌游戏左边面板和中间卡牌就是靠这条挡住的。
+     */
+    private static boolean canJoinBlock(List<OcrEngine.Line> a, List<OcrEngine.Line> b) {
+        if (a.isEmpty() || b.isEmpty()) return false;
+        OcrEngine.Line la = a.get(a.size() - 1);
+        OcrEngine.Line lb = b.get(0);
+        int h = Math.max(1, Math.min(la.box.height(), lb.box.height()));
+        int gap = lb.box.top - la.box.bottom;
+        if (gap > Math.round(h * 1.2f) || gap < -Math.round(h * 2f)) return false;
+
+        int overlap = Math.min(la.box.right, lb.box.right) - Math.max(la.box.left, lb.box.left);
+        int minW = Math.max(1, Math.min(la.box.width(), lb.box.width()));
+        if (overlap * 100 < minW * 40) return false;
+
+        return Math.abs(la.box.left - lb.box.left) <= Math.max(Math.round(h * 1.5f), 18);
     }
 
     private static String brief(String text) {
