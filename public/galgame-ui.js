@@ -19,12 +19,19 @@
   var statusEl = document.getElementById('gal-status');
   var listEl = document.getElementById('gal-list');
   var detailEl = document.getElementById('gal-detail');
-  var siteNameEl = document.getElementById('gal-site-name');
-  var siteUrlEl = document.getElementById('gal-site-url');
+  var sitesBox = document.getElementById('gal-sites');
   var siteSaveBtn = document.getElementById('gal-site-save');
+  var siteResetBtn = document.getElementById('gal-site-reset');
   var siteStatusEl = document.getElementById('gal-site-status');
 
-  var LS_SITE = 'steam-lows.galSite';
+  var LS_SITES = 'steam-lows.galSites';
+
+  // 默认三个下载站：站点自己的搜索页；网址不对就在设置里改
+  var DEFAULT_SITES = [
+    { name: '稻荷GAL', url: 'https://inarigal.moe/?keyword={query}' },
+    { name: 'TouchGal', url: 'https://touchgal.top/games?keyword={query}' },
+    { name: '喵喵盘', url: 'https://pan.mmpan.top/search?keyword={query}' },
+  ];
   var DEALS_NODES = ['.tabs', '.toolbar', '.stats', '#grid', '#empty', '.sentinel', '#btn-more', '#notice', '.foot'];
   var TOP_NODES = ['#btn-export', '#btn-refresh', '#btn-settings'];
 
@@ -157,27 +164,65 @@
   }
 
   // ---------- 下载站配置 ----------
-  function siteCfg() {
+  /** 读站点列表：没存过就用默认三个 */
+  function loadSites() {
     try {
-      var raw = localStorage.getItem(LS_SITE);
-      if (!raw) return null;
-      var j = JSON.parse(raw);
-      if (!j || !j.url) return null;
-      return j;
+      var raw = localStorage.getItem(LS_SITES);
+      if (raw) {
+        var arr = JSON.parse(raw);
+        if (Array.isArray(arr) && arr.length) {
+          return arr
+            .filter(function (s) { return s && s.url; })
+            .map(function (s) { return { name: String(s.name || ''), url: String(s.url) }; });
+        }
+      }
+    } catch (e) {}
+    return DEFAULT_SITES.map(function (s) { return { name: s.name, url: s.url }; });
+  }
+
+  function saveSites(list) {
+    try {
+      localStorage.setItem(LS_SITES, JSON.stringify(list));
+      return true;
     } catch (e) {
-      return null;
+      return false;
     }
   }
 
-  function fillSiteForm() {
-    var cfg = siteCfg();
-    if (cfg) {
-      if (siteNameEl) siteNameEl.value = cfg.name || '';
-      if (siteUrlEl) siteUrlEl.value = cfg.url || '';
-      if (siteStatusEl) siteStatusEl.textContent = '已配置：' + (cfg.name || cfg.url);
-    } else if (siteStatusEl) {
-      siteStatusEl.textContent = '还没配置（作品详情里的下载按钮会显示「未配置」）';
+  /** 设置区：三个站点各两行（名称 + 模板） */
+  function renderSiteForm() {
+    if (!sitesBox) return;
+    var list = loadSites();
+    var html = '';
+    list.forEach(function (s, i) {
+      html +=
+        '<label class="field"><span>站点 ' + (i + 1) + ' 名称</span>' +
+        '<input type="text" data-site-name="' + i + '" value="' + esc(s.name) + '" autocomplete="off"></label>' +
+        '<label class="field"><span>搜索地址模板</span>' +
+        '<input type="text" data-site-url="' + i + '" value="' + esc(s.url) + '" autocomplete="off" spellcheck="false"></label>';
+    });
+    sitesBox.innerHTML = html;
+    if (siteStatusEl) siteStatusEl.textContent = '当前 ' + list.length + ' 个站点（改了记得点保存）';
+  }
+
+  function readSiteForm() {
+    if (!sitesBox) return null;
+    var names = sitesBox.querySelectorAll('[data-site-name]');
+    var urls = sitesBox.querySelectorAll('[data-site-url]');
+    var out = [];
+    for (var i = 0; i < urls.length; i++) {
+      var url = String(urls[i].value || '').trim();
+      if (!url) continue;
+      out.push({ name: String((names[i] && names[i].value) || '').trim() || ('站点 ' + (i + 1)), url: url });
     }
+    return out;
+  }
+
+  /** 用模板生成链接 */
+  function siteLink(tpl, title, vnid) {
+    return String(tpl || '')
+      .replace(/\{query\}/g, encodeURIComponent(title || ''))
+      .replace(/\{id\}/g, encodeURIComponent(vnid || ''));
   }
 
   // ---------- 渲染 ----------
@@ -335,19 +380,20 @@
       }
     });
 
-    // 下载入口
-    var cfg = siteCfg();
+    // 下载入口：每个站点一个按钮（模板见设置）
     var dlBox = document.getElementById('gal-dl');
     var q = mainTitle || vn.title || '';
-    if (cfg && cfg.url) {
-      var url = String(cfg.url).replace(/\{query\}/g, encodeURIComponent(q)).replace(/\{id\}/g, encodeURIComponent(vn.id));
-      dlBox.innerHTML =
-        '<div class="tr-actions">' +
-        '<a class="btn primary" href="' + esc(url) + '" target="_blank" rel="noopener">在「' + esc(cfg.name || '下载站') + '」搜索</a>' +
-        '</div>';
+    var sites = loadSites();
+    if (sites.length) {
+      var dl = '<div class="tr-actions">';
+      sites.forEach(function (s) {
+        dl += '<a class="btn" href="' + esc(siteLink(s.url, q, vn.id)) + '" target="_blank" rel="noopener">在「' + esc(s.name) + '」搜索</a>';
+      });
+      dl += '</div>';
+      dl += '<p class="hint">点开是各站自己的搜索结果页；某个站打不开或搜不到，可以在下面「下载站设置」里改模板。</p>';
+      dlBox.innerHTML = dl;
     } else {
-      dlBox.innerHTML =
-        '<p class="hint">还没配置下载站。展开下面的「下载站地址」填一下，这里就会出现搜索/下载按钮。</p>';
+      dlBox.innerHTML = '<p class="hint">没配置下载站。展开下面的「下载站设置」填一下。</p>';
     }
   }
 
@@ -400,22 +446,24 @@
   // ---------- 下载站配置 ----------
   if (siteSaveBtn) {
     siteSaveBtn.addEventListener('click', function () {
-      var name = (siteNameEl && siteNameEl.value.trim()) || '';
-      var url = (siteUrlEl && siteUrlEl.value.trim()) || '';
-      if (!url) {
-        try { localStorage.removeItem(LS_SITE); } catch (e) {}
-        if (siteStatusEl) siteStatusEl.textContent = '已清空（下载按钮会显示「未配置」）';
+      var list = readSiteForm();
+      if (!list || !list.length) {
+        if (siteStatusEl) siteStatusEl.textContent = '至少要留一个站点的地址';
         return;
       }
-      try {
-        localStorage.setItem(LS_SITE, JSON.stringify({ name: name, url: url }));
-        if (siteStatusEl) siteStatusEl.textContent = '已保存：' + (name || url);
-      } catch (e) {
-        if (siteStatusEl) siteStatusEl.textContent = '保存失败：' + e.message;
-      }
+      var ok = saveSites(list);
+      if (siteStatusEl) siteStatusEl.textContent = ok ? '已保存 ' + list.length + ' 个站点' : '保存失败（存储空间？）';
+      renderSiteForm();
     });
   }
-  fillSiteForm();
+  if (siteResetBtn) {
+    siteResetBtn.addEventListener('click', function () {
+      try { localStorage.removeItem(LS_SITES); } catch (e) {}
+      renderSiteForm();
+      if (siteStatusEl) siteStatusEl.textContent = '已恢复默认三个站点';
+    });
+  }
+  renderSiteForm();
 
   // 支持直接用链接打开：?galq=千恋万花（可加 &galopen=1 自动打开第一个结果）
   var params = null;
