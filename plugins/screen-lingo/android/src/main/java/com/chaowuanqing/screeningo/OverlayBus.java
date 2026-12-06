@@ -150,7 +150,128 @@ final class OverlayBus {
         }
     }
 
-    /** 把译文盖在原文所在的整块区域上（默认模式）。 */
+    /**
+     * 把译文画在用户选的位置（识别区上方 / 下方 / 屏幕顶部 / 屏幕底部）。
+     *
+     * 规矩还是那条：**绝不为了截屏而隐藏悬浮层**（会一闪一闪），所以译文必须尽量落在
+     * OCR 识别区之外；用户手滑把它拖进识别区时，这里自动挪到最近的区域外位置。
+     */
+    static synchronized void showTranslated(String text, Rect region, int mode, int offsetPct, int screenHpx) {
+        if (!attached || windowManager == null) return;
+        if (text == null || text.trim().isEmpty()) {
+            hideSubtitle();
+            return;
+        }
+        if (subtitleView == null) {
+            subtitleView = new SubtitleView(appContext);
+        }
+        subtitleView.setCoverMode(true);
+        subtitleView.setText(text);
+
+        float dp = appContext.getResources().getDisplayMetrics().density;
+        int width = Math.max(region.width(), 240);
+        int gap = Math.round(6 * dp);
+        int screenH = screenHpx > 0 ? screenHpx : screenHeight();
+
+        int measured = measureSubtitle(width, dp);
+        Rect box = subtitleRect(region, mode, offsetPct, screenH, width, measured, gap);
+
+        WindowManager.LayoutParams params = new WindowManager.LayoutParams(
+                width,
+                WindowManager.LayoutParams.WRAP_CONTENT,
+                windowType,
+                baseFlags(),
+                PixelFormat.TRANSLUCENT);
+        params.gravity = Gravity.TOP | Gravity.START;
+        params.x = Math.max(0, region.left);
+        params.y = Math.max(0, box.top);
+
+        try {
+            if (subtitleView.getParent() == null) {
+                windowManager.addView(subtitleView, params);
+            } else {
+                windowManager.updateViewLayout(subtitleView, params);
+            }
+        } catch (Exception ignored) {
+            // ignore
+        }
+    }
+
+    /** 字幕条实际会占的矩形（给预览和防重叠共用） */
+    static Rect subtitleRect(Rect region, int mode, int offsetPct, int screenH, int width, int measured, int gap) {
+        int x = Math.max(0, region.left);
+        int y;
+        switch (mode) {
+            case LayoutStore.SUB_BELOW:
+                y = region.bottom + gap;
+                break;
+            case LayoutStore.SUB_TOP:
+                y = gap;
+                break;
+            case LayoutStore.SUB_BOTTOM:
+                y = screenH - gap - measured;
+                break;
+            default:
+                y = region.top - gap - measured;
+                break;
+        }
+        y += Math.round(screenH * offsetPct / 100f);
+        y = Math.max(0, Math.min(screenH - measured, y));
+
+        Rect box = new Rect(x, y, x + width, y + measured);
+
+        // 和识别区重叠 → 我们的译文会被下一帧 OCR 读进去（"自己翻译自己"），
+        // 优先挪到区域上方，放不下就放下方；两边都挤不下就保持用户选的位置。
+        if (Rect.intersects(box, region)) {
+            int above = Math.max(0, region.top - gap - measured);
+            Rect tryRect = new Rect(x, above, x + width, above + measured);
+            if (!Rect.intersects(tryRect, region)) return tryRect;
+            int below = Math.min(screenH - measured, region.bottom + gap);
+            tryRect = new Rect(x, below, x + width, below + measured);
+            if (!Rect.intersects(tryRect, region)) return tryRect;
+        }
+        return box;
+    }
+
+    static int measureSubtitle(int width, float dp) {
+        try {
+            if (subtitleView == null) subtitleView = new SubtitleView(appContext);
+            subtitleView.measure(
+                    View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
+                    View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
+            return Math.max(subtitleView.getMeasuredHeight(), Math.round(24 * dp));
+        } catch (Exception e) {
+            return Math.round(36 * dp);
+        }
+    }
+
+    private static int screenHeight() {
+        try {
+            return appContext.getResources().getDisplayMetrics().heightPixels;
+        } catch (Exception e) {
+            return 1920;
+        }
+    }
+
+    /** 在画面上画两圈虚线框（识别区 / 译文区），4 秒后自己消失，用来确认位置 */
+    static synchronized boolean previewLayout(final Rect regionPx, final Rect subtitlePx, final long durationMs) {
+        if (appContext == null) return false;
+        if (!init(appContext, false)) return false;
+        MAIN.post(() -> {
+            if (canvasView == null) return;
+            canvasView.setPreview(regionPx, subtitlePx);
+            MAIN.postDelayed(() -> {
+                if (canvasView != null) canvasView.setPreview(null, null);
+            }, durationMs);
+        });
+        return true;
+    }
+
+    static synchronized boolean hasOverlayPermission(Context context) {
+        return Build.VERSION.SDK_INT < 23 || Settings.canDrawOverlays(context);
+    }
+
+    /** 把译文盖在原文所在的整块区域上（无障碍路线用）。 */
     static synchronized void showCover(String text, Rect region) {
         if (!attached || windowManager == null) return;
         if (text == null || text.trim().isEmpty()) {
