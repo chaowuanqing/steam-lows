@@ -409,10 +409,18 @@
             if (frame.trimmed) data.trimmed = true;
             return data;
           }
-          // 被 SauceNAO 限速了就别再打第二次，越打越久
+          // 被 SauceNAO 限速了：等 6 秒重试一次（限速是「每分钟」级别的，缓一下常常就好了）
           if (isRateLimited(data)) {
-            data.limited = true;
-            return data;
+            setStatus('SauceNAO 被限速，6 秒后自动重试一次…');
+            return new Promise(function (resolve) {
+              setTimeout(resolve, 6000);
+            }).then(function () {
+              return request(blob, mode);
+            }).then(function (retry) {
+              if (!isRateLimited(retry)) return retry;
+              retry.limited = true;
+              return retry;
+            });
           }
           // 没命中：换个框（居中 60%）再试一次
           setStatus('第一次没命中，换个框再试…');
