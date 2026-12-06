@@ -1345,3 +1345,46 @@ select#sort {
   height: 140px;
   border-radius: 8px;
 }
+/* 作品库：卡片上的价格 / 喵喵盘文件行 */
+.gal-card-price {
+  font-style: normal;
+  font-size: 13px;
+  font-weight: 700;
+  color: #7be495;
+}
+.gal-card-price:empty {
+  display: none;
+}
+.gal-files {
+  margin-top: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.gal-file {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 10px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 9px;
+  background: rgba(255, 255, 255, 0.02);
+  font-size: 12.5px;
+}
+.gal-file-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.gal-file-size {
+  flex: 0 0 auto;
+  color: var(--muted);
+  font-size: 11.5px;
+}
+.gal-file-btn {
+  flex: 0 0 auto;
+  padding: 4px 10px;
+  font-size: 12px;
+}
