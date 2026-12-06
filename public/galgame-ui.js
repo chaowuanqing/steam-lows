@@ -1,4 +1,4 @@
-﻿/* Galgame 作品库：搜作品名 → 作品信息（VNDB）+ Steam 价格 + 下载入口。
+/* Galgame 作品库：搜作品名 → 作品信息（VNDB）+ Steam 价格 + 下载入口。
  *
  * 数据来源：
  *   - 作品信息：VNDB 公共 API（api.vndb.org/kana，POST JSON，CORS 是 *，浏览器/WebView 能直连，不用 key）
