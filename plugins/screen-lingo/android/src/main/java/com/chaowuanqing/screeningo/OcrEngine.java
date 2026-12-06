@@ -24,10 +24,13 @@ final class OcrEngine {
     static final class Line {
         final Rect box;
         final String text;
+        /** ML Kit 的文本块编号：同一块里的行本来就是一个段落（跨块的行不能硬拼） */
+        final int block;
 
-        Line(Rect box, String text) {
+        Line(Rect box, String text, int block) {
             this.box = box;
             this.text = text;
+            this.block = block;
         }
     }
 
@@ -60,14 +63,16 @@ final class OcrEngine {
                 .process(image)
                 .addOnSuccessListener(text -> {
                     List<Line> out = new ArrayList<>();
+                    int blockIndex = 0;
                     for (Text.TextBlock block : text.getTextBlocks()) {
+                        int here = blockIndex++;
                         for (Text.Line line : block.getLines()) {
                             Rect box = line.getBoundingBox();
                             String content = line.getText();
                             if (box == null || content == null) continue;
                             // 太小的多半是噪点/装饰字
                             if (box.width() < 24 || box.height() < 14) continue;
-                            out.add(new Line(box, content));
+                            out.add(new Line(box, content, here));
                         }
                     }
                     callback.onDone(out, text.getText().length());
