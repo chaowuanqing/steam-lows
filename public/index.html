@@ -124,6 +124,44 @@
       <p class="hint" id="tr-status"></p>
     </div>
 
+    <details class="tr-adv" id="tr-layout">
+      <summary>翻译框位置（认哪一块 / 译文贴哪）</summary>
+      <p class="hint">先在游戏里把对话框摆好，再点「预览」，屏幕上会用虚线框标出「识别区域」和「译文位置」。</p>
+
+      <div class="lay-presets">
+        <span class="lay-label">识别区域</span>
+        <button class="btn ghost lay-btn" data-preset="bottom" type="button">下方（默认）</button>
+        <button class="btn ghost lay-btn" data-preset="middle" type="button">中部</button>
+        <button class="btn ghost lay-btn" data-preset="top" type="button">上方</button>
+        <button class="btn ghost lay-btn" data-preset="full" type="button">整屏</button>
+      </div>
+
+      <div class="lay-grid">
+        <label class="lay-row"><span>上边</span><input type="range" id="lay-top" min="0" max="95" step="1"><b id="lay-top-v">60%</b></label>
+        <label class="lay-row"><span>下边</span><input type="range" id="lay-bottom" min="5" max="100" step="1"><b id="lay-bottom-v">98%</b></label>
+        <label class="lay-row"><span>左边</span><input type="range" id="lay-left" min="0" max="95" step="1"><b id="lay-left-v">4%</b></label>
+        <label class="lay-row"><span>右边</span><input type="range" id="lay-right" min="5" max="100" step="1"><b id="lay-right-v">96%</b></label>
+      </div>
+
+      <label class="field">
+        <span>译文放哪</span>
+        <select id="lay-mode">
+          <option value="0">识别区域上方（默认，不遮原文）</option>
+          <option value="1">识别区域下方</option>
+          <option value="2">屏幕顶部</option>
+          <option value="3">屏幕底部</option>
+        </select>
+      </label>
+      <label class="lay-row"><span>上下微调</span><input type="range" id="lay-offset" min="-40" max="40" step="1"><b id="lay-offset-v">0%</b></label>
+
+      <div class="tr-actions">
+        <button class="btn primary" id="lay-save">保存并生效</button>
+        <button class="btn" id="lay-preview">预览</button>
+        <button class="btn ghost" id="lay-reset">恢复默认</button>
+      </div>
+      <p class="hint" id="lay-status"></p>
+    </details>
+
     <details class="tr-adv" id="tr-cfg">
       <summary>翻译接口（不填就用免费接口）</summary>
       <label class="field">
@@ -179,6 +217,14 @@
         <button class="btn primary" id="img-go">识别</button>
         <button class="btn" id="img-clear">清空</button>
       </div>
+      <label class="field">
+        <span>识别方式</span>
+        <select id="img-mode">
+          <option value="auto">自动（反查 + 模型并行，推荐）</option>
+          <option value="vision">只问模型（快，1~2 秒）</option>
+          <option value="search">只反查（不花模型额度）</option>
+        </select>
+      </label>
       <p class="hint" id="img-status"></p>
       <div id="img-result"></div>
     </div>
