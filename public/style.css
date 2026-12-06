@@ -1388,3 +1388,23 @@ select#sort {
   padding: 4px 10px;
   font-size: 12px;
 }
+/* 作品库：会社标签 / 简介翻译中 */
+.gal-dev-tags {
+  margin: 6px 0 2px;
+}
+.gal-dev {
+  cursor: pointer;
+  border: 1px solid rgba(140, 190, 255, 0.35);
+  background: rgba(120, 170, 255, 0.12);
+  color: inherit;
+  font: inherit;
+  font-size: 12px;
+  padding: 3px 9px;
+  border-radius: 999px;
+}
+.gal-dev:hover {
+  background: rgba(120, 170, 255, 0.22);
+}
+.gal-desc[data-zh="pending"] {
+  opacity: 0.55;
+}
