@@ -283,15 +283,51 @@
     return (base ? base : '/api/image-search') + '?mode=' + m;
   }
 
-  function request(blob, mode) {
-    return fetch(endpoint(mode), {
+  // 备用中转：主站打不开（网络 / DNS / 证书）时自动再试一次
+  var RELAYS = [
+    'https://suizhi-relay.pages.dev/api/identify',
+    'https://suizhi-image-fn.netlify.app/api/identify',
+  ];
+
+  function withMode(url, mode) {
+    return url + (url.indexOf('?') >= 0 ? '&' : '?') + 'mode=' + encodeURIComponent(mode || 'auto');
+  }
+
+  function postOnce(url, blob, mode) {
+    const t0 = Date.now();
+    return fetch(withMode(url, mode), {
       method: 'POST',
       headers: { 'Content-Type': 'image/jpeg' },
       body: blob,
     }).then(function (r) {
       if (!r.ok) throw new Error('HTTP ' + r.status);
-      return r.json();
+      return r.json().then(function (j) {
+        j._via = url;
+        j._ms = Date.now() - t0;
+        return j;
+      });
     });
+  }
+
+  function request(blob, mode) {
+    var first = endpoint(mode).replace(/[\/]+$/, '');
+    var order = [first];
+    RELAYS.forEach(function (u) {
+      if (u !== first && order.indexOf(u) < 0) order.push(u);
+    });
+    var errs = [];
+    function next(i) {
+      if (i >= order.length) throw new Error(errs.join(' / ') || '请求失败');
+      return postOnce(order[i], blob, mode).catch(function (e) {
+        errs.push(shortHost(order[i]) + ': ' + (e.message || e));
+        return next(i + 1);
+      });
+    }
+    return Promise.resolve().then(function () { return next(0); });
+  }
+
+  function shortHost(u) {
+    try { return new URL(u).host; } catch (e) { return String(u).slice(0, 24); }
   }
 
   /**
@@ -694,6 +730,8 @@
     var diag = [];
     if (data && typeof data.ms === 'number') diag.push('服务端耗时 ' + data.ms + 'ms');
     if (vision && vision.model) diag.push('模型 ' + vision.model);
+    if (data && data._via) diag.push('中转：' + shortHost(data._via) + (data._ms ? '（' + data._ms + 'ms）' : ''));
+    if (data && data.errors && data.errors.length) diag.push('错误：' + data.errors.join('；').slice(0, 200));
     if (data && data.hasSauce === false && matches.length === 0) diag.push('SauceNAO 走免 key 的网页查询（限速较低）');
     if (data && data.errors && data.errors.length) diag.push.apply(diag, data.errors);
     if (diag.length) {
