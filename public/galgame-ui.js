@@ -218,6 +218,75 @@
     return out;
   }
 
+  // ---------- 喵喵盘（OpenList）直接出文件 ----------
+  var MMPAN = 'https://pan.mmpan.top';
+
+  function fmtSize(n) {
+    n = Number(n) || 0;
+    if (!n) return '';
+    if (n >= 1024 * 1024 * 1024) return (n / 1024 / 1024 / 1024).toFixed(2) + ' GB';
+    if (n >= 1024 * 1024) return (n / 1024 / 1024).toFixed(1) + ' MB';
+    return Math.round(n / 1024) + ' KB';
+  }
+
+  /** 在喵喵盘里搜文件（OpenList 公开 API，带 CORS） */
+  function mmpanSearch(keyword) {
+    return fetch(MMPAN + '/api/fs/search', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ parent: '/', keywords: keyword, scope: 0, page: 1, per_page: 20 }),
+    })
+      .then(function (r) {
+        if (!r.ok) throw new Error('HTTP ' + r.status);
+        return r.json();
+      })
+      .then(function (j) {
+        var list = (j && j.data && j.data.content) || [];
+        return list.filter(function (x) { return x && !x.is_dir && x.name; });
+      });
+  }
+
+  /** 依次试几个关键词，合并去重（日文原名里的 ＊ 常常搜不到） */
+  function mmpanSearchMulti(keywords) {
+    var out = [];
+    var seen = {};
+    var i = 0;
+    function next() {
+      if (i >= keywords.length || out.length >= 12) return Promise.resolve(out);
+      var k = keywords[i++];
+      return mmpanSearch(k)
+        .then(function (list) {
+          list.forEach(function (f) {
+            var key = String(f.parent || '') + '/' + f.name;
+            if (seen[key]) return;
+            seen[key] = 1;
+            out.push(f);
+          });
+          if (out.length >= 5) return out;   // 攒够 5 个就不再换关键词
+          return next();
+        })
+        .catch(function () {
+          return next();
+        });
+    }
+    return next();
+  }
+
+  /** 拿某个文件的直链（签名 URL，几小时后失效，所以点的时候再取） */
+  function mmpanFileUrl(item) {
+    var path = String(item.parent || '/').replace(/\/$/, '') + '/' + item.name;
+    return fetch(MMPAN + '/api/fs/get', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ path: path }),
+    })
+      .then(function (r) { return r.json(); })
+      .then(function (j) {
+        var d = (j && j.data) || {};
+        return d.raw_url || '';
+      });
+  }
+
   /** 用模板生成链接 */
   function siteLink(tpl, title, vnid) {
     return String(tpl || '')
@@ -236,7 +305,8 @@
     items.forEach(function (it) {
       var dev = (it.developers && it.developers.length ? it.developers[0].name : '') || '';
       html +=
-        '<button class="gal-card" type="button" data-vn="' + esc(it.id) + '">' +
+        '<button class="gal-card" type="button" data-vn="' + esc(it.id) +
+        '" data-title="' + esc(it.alttitle || it.title || '') + '" data-title2="' + esc(it.title || '') + '">' +
         (it.image && it.image.url
           ? '<img src="' + esc(it.image.url) + '" alt="" loading="lazy">'
           : '<span class="gal-noimg">?</span>') +
@@ -246,6 +316,7 @@
         '<small>' +
         esc([dev, it.released || '', it.rating ? '评分 ' + Number(it.rating).toFixed(1) : ''].filter(Boolean).join(' · ')) +
         '</small>' +
+        '<em class="gal-card-price" data-price="pending">…</em>' +
         '</span></button>';
     });
     html += '</div>';
@@ -255,6 +326,27 @@
       b.addEventListener('click', function () {
         openDetail(b.getAttribute('data-vn'));
       });
+    });
+
+    // 每张卡异步补一个人民币价格（用本站的 Steam 全库目录）
+    Array.prototype.forEach.call(listEl.querySelectorAll('.gal-card'), function (card) {
+      var names = [card.getAttribute('data-title'), card.getAttribute('data-title2')].filter(Boolean);
+      steamLookup(names)
+        .then(function (hit) {
+          var el = card.querySelector('.gal-card-price');
+          if (!el) return;
+          if (hit && hit.finalPrice > 0) {
+            el.textContent = '¥' + Number(hit.finalPrice).toFixed(2).replace(/\.00$/, '');
+            el.title = 'Steam：' + hit.name;
+          } else {
+            el.textContent = 'Steam 无价';
+            el.title = '本站 Steam 目录里没匹配到（可能没上 Steam）';
+          }
+        })
+        .catch(function () {
+          var el = card.querySelector('.gal-card-price');
+          if (el) el.textContent = '';
+        });
     });
     // 链接里带 &galopen=1 时自动展开第一个
     try {
@@ -380,21 +472,75 @@
       }
     });
 
-    // 下载入口：每个站点一个按钮（模板见设置）
+    // 下载入口：喵喵盘直接出文件；其它站给搜索按钮
     var dlBox = document.getElementById('gal-dl');
     var q = mainTitle || vn.title || '';
     var sites = loadSites();
+    var dl = '';
     if (sites.length) {
-      var dl = '<div class="tr-actions">';
+      dl += '<div class="tr-actions">';
       sites.forEach(function (s) {
         dl += '<a class="btn" href="' + esc(siteLink(s.url, q, vn.id)) + '" target="_blank" rel="noopener">在「' + esc(s.name) + '」搜索</a>';
       });
       dl += '</div>';
-      dl += '<p class="hint">点开是各站自己的搜索结果页；某个站打不开或搜不到，可以在下面「下载站设置」里改模板。</p>';
-      dlBox.innerHTML = dl;
-    } else {
-      dlBox.innerHTML = '<p class="hint">没配置下载站。展开下面的「下载站设置」填一下。</p>';
     }
+    dl += '<div id="gal-files" class="gal-files"><p class="hint">正在查喵喵盘里的文件…</p></div>';
+    dlBox.innerHTML = dl;
+
+    // 喵喵盘：直接列文件和直链（先用日文原名，不行再用去掉符号的 / 中文名 / 英文名）
+    var filesBox = document.getElementById('gal-files');
+    var kw = [];
+    [q, String(q).replace(/[＊*／\/]/g, ''), zh, vn.title]
+      .filter(Boolean)
+      .forEach(function (k) {
+        k = String(k).trim();
+        if (k && kw.indexOf(k) < 0) kw.push(k);
+      });
+    mmpanSearchMulti(kw)
+      .then(function (list) {
+        if (!filesBox) return;
+        if (!list.length) {
+          filesBox.innerHTML = '<p class="hint">喵喵盘里没搜到「' + esc(q) + '」的文件。' +
+            '<a href="' + esc(MMPAN + '/search?keyword=' + encodeURIComponent(q)) + '" target="_blank" rel="noopener">去站里看看</a></p>';
+          return;
+        }
+        var html = '<p class="hint">喵喵盘里找到 ' + list.length + ' 个文件，点「直接下载」拿直链（链接几小时后会过期，要就趁早）：</p>';
+        list.slice(0, 6).forEach(function (f, i) {
+          html +=
+            '<div class="gal-file">' +
+            '<span class="gal-file-name">' + esc(f.name) + '</span>' +
+            '<span class="gal-file-size">' + esc(fmtSize(f.size)) + '</span>' +
+            '<button class="btn primary gal-file-btn" type="button" data-file="' + i + '">直接下载</button>' +
+            '</div>';
+        });
+        filesBox.innerHTML = html;
+        Array.prototype.forEach.call(filesBox.querySelectorAll('[data-file]'), function (b) {
+          b.addEventListener('click', function () {
+            var f = list[Number(b.getAttribute('data-file'))];
+            if (!f) return;
+            b.disabled = true;
+            b.textContent = '取直链…';
+            mmpanFileUrl(f)
+              .then(function (url) {
+                b.disabled = false;
+                b.textContent = '直接下载';
+                if (!url) {
+                  setStatus('没拿到直链（可能这文件要登录）', true);
+                  return;
+                }
+                window.open(url, '_blank');
+              })
+              .catch(function (e) {
+                b.disabled = false;
+                b.textContent = '直接下载';
+                setStatus('取直链失败：' + (e.message || e), true);
+              });
+          });
+        });
+      })
+      .catch(function (e) {
+        if (filesBox) filesBox.innerHTML = '<p class="hint warn">喵喵盘查询失败：' + esc(e.message || e) + '</p>';
+      });
   }
 
   // ---------- 搜索入口 ----------
