@@ -253,16 +253,33 @@ final class OverlayBus {
         }
     }
 
-    /** 在画面上画两圈虚线框（识别区 / 译文区），4 秒后自己消失，用来确认位置 */
-    static synchronized boolean previewLayout(final Rect regionPx, final Rect subtitlePx, final long durationMs) {
+    interface PreviewCallback {
+        void onDone(boolean ok, Rect subtitleRect);
+    }
+
+    /**
+     * 在画面上画两圈虚线框（识别区 / 译文区），几秒后自己消失，用来确认位置。
+     * 量字高要在主线程做（View.measure 跨线程会直接崩），所以整段都丢回 MAIN。
+     */
+    static synchronized boolean previewLayout(final Rect regionPx, final int mode, final int offsetPct,
+                                             final int screenH, final long durationMs, final PreviewCallback cb) {
         if (appContext == null) return false;
-        if (!init(appContext, false)) return false;
         MAIN.post(() -> {
-            if (canvasView == null) return;
-            canvasView.setPreview(regionPx, subtitlePx);
+            // init 里会 addView，必须在主线程
+            if (!init(appContext, false) || canvasView == null) {
+                cb.onDone(false, null);
+                return;
+            }
+            float dp = appContext.getResources().getDisplayMetrics().density;
+            int gap = Math.round(6 * dp);
+            int width = Math.max(regionPx.width(), 240);
+            int measured = measureSubtitle(width, dp);
+            Rect sub = subtitleRect(regionPx, mode, offsetPct, screenH, width, measured, gap);
+            canvasView.setPreview(regionPx, sub);
             MAIN.postDelayed(() -> {
                 if (canvasView != null) canvasView.setPreview(null, null);
             }, durationMs);
+            cb.onDone(true, sub);
         });
         return true;
     }
