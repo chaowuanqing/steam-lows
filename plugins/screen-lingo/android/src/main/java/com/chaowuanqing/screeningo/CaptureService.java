@@ -397,17 +397,23 @@ public class CaptureService extends Service {
             return;
         }
 
-        // 收集「像台词的行」：有假名、够长、不是纯 UI 数字/英文
+        // 收集「像台词的行」。
+        // 注意：以前要求「至少 2 个平假名」，于是「南無三っ！！！」「ドンッ！」「え？」这些
+        // 短感叹/拟声词全被丢掉 —— 表现就是「有的台词死活不翻译」。
+        // 现在改成「只要有 1 个假名就算日文」，再用「孤立的单汉字太多 = OCR 乱码」来挡噪声。
         List<OcrEngine.Line> cand = new ArrayList<>();
         for (OcrEngine.Line line : lines) {
             String t = line.text == null ? "" : line.text.trim();
             if (t.length() < 2) continue;
-            if (!hasKana(t)) continue;        // 没有假名 = 不是日文（多半是我们自己的译文）
-            if (jpCharCount(t) < 3) continue; // 汉字/假名太少，多半是 "4 1 3" 这种 UI 数字
+            if (kanaCount(t) < 1) continue;      // 没有假名 = 中文界面 / 我们自己的译文
+            // 「え？」「あっ」这种两三个字的短句也要能翻，所以短行只要求 1 个日文字
+            if (jpCharCount(t) < 2 && t.length() > 3) continue;
             if (looksLikeUiNoise(t)) continue;
-            // 真日文句子里助词/送假名很多；几乎没有平假名的「汉字串」基本是 OCR 乱码
-            // （典型："立7光 出日一山z 的レ同い" —— 12 个字符里只有 2 个平假名）
-            if (t.length() >= 5 && hiraganaCount(t) * 5 < t.length()) continue;
+            // 一长串「孤立的单个汉字」基本是 OCR 乱码（典型："立7光 出日一山z 的レ同い"）
+            if (isolatedKanjiCount(t) >= 4 && kanaCount(t) <= 3) continue;
+            // 长行里假名密度太低 = 汉字串被 OCR 拼出来的乱码；
+            // 短行（"南無三っ！！！""ドンッ！"）不查这条，否则感叹/拟声词全没了。
+            if (t.length() >= 10 && kanaCount(t) * 5 < t.length()) continue;
             cand.add(line);
         }
         if (cand.isEmpty()) {
@@ -512,23 +518,36 @@ public class CaptureService extends Service {
 
     private static String lastLogged = "";
 
-    /** 至少 2 个平假名才算日文（中文界面误读出的片假名不算）。 */
-    private static boolean hasKana(String text) {
-        int count = 0;
-        for (int i = 0; i < text.length(); i++) {
-            char c = text.charAt(i);
-            if (c >= 0x3041 && c <= 0x309F) { count++; if (count >= 2) return true; }
-        }
-        return false;
+    private static boolean isHiragana(char c) {
+        return c >= 0x3041 && c <= 0x309F;
     }
 
-    /** 平假名个数（判断「这行像不像正常的日语句子」用） */
-    private static int hiraganaCount(String text) {
+    private static boolean isKatakana(char c) {
+        // 0x30FB 是「・」，算标点不算假名
+        return c >= 0x30A1 && c <= 0x30FF && c != 0x30FB;
+    }
+
+    private static boolean isKanji(char c) {
+        return (c >= 0x4E00 && c <= 0x9FFF);
+    }
+
+    /** 假名（平假名 + 片假名）个数。有假名是「这是日文」最硬的证据 —— 中文界面和我们自己的译文都没有假名。 */
+    private static int kanaCount(String text) {
         if (text == null) return 0;
         int n = 0;
         for (int i = 0; i < text.length(); i++) {
             char c = text.charAt(i);
-            if (c >= 0x3041 && c <= 0x309F) n++;
+            if (isHiragana(c) || isKatakana(c)) n++;
+        }
+        return n;
+    }
+
+    /** 平假名个数（片假名不算：中文界面里偶尔会有） */
+    private static int hiraganaCount(String text) {
+        if (text == null) return 0;
+        int n = 0;
+        for (int i = 0; i < text.length(); i++) {
+            if (isHiragana(text.charAt(i))) n++;
         }
         return n;
     }
@@ -539,9 +558,30 @@ public class CaptureService extends Service {
         int n = 0;
         for (int i = 0; i < text.length(); i++) {
             char c = text.charAt(i);
-            if ((c >= 0x3041 && c <= 0x30FF) || (c >= 0x4E00 && c <= 0x9FFF)) n++;
+            if (isHiragana(c) || isKatakana(c) || isKanji(c)) n++;
         }
         return n;
+    }
+
+    /**
+     * 左右都不是假名/汉字的「孤立单汉字」个数。
+     * 正常日语句子里汉字要么成词（2~3 个连写）、要么带送假名；
+     * OCR 乱码则是「立7光 出日一山z 的レ同い」这种一个汉字一个汉字蹦出来的样子。
+     */
+    private static int isolatedKanjiCount(String text) {
+        if (text == null) return 0;
+        int n = text.length();
+        int iso = 0;
+        for (int i = 0; i < n; i++) {
+            char c = text.charAt(i);
+            if (!isKanji(c)) continue;
+            char prev = i > 0 ? text.charAt(i - 1) : ' ';
+            char next = i + 1 < n ? text.charAt(i + 1) : ' ';
+            boolean prevCjk = isHiragana(prev) || isKatakana(prev) || isKanji(prev);
+            boolean nextCjk = isHiragana(next) || isKatakana(next) || isKanji(next);
+            if (!prevCjk && !nextCjk) iso++;
+        }
+        return iso;
     }
 
     /** 一半以上是 ASCII（英文/数字/符号）→ 多半是 UI 上的数字、按钮，不是台词 */
@@ -573,7 +613,11 @@ public class CaptureService extends Service {
         int minW = Math.max(1, Math.min(la.box.width(), lb.box.width()));
         if (overlap * 100 < minW * 40) return false;
 
-        return Math.abs(la.box.left - lb.box.left) <= Math.max(Math.round(h * 1.5f), 18);
+        // 左边对齐（左对齐的台词）或者中心对齐（居中的台词）都算同一段
+        int tol = Math.max(Math.round(h * 1.5f), 18);
+        int leftDiff = Math.abs(la.box.left - lb.box.left);
+        int centerDiff = Math.abs(la.box.centerX() - lb.box.centerX());
+        return leftDiff <= tol || centerDiff <= tol;
     }
 
     private static String brief(String text) {
