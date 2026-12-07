@@ -183,6 +183,23 @@
     } catch (e) {}
   }
 
+  async function removeDownload(id) {
+    var p = getPlug();
+    if (!p || !p.removeDownload) return;
+    try {
+      await p.removeDownload({ id: String(id) });
+      refresh();
+    } catch (e) {}
+  }
+
+  document.addEventListener('click', function (e) {
+    var b = e.target.closest('[data-del]');
+    if (!b) return;
+    e.preventDefault();
+    b.disabled = true;
+    removeDownload(b.getAttribute('data-del'));
+  });
+
   function startPolling() {
     if (barTimer) return;
     barTimer = setInterval(refresh, 2000);
@@ -198,11 +215,13 @@
     box.innerHTML = items.map(function (it) {
       var pct = it.total > 0 ? Math.min(100, Math.round((it.bytes / it.total) * 100)) : 0;
       var label = it.status === 8 ? '已完成' : it.status === 16 ? '失败' : it.status === 4 ? '已暂停' : (pct + '%');
+      var live = it.status === 1 || it.status === 2 || it.status === 4;
       return '<div class="dl-row">' +
         '<div class="dl-row-top"><b>' + esc(it.title || '文件') + '</b><span>' + esc(label) + '</span></div>' +
         '<div class="dl-track"><i style="width:' + (it.status === 8 ? 100 : (pct || 3)) + '%"></i></div>' +
-        '<div class="dl-row-sub">' + esc(fmtBytes(it.bytes)) + (it.total > 0 ? ' / ' + esc(fmtBytes(it.total)) : '') + '</div>' +
-        '</div>';
+        '<div class="dl-row-sub">' + esc(fmtBytes(it.bytes)) + (it.total > 0 ? ' / ' + esc(fmtBytes(it.total)) : '') +
+        ' <button class="dl-del" type="button" data-del="' + esc(it.id) + '">' + (live ? '停止并删除' : '删除') + '</button>' +
+        '</div></div>';
     }).join('');
   }
 
@@ -318,12 +337,11 @@
     return false;
   }
 
-  /** 统一的「返回」：关子页 → 关弹窗 → 回上一个页签 */
+  /** 统一的「返回」：一律交给 history.back()，由 popstate 处理，两个栈才不会错位 */
   function back() {
-    if (popView()) return true;
-    if (closeAnyModal()) return true;
-    if (mode !== 'deals') return switchMode('deals');
-    return false;
+    if (views.length === 0 && !anyModalOpen() && mode === 'deals') return false;
+    try { history.back(); } catch (e) { popView(); }
+    return true;
   }
   window.szBack = back;
 
@@ -352,12 +370,23 @@
   });
 
   // 左右滑动：左→右 返回；右→左 下一个页签
-  var sx = 0, sy = 0, st = 0, tracking = false;
+  // 滑动切页：门槛调高（140px）+ 斜率要求更严格 + 只在横向为主时触发
+  var sx = 0, sy = 0, st = 0, tracking = false, startY = 0;
+  function inHorizontalScroller(el) {
+    for (var i = 0; el && i < 8; i++, el = el.parentElement) {
+      try {
+        var cs = getComputedStyle(el);
+        if (cs && (cs.overflowX === 'auto' || cs.overflowX === 'scroll') && el.scrollWidth > el.clientWidth + 8) return true;
+      } catch (e) {}
+    }
+    return false;
+  }
   document.addEventListener('touchstart', function (e) {
     if (!e.touches || e.touches.length !== 1) { tracking = false; return; }
     var t = e.touches[0];
     sx = t.clientX; sy = t.clientY; st = Date.now();
-    tracking = true;
+    startY = window.scrollY || 0;
+    tracking = !inHorizontalScroller(e.target);
   }, { passive: true });
 
   document.addEventListener('touchend', function (e) {
@@ -367,10 +396,11 @@
     var t = e.changedTouches[0];
     var dx = t.clientX - sx;
     var dy = t.clientY - sy;
-    if (Date.now() - st > 900) return;
-    if (Math.abs(dx) < 80) return;
-    if (Math.abs(dx) < Math.abs(dy) * 1.8) return;
-    // 输入框、可横向滚动的区域里不触发
+    var dt = Date.now() - st;
+    if (dt > 700) return;
+    if (Math.abs(dx) < 140) return;                 // 门槛 80 → 140
+    if (Math.abs(dy) > Math.abs(dx) * 0.6) return;  // 更严格的横向判定
+    if (Math.abs((window.scrollY || 0) - startY) > 24) return; // 期间页面滚动了就不算滑动切页
     var tag = (e.target && e.target.tagName) ? e.target.tagName.toLowerCase() : '';
     if (tag === 'input' || tag === 'textarea' || tag === 'select') return;
     if (dx > 0) back();
