@@ -51,7 +51,9 @@
 
   // ---------- 封面图降级：header 缺图时依次换 CDN/尺寸，最后显示占位 ----------
   // 数据里不再存 capsule URL（19k 条能省 2MB+），统一按 appid 拼 Steam 的老 CDN 地址
-  const capsuleOf = (it) => it.capsule || `https://cdn.cloudflare.steamstatic.com/steam/apps/${it.appid}/header.jpg`;
+  // 卡片用 231x87 小图（约为 header 的 1/4 体积），失败再走 IMG_FALLBACK 换 header
+  const capsuleOf = (it) =>
+    it.capsule || `https://cdn.cloudflare.steamstatic.com/steam/apps/${it.appid}/capsule_231x87.jpg`;
   const IMG_FALLBACK = [
     (id) => `https://shared.cdn.queniuqe.com/store_item_assets/steam/apps/${id}/capsule_616x353.jpg`,
     (id) => `https://shared.cdn.queniuqe.com/store_item_assets/steam/apps/${id}/capsule_231x87.jpg`,
@@ -228,7 +230,7 @@
     const discBadge = offSale || !it.discount ? '' : `<span class="discount-badge">-${it.discount}%</span>`;
     return `<article class="card" data-appid="${it.appid}" tabindex="0">
       <div class="card-img">
-        <img loading="lazy" decoding="async" src="${esc(capsuleOf(it))}" alt="${esc(it.name)}"
+        <img loading="lazy" decoding="async" fetchpriority="low" src="${esc(capsuleOf(it))}" alt="${esc(it.name)}"
              onerror="szImgErr(this, ${it.appid})">
         ${discBadge}
         <span class="status-badge s-${badgeStatus}">${badgeLabel}</span>
