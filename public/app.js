@@ -177,6 +177,15 @@
     }
   }
 
+  // 会社按钮（事件委托，列表重渲染也不用重新绑）
+  document.addEventListener('click', (e) => {
+    const b = e.target.closest('.brand-chip');
+    if (b) {
+      e.preventDefault();
+      toggleBrand(b);
+    }
+  });
+
   // ---------- 列表 ----------
   function skeleton(n = 12) {
     return Array.from({ length: n })
@@ -236,8 +245,61 @@
           ${offSale ? '' : `<span class="price-old">${money(it.originalPrice)}</span>`}
         </div>
         <div class="low-hint"><span>${hint}</span>${dupNote}</div>
+        ${S.tab === 'gal' || it.gal ? `<div class="brand-line"><button class="brand-chip" type="button" data-brand="${esc(it.name)}">会社</button><span class="brand-text"></span></div>` : ''}
       </div>
     </article>`;
+  }
+
+  // ---------- 会社标签：原地查 VNDB，不跳页面 ----------
+  const BRAND_INFO_CACHE = new Map();
+
+  function brandPanelHTML(info) {
+    if (!info || !info.devs || !info.devs.length) {
+      return '<div class="brand-panel"><div class="brand-empty">VNDB 里没查到会社</div></div>';
+    }
+    const devs = info.devs
+      .slice(0, 3)
+      .map((d) => `<span class="brand-dev">${esc(d.name)}</span>`)
+      .join('');
+    const works = (info.works || [])
+      .slice(0, 12)
+      .map((w) => {
+        const meta = [w.released ? String(w.released).slice(0, 4) : '', w.rating ? Number(w.rating).toFixed(1) : '']
+          .filter(Boolean)
+          .join(' · ');
+        return `<a class="brand-work" href="https://vndb.org/${esc(w.id)}" target="_blank" rel="noopener">${esc(w.title)}${meta ? '<i>' + meta + '</i>' : ''}</a>`;
+      })
+      .join('');
+    return `<div class="brand-panel"><div class="brand-devs">${devs}<span class="brand-count">${(info.works || []).length} 部作品</span></div>${works ? '<div class="brand-works">' + works + '</div>' : ''}</div>`;
+  }
+
+  async function toggleBrand(btn) {
+    const card = btn.closest('.card');
+    if (!card) return;
+    const name = btn.dataset.brand || '';
+    const line = card.querySelector('.brand-line');
+    if (!line) return;
+    const existing = line.querySelector('.brand-panel');
+    if (existing) {
+      existing.remove();
+      btn.textContent = '会社';
+      return;
+    }
+    btn.disabled = true;
+    btn.textContent = '查询中…';
+    try {
+      let info = BRAND_INFO_CACHE.get(name);
+      if (!info) {
+        info = await (window.szBrandLookup ? window.szBrandLookup(name) : Promise.resolve(null));
+        if (info) BRAND_INFO_CACHE.set(name, info);
+      }
+      line.insertAdjacentHTML('beforeend', brandPanelHTML(info));
+      btn.textContent = info && info.devs && info.devs.length ? '收起' : '会社（没查到）';
+    } catch {
+      btn.textContent = '会社';
+    } finally {
+      btn.disabled = false;
+    }
   }
 
   function renderList(append, from) {
