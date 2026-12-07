@@ -291,7 +291,7 @@ public class ScreenLingoPlugin extends Plugin {
                 return;
             }
             String dir = subdir != null && !subdir.isEmpty() ? subdir : getDownloadSubdir();
-            dir = safeFileName(dir);
+            dir = safeDirPath(dir);
             if (dir.isEmpty()) dir = "穗织工坊";
             String fileName = safeFileName(name);
             if (fileName.isEmpty()) fileName = "game.7z";
@@ -334,7 +334,7 @@ public class ScreenLingoPlugin extends Plugin {
 
     @PluginMethod
     public void setDownloadDir(PluginCall call) {
-        String dir = safeFileName(call.getString("dir", ""));
+        String dir = safeDirPath(call.getString("dir", ""));
         if (dir == null || dir.isEmpty()) {
             call.reject("目录名不能为空");
             return;
@@ -393,6 +393,21 @@ public class ScreenLingoPlugin extends Plugin {
         } catch (Throwable e) {
             call.reject("读取下载失败：" + e.getMessage());
         }
+    }
+
+    /** 目录路径：允许 / 分隔的多级目录，逐段清洗 */
+    private static String safeDirPath(String name) {
+        if (name == null) return "";
+        String[] parts = name.replace('\\', '/').split("/");
+        StringBuilder sb = new StringBuilder();
+        for (String p : parts) {
+            String seg = safeFileName(p).trim();
+            if (seg.isEmpty() || seg.equals("..") || seg.equals(".")) continue;
+            if (sb.length() > 0) sb.append('/');
+            sb.append(seg);
+            if (sb.length() > 100) break;
+        }
+        return sb.toString();
     }
 
     /** 去掉文件名里的非法字符 */
