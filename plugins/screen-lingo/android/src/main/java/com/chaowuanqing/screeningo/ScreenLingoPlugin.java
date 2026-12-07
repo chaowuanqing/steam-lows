@@ -271,6 +271,14 @@ public class ScreenLingoPlugin extends Plugin {
      * 参数：url（http/https 直链）、name（保存的文件名，可省）
      */
     private static final String PREF_DL = "screeningo_dl";
+    private static final String KEY_TREE_URI = "treeUri";
+    private static final String KEY_TREE_NAME = "treeName";
+
+    /** SAF 下载进度：id → [已下载, 总大小, 状态(0 进行中 / 1 完成 / 2 失败)] */
+    private static final java.util.Map<String, long[]> SAF_STATE =
+            new java.util.concurrent.ConcurrentHashMap<>();
+    private static final java.util.Map<String, String> SAF_NAME =
+            new java.util.concurrent.ConcurrentHashMap<>();
     private static final String KEY_DL_SUBDIR = "subdir";
 
     /** 下载到「下载/<子目录>/<文件名>」；不传 subdir 就用上次设置（默认 穗织工坊） */
@@ -288,6 +296,12 @@ public class ScreenLingoPlugin extends Plugin {
                     getContext().getSystemService(android.content.Context.DOWNLOAD_SERVICE);
             if (dm == null) {
                 call.reject("系统没有下载服务");
+                return;
+            }
+            // 用户在系统选择器里选了文件夹 → 直接写进去（DownloadManager 做不到）
+            String tree = getTreeUri();
+            if (tree != null && !tree.isEmpty()) {
+                safDownload(url, name, tree, call);
                 return;
             }
             String dir = subdir != null && !subdir.isEmpty() ? subdir : getDownloadSubdir();
@@ -318,6 +332,57 @@ public class ScreenLingoPlugin extends Plugin {
         }
     }
 
+    /** 让用户选一个文件夹（系统目录选择器），之后都下到这里 */
+    @PluginMethod
+    public void pickFolder(PluginCall call) {
+        try {
+            android.content.Intent intent = new android.content.Intent(android.content.Intent.ACTION_OPEN_DOCUMENT_TREE);
+            intent.addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION
+                    | android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                    | android.content.Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
+            startActivityForResult(call, intent, "folderPicked");
+        } catch (Throwable e) {
+            call.reject("打不开文件夹选择器：" + e.getMessage());
+        }
+    }
+
+    @ActivityCallback
+    private void folderPicked(PluginCall call, ActivityResult result) {
+        if (call == null) return;
+        try {
+            if (result == null || result.getResultCode() != Activity.RESULT_OK
+                    || result.getData() == null || result.getData().getData() == null) {
+                call.reject("没有选择文件夹");
+                return;
+            }
+            android.net.Uri uri = result.getData().getData();
+            int flags = result.getData().getFlags()
+                    & (android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION
+                    | android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION);
+            getContext().getContentResolver().takePersistableUriPermission(uri, flags);
+            String name = uri.getLastPathSegment() == null ? "已选文件夹" : uri.getLastPathSegment();
+            getContext().getSharedPreferences(PREF_DL, android.content.Context.MODE_PRIVATE)
+                    .edit().putString(KEY_TREE_URI, uri.toString()).putString(KEY_TREE_NAME, name).apply();
+            JSObject ret = new JSObject();
+            ret.put("ok", true);
+            ret.put("name", name);
+            ret.put("uri", uri.toString());
+            call.resolve(ret);
+        } catch (Throwable e) {
+            call.reject("保存文件夹失败：" + e.getMessage());
+        }
+    }
+
+    private String getTreeUri() {
+        return getContext().getSharedPreferences(PREF_DL, android.content.Context.MODE_PRIVATE)
+                .getString(KEY_TREE_URI, "");
+    }
+
+    private String getTreeName() {
+        return getContext().getSharedPreferences(PREF_DL, android.content.Context.MODE_PRIVATE)
+                .getString(KEY_TREE_NAME, "");
+    }
+
     /** 当前下载子目录（默认 穗织工坊） */
     private String getDownloadSubdir() {
         return getContext().getSharedPreferences(PREF_DL, android.content.Context.MODE_PRIVATE)
@@ -345,6 +410,88 @@ public class ScreenLingoPlugin extends Plugin {
         ret.put("ok", true);
         ret.put("dir", dir);
         call.resolve(ret);
+    }
+
+    /** 写进用户选的文件夹（SAF），后台线程下载 */
+    private void safDownload(final String url, final String name, final String tree, PluginCall call) {
+        final String fileName = safeFileName(name).isEmpty() ? "game.bin" : safeFileName(name);
+        final String id = "saf-" + System.currentTimeMillis();
+        SAF_STATE.put(id, new long[]{0, -1, 0});
+        SAF_NAME.put(id, fileName);
+        JSObject ret = new JSObject();
+        ret.put("ok", true);
+        ret.put("id", id);
+        ret.put("saf", true);
+        ret.put("dir", getTreeName());
+        call.resolve(ret);
+
+        new Thread(() -> {
+            java.net.HttpURLConnection conn = null;
+            java.io.InputStream in = null;
+            java.io.OutputStream out = null;
+            try {
+                androidx.documentfile.provider.DocumentFile dir =
+                        androidx.documentfile.provider.DocumentFile.fromTreeUri(getContext(), android.net.Uri.parse(tree));
+                if (dir == null || !dir.canWrite()) throw new Exception("文件夹不可写");
+                androidx.documentfile.provider.DocumentFile file = dir.findFile(fileName);
+                if (file == null) file = dir.createFile("application/octet-stream", fileName);
+                if (file == null) throw new Exception("无法创建文件");
+
+                conn = (java.net.HttpURLConnection) new java.net.URL(url).openConnection();
+                conn.setRequestProperty("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64)");
+                conn.setInstanceFollowRedirects(true);
+                conn.setConnectTimeout(20000);
+                conn.setReadTimeout(30000);
+                conn.connect();
+                long total = conn.getContentLengthLong();
+                in = conn.getInputStream();
+                out = getContext().getContentResolver().openOutputStream(file.getUri(), "w");
+                if (out == null) throw new Exception("无法写入文件");
+
+                byte[] buf = new byte[64 * 1024];
+                long done = 0;
+                int n;
+                long lastTick = 0;
+                while ((n = in.read(buf)) > 0) {
+                    out.write(buf, 0, n);
+                    done += n;
+                    long[] st = SAF_STATE.get(id);
+                    if (st != null) { st[0] = done; st[1] = total; }
+                    long now = System.currentTimeMillis();
+                    if (now - lastTick > 600) {
+                        lastTick = now;
+                        notifyProgress(fileName, done, total);
+                    }
+                }
+                out.flush();
+                SAF_STATE.put(id, new long[]{done, total == -1 ? done : total, 1});
+                notifyProgress(fileName, done, total);
+            } catch (Throwable e) {
+                SAF_STATE.put(id, new long[]{0, -1, 2});
+            } finally {
+                try { if (out != null) out.close(); } catch (Throwable ignored) {}
+                try { if (in != null) in.close(); } catch (Throwable ignored) {}
+                try { if (conn != null) conn.disconnect(); } catch (Throwable ignored) {}
+            }
+        }).start();
+    }
+
+    /** 通知栏进度（下载中用低优先级通知，完成后撤掉） */
+    private void notifyProgress(String fileName, long done, long total) {
+        try {
+            android.app.NotificationManager nm = (android.app.NotificationManager)
+                    getContext().getSystemService(android.content.Context.NOTIFICATION_SERVICE);
+            if (nm == null) return;
+            int pct = total > 0 ? (int) Math.min(100, done * 100 / total) : 0;
+            android.app.Notification.Builder b = new android.app.Notification.Builder(getContext());
+            b.setContentTitle("正在下载：" + fileName);
+            b.setContentText(total > 0 ? (pct + "% · " + (done / 1048576) + "MB / " + (total / 1048576) + "MB") : ((done / 1048576) + "MB"));
+            b.setSmallIcon(android.R.drawable.stat_sys_download);
+            b.setProgress(100, pct, total <= 0);
+            b.setOngoing(true);
+            nm.notify(7301, b.build());
+            if (total > 0 && done >= total) nm.cancel(7301);
+        } catch (Throwable ignored) {}
     }
 
     /** 列出最近的下载（进度 / 状态 / 是否完成） */
@@ -386,9 +533,23 @@ public class ScreenLingoPlugin extends Plugin {
                 }
                 c.close();
             }
+            // SAF 下载中的任务
+            for (java.util.Map.Entry<String, long[]> e : SAF_STATE.entrySet()) {
+                long[] st = e.getValue();
+                JSObject o = new JSObject();
+                o.put("id", Math.abs(e.getKey().hashCode()));
+                o.put("title", SAF_NAME.containsKey(e.getKey()) ? SAF_NAME.get(e.getKey()) : "文件");
+                o.put("status", st[2] == 1 ? 8 : (st[2] == 2 ? 16 : 1));
+                o.put("bytes", st[0]);
+                o.put("total", st[1]);
+                o.put("reason", -1);
+                arr.put(o);
+            }
             JSObject ret = new JSObject();
             ret.put("items", arr);
-            ret.put("dir", getDownloadSubdir());
+            String treeName = getTreeName();
+            ret.put("dir", treeName != null && !treeName.isEmpty() ? treeName : getDownloadSubdir());
+            ret.put("custom", treeName != null && !treeName.isEmpty());
             call.resolve(ret);
         } catch (Throwable e) {
             call.reject("读取下载失败：" + e.getMessage());
