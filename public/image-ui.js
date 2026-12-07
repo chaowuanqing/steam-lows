@@ -664,7 +664,7 @@
       matches.forEach(function (m) {
         html +=
           '<a class="img-hit" href="' + esc(m.url || '#') + '" target="_blank" rel="noopener">' +
-          (m.thumb ? '<img src="' + esc(m.thumb) + '" alt="" loading="lazy">' : '<span class="img-noimg">?</span>') +
+          (m.thumb ? '<img decoding="async" loading="lazy" src="' + esc(m.thumb) + '" alt="" loading="lazy">' : '<span class="img-noimg">?</span>') +
           '<span class="img-hit-body">' +
           '<b>' + esc(m.title || '（没有标题）') + '</b>' +
           '<i>' + (m.similarity ? m.similarity + '% · ' : '') + esc(m.source || m.index || '') + '</i>' +
