@@ -347,8 +347,12 @@
   }
 
   function money(v) {
-    if (v == null || v === '' || Number(v) <= 0) return '价格未知';
-    return '¥' + Number(v).toFixed(2).replace(/\.00$/, '');
+    // 全库目录（catalog.json）和 Steam 价格都是「分」（8800 = ¥88），国区人民币
+    if (v == null || v === '') return '价格未知';
+    var cents = Number(v);
+    if (!isFinite(cents) || cents < 0) return '价格未知';
+    if (cents === 0) return '免费';
+    return '¥' + (cents / 100).toFixed(2).replace(/\.00$/, '');
   }
 
   // ---------- 会社一览（不用搜索） ----------
@@ -848,7 +852,7 @@
           var el = card.querySelector('.gal-card-price');
           if (!el) return;
           if (hit && hit.finalPrice > 0) {
-            el.textContent = '¥' + Number(hit.finalPrice).toFixed(2).replace(/\.00$/, '');
+            el.textContent = money(hit.finalPrice);
             el.title = 'Steam：' + hit.name;
           } else {
             el.textContent = 'Steam 无价';
