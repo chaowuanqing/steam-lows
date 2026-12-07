@@ -1632,3 +1632,17 @@ select#sort {
   font-size: 11px;
   opacity: 0.65;
 }
+
+/* 作品库：文件类型标签（PC / 模拟器 / 直装 / 补丁） */
+.gal-file-tag {
+  flex: 0 0 auto;
+  font-size: 10.5px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgba(120, 170, 255, 0.16);
+  border: 1px solid rgba(120, 170, 255, 0.3);
+}
+.gal-file-tag.patch {
+  background: rgba(255, 200, 90, 0.16);
+  border-color: rgba(255, 200, 90, 0.35);
+}
