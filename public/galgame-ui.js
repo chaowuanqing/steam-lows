@@ -855,8 +855,9 @@
             el.textContent = money(hit.finalPrice);
             el.title = 'Steam：' + hit.name;
           } else {
-            el.textContent = 'Steam 无价';
-            el.title = '本站 Steam 目录里没匹配到（可能没上 Steam）';
+            el.textContent = '';
+            el.hidden = true;
+            el.removeAttribute('data-price');
           }
         })
         .catch(function () {
@@ -1001,7 +1002,10 @@
       var box = document.getElementById('gal-steam');
       if (!box) return;
       if (!hit) {
-        box.innerHTML = '<p class="hint">Steam 全库目录里没找到这个作品（可能没上 Steam）。</p>';
+        // Steam 没有价格就不显示这一块
+        var section = box.closest ? box.closest('.gal-section') : null;
+        if (section) section.hidden = true;
+        else box.innerHTML = '';
         return;
       }
       var price = money(hit.finalPrice);
