@@ -47,24 +47,132 @@
   var lastQuery = '';
 
   // ---------- 中文名：会社 / 标签 / 类型 ----------
+  // 键是「归一化后的会社名」（去掉 Co., Ltd. / 标点 / 空格），见 normBrand()
   var ZH_BRANDS = {
-    yuzusoft: '柚子社', 'yuzu-soft': '柚子社', key: 'Key 社', nitroplus: '氮正',
-    alicesoft: 'A 社', eushully: '锷迫', 'saga planets': 'SAGA PLANETS',
-    minori: 'minori', frontwing: '前翼社', hooksoft: '钩子社', 'lump of sugar': '方糖社',
-    palette: '调色板社', sprite: 'Sprite', smee: 'SMEE', 'asa project': 'ASa Project',
-    madosoft: '窗子社', overdrive: 'OVERDRIVE', makura: '枕社', keroq: 'KeroQ',
-    'liar-soft': '骗子社', '5pb.': '5pb.', 'type-moon': '型月', windmill: '风车社',
-    navel: 'Navel', hulotte: '猫头鹰社', cuffs: 'Cuffs', august: '八月社',
-    'akatsuki works': '晓WORKS', clockup: 'CLOCKUP', 'innocent grey': '无垢之灰',
-    qruppo: 'Qruppo', chuablesoft: 'Chuable', applique: 'Applique', whirlpool: '漩涡社',
-    favorite: 'FAVORITE', "tone work's": "tone work's", shiravune: 'Shiravune',
+    'nitroplus': 'N+ 氮正',
+    'nitrochiral': 'N+ BL',
+    'nitroorigin': 'N+ 起源',
+    'alicesoft': 'A 社',
+    'key': 'Key 社',
+    'mages': 'MAGES.',
+    'mages': 'MAGES.',
+    'capcom': '卡普空',
+    'typemoon': '型月',
+    '07thexpansion': '07th',
+    'frontwing': '前翼社',
+    'yuzusoft': '柚子社',
+    'yuzusoft': '柚子社',
+    'palette': '调色板社',
+    'spikechunsoft': 'Spike Chunsoft',
+    'nekoworks': '猫 Works',
+    'innocentgrey': '无垢之灰',
+    'leaf': 'Leaf',
+    'overdrive': 'OVERDRIVE',
+    'minatosoft': '港社',
+    'aquaplus': 'AQUAPLUS',
+    'sting': 'STING',
+    'akabeisoft2': '红天社',
+    'sprite': 'Sprite',
+    'makura': '枕社',
+    'otomate': 'Otomate',
+    'do': 'D.O.',
+    'kid': 'KID',
+    'pulltop': 'PULLTOP',
+    'torotororesistance': 'ToroToro',
+    'smee': 'SMEE',
+    'sagaplanets': 'SAGA PLANETS',
+    'purplesoftware': '紫社',
+    'qruppo': 'Qruppo',
+    'toneworks': "tone work's",
+    'circus': '马戏团',
+    'asaproject': 'ASa Project',
+    'fuguriya': '百合屋',
+    'keroq': 'KeroQ',
+    'ge': 'âge',
+    'anchor': 'aNCHOR',
+    'novect': 'NOVECT',
+    'stagenana': 'Stage-nana',
+    'clockup': 'CLOCKUP',
+    'favorite': 'FAVORITE',
+    'flyingshine': '飞闪',
+    'navel': 'Navel',
+    'greenwood': '绿木',
+    'minori': 'minori',
+    'teamgrisgris': 'GrisGris',
+    'moonstone': '月石',
+    'alcot': 'ALcot',
+    'august': '八月社',
+    'laplacian': '拉普拉斯',
+    'akatsukiworks': '晓 WORKS',
+    'akatsukiworks': '晓 WORKS',
+    'unisonshiftblossom': 'UnisonShift',
+    'blackcyc': '黑赛克',
+    'liarsoft': '骗子社',
+    'wingedcloud': '云翼',
+    'teamsalvato': 'Salvato',
+    'fourleafstudios': '四叶',
+    'hulotte': '猫头鹰社',
+    'lumpofsugar': '方糖社',
+    'hooksoft': '钩子社',
+    'eushully': '锷迫',
+    'madosoft': '窗子社',
+    'windmill': '风车社',
+    'applique': 'Applique',
+    'whirlpool': '漩涡社',
+    'cuffs': 'Cuffs',
+    'chuablesoft': 'Chuable',
+    'baseson': 'BaseSon',
+    'lose': 'Lose',
+    'sdrproject': 'SDR',
+    'designfactory': 'Design Factory',
+    'regista': 'Regista',
+    'redflagship': '红旗舰',
+    'gemdrops': 'Gemdrops',
+    'shiravune': 'Shiravune',
+    'shiravune': 'Shiravune',
+    'pulltoplatte': 'PULLTOP Latte',
+    'light': "光社",
+    'chunsoft': "Chunsoft",
+    'teambaldrhead': "Baldr 组",
+    'azarashisoft': "海豹社",
+    'railsoft': "raiL-soft",
+    'waffle': "华夫社",
+    'holicworks': "Holic",
+    'milkfactory': "奶厂",
+    'koeitecmoholdings': "光荣特库摩",
+    'sega': "世嘉",
+    'hunex': "HuneX",
+    'giga': "戏画",
+    'illusion': "I 社",
+    'kogadostudio': "工画堂",
+    'hibikiworks': "响社",
+    'argonauts': "Argonauts",
+    'escude': "Escu:de",
+    'nekonekosoft': "猫猫社",
+    'softhouseseal': "海豹软件",
+    'tgl': "TGL",
+    'rune': "Rune",
+    'playm': "Playm",
+    'silkys': "Silky's",
+    'troll': "Troll",
+    'kurumi': "胡桃",
+    'nina': "Nina",
+    'strikes': "Strikes",
+    'gungnir': "Gungnir",
   };
 
   /** 会社中文名：有官方/俗称就用，没有就原名称 */
+  function normBrand(s) {
+    return String(s || '')
+      .toLowerCase()
+      .replace(/co\.,?\s*ltd\.?|co\.,?\s*ltd|inc\.?|llc|k\.k\.|corporation|company|limited/g, ' ')
+      .replace(/[^a-z0-9\u3040-\u30ff\u4e00-\u9fff]/g, '');
+  }
+
   function zhBrand(name) {
     var raw = String(name || '').trim();
     if (!raw) return '';
-    return ZH_BRANDS[raw.toLowerCase()] || raw;
+    return ZH_BRANDS[normBrand(raw)] || raw;
   }
   window.szZhBrand = zhBrand;
 
@@ -453,12 +561,87 @@
 
   // ---------- 会社一览（不用搜索） ----------
   var BRAND_LIST = [
-    'Yuzusoft', 'Key', 'Nitroplus', 'ALICESOFT', 'Eushully', 'SAGA PLANETS',
-    'minori', 'Frontwing', 'HOOKSOFT', 'Lump of Sugar', 'Palette', 'sprite',
-    'SMEE', 'ASa Project', 'Madosoft', 'OVERDRIVE', 'Makura', 'KeroQ',
-    'Liar-soft', '5pb.', 'TYPE-MOON', 'Windmill', 'Navel', 'Hulotte',
-    'Cuffs', 'August', 'Akatsuki Works', 'CLOCKUP', 'Innocent Grey', 'Qruppo',
-    'ChuableSoft', 'onomatope', 'Applique', 'Whirlpool', 'Tone Work\'s', 'FAVORITE',
+    'NITRO PLUS',
+    'Alice Soft',
+    'Key',
+    'TYPE-MOON',
+    'Frontwing',
+    'Yuzusoft',
+    'Palette',
+    'Innocent Grey',
+    'OVERDRIVE',
+    'Makura',
+    'sprite',
+    'Lump of Sugar',
+    'HOOKSOFT',
+    'SAGA PLANETS',
+    'SMEE',
+    'ASa Project',
+    'Madosoft',
+    'Eushully',
+    'AUGUST',
+    'minori',
+    'Navel',
+    'CIRCUS',
+    'Purple software',
+    'Qruppo',
+    'tone work\'s',
+    'KeroQ',
+    'Liar-soft',
+    'CLOCKUP',
+    'FAVORITE',
+    'Hulotte',
+    'Windmill',
+    'ALcot',
+    'MOONSTONE',
+    'PULLTOP',
+    'NITRO CHiRAL',
+    '07th Expansion',
+    'NEKO WORKs',
+    'Leaf',
+    'AQUAPLUS',
+    'Laplacian',
+    'AKABEiSOFT2',
+    'Otomate',
+    'âge',
+    'Cuffs',
+    'Applique',
+    'Whirlpool',
+    'BaseSon',
+    'Black Cyc',
+    'Fuguriya',
+    'ChuableSoft',
+    'MAGES.',
+    'CAPCOM Co., Ltd.',
+    'Spike Chunsoft Co., Ltd.',
+    "light",
+    "Chunsoft Co., Ltd.",
+    "Team Baldrhead",
+    "Azarashi Soft",
+    "raiL-soft",
+    "Waffle",
+    "Holicworks Co., Ltd.",
+    "Milk Factory",
+    "Koei Tecmo Holdings Co., Ltd.",
+    "SEGA",
+    "HuneX",
+    "GIGA",
+    "ILLUSION",
+    "Kogado Studio",
+    "Hibiki Works",
+    "Argonauts",
+    "Escu:de",
+    "Nekoneko Soft",
+    "Softhouse Seal",
+    "TGL",
+    "Rune",
+    "Playm",
+    "Silky's",
+    "Troll",
+    "Kurumi",
+    "Nina",
+    "Strikes",
+    "Gungnir",
   ];
   var BRAND_OPEN_KEY = 'steam-lows.brandOpen';
   var PRODUCER_ID_KEY = 'steam-lows.producerId:';
@@ -504,10 +687,41 @@
       .catch(function () { return null; });
   }
 
+  /** 搜任意会社（VNDB producer 搜索） */
+  function searchBrands(q) {
+    q = String(q || '').trim();
+    var box = document.getElementById('gal-brand-result');
+    if (!box) return;
+    if (!q) { box.innerHTML = ''; return; }
+    box.innerHTML = '<p class="hint">搜索中…</p>';
+    fetch('https://api.vndb.org/kana/producer', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ filters: ['search', '=', q], fields: 'id,name,original', results: 12 }),
+    })
+      .then(function (r) { return r.json(); })
+      .then(function (j) {
+        var list = (j && j.results) || [];
+        if (!list.length) { box.innerHTML = '<p class="hint">VNDB 里没搜到「' + esc(q) + '」。</p>'; return; }
+        box.innerHTML = '<div class="gal-brand-chips">' + list.map(function (p) {
+          return '<button class="gal-brand-chip" type="button" data-brand-name="' + esc(p.name) + '">' +
+            esc(zhBrand(p.name)) + (p.original && p.original !== p.name ? '<i>' + esc(p.original) + '</i>' : '') +
+            '</button>';
+        }).join('') + '</div>';
+        Array.prototype.forEach.call(box.querySelectorAll('[data-brand-name]'), function (b) {
+          b.addEventListener('click', function () { openBrand(b.getAttribute('data-brand-name')); });
+        });
+      })
+      .catch(function (e) { box.innerHTML = '<p class="hint warn">搜索失败：' + esc(e.message || e) + '</p>'; });
+  }
+
   function renderBrandPanel() {
     if (!brandPanel) return;
     var recent = recentBrands();
-    var html = '';
+    var html = '<div class="gal-brand-search">' +
+      '<input id="gal-brand-q" type="search" placeholder="搜会社（任意会社，中英文都行）" autocomplete="off">' +
+      '<button class="btn primary" type="button" id="gal-brand-go">搜索</button>' +
+      '</div><div id="gal-brand-result"></div>';
     if (recent.length) {
       html += '<div class="gal-brand-group"><b>最近看过</b><div class="gal-brand-chips">' +
         recent.map(function (n) {
@@ -520,6 +734,10 @@
       }).join('') + '</div></div>';
     html += '<p class="hint">会社数据来自 VNDB；点一个会社就会列出它的全部作品（按评分排序）。</p>';
     brandPanel.innerHTML = html;
+    var bq = document.getElementById('gal-brand-q');
+    var bgo = document.getElementById('gal-brand-go');
+    if (bgo) bgo.addEventListener('click', function () { searchBrands(bq && bq.value); });
+    if (bq) bq.addEventListener('keydown', function (e) { if (e.key === 'Enter') searchBrands(bq.value); });
     Array.prototype.forEach.call(brandPanel.querySelectorAll('[data-brand-name]'), function (b) {
       b.addEventListener('click', function () {
         openBrand(b.getAttribute('data-brand-name'));
