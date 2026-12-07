@@ -57,11 +57,57 @@
   }
 
   // ---------- 下载目录 ----------
+  var folderName = '';
+
   function currentDir() {
     return new Promise(function (resolve) {
+      if (folderName) return resolve(folderName);
       if (!getPlug() || !getPlug().getDownloadDir) return resolve('穗织工坊');
-      getPlug().getDownloadDir().then(function (r) { resolve((r && r.dir) || '穗织工坊'); }).catch(function () { resolve('穗织工坊'); });
+      getPlug().getDownloadDir()
+        .then(function (r) {
+          folderName = (r && r.dir) || '穗织工坊';
+          resolve(folderName);
+        })
+        .catch(function () { resolve('穗织工坊'); });
     });
+  }
+
+  /** 打开系统文件夹选择器，选完就固定下到这里 */
+  async function pickFolder() {
+    var p = getPlug();
+    if (!p || !p.pickFolder) {
+      var nd = await dialog({
+        title: '下载到哪个文件夹',
+        text: '输入「下载」下面的子目录名',
+        input: true,
+        inputValue: folderName || '穗织工坊',
+        okText: '保存',
+      });
+      if (nd) {
+        folderName = nd;
+        try { localStorage.setItem(LS_DIR_ASKED, '1'); } catch (e) {}
+        updateDirLabels();
+      }
+      return;
+    }
+    try {
+      var r = await p.pickFolder();
+      if (r && r.name) {
+        folderName = r.name;
+        try { localStorage.setItem(LS_DIR_ASKED, '1'); } catch (e) {}
+        updateDirLabels();
+      }
+    } catch (e) {
+      // 用户取消选择器：什么都不做
+    }
+  }
+
+  function updateDirLabels() {
+    var txt = '…/' + (folderName || '穗织工坊') + '/';
+    var a = document.getElementById('dl-modal-dir');
+    if (a) a.textContent = txt;
+    var b = document.getElementById('dl-modal-dir2');
+    if (b) b.textContent = txt;
   }
 
   async function ensureDirAsked() {
@@ -76,19 +122,10 @@
       cancelText: '用默认',
     });
     if (change) {
-      var nd = await dialog({
-        title: '下载到哪个文件夹',
-        text: '输入「下载」下面的子目录名（例如 穗织工坊/Galgame）',
-        input: true,
-        inputValue: dir,
-        placeholder: '穗织工坊',
-        okText: '保存',
-      });
-      if (nd && getPlug() && getPlug().setDownloadDir) {
-        await getPlug().setDownloadDir({ dir: nd }).catch(function () {});
-      }
+      await pickFolder();
+    } else {
+      try { localStorage.setItem(LS_DIR_ASKED, '1'); } catch (e) {}
     }
-    try { localStorage.setItem(LS_DIR_ASKED, '1'); } catch (e) {}
     return (await currentDir());
   }
 
@@ -177,9 +214,8 @@
     if (typeof pushView === 'function') pushView('dl', function () { m.hidden = true; });
     var box = document.getElementById('dl-modal-body');
     if (box) box.innerHTML = '<p class="hint">读取中…</p>';
-    var dir = await currentDir();
-    var dirEl = document.getElementById('dl-modal-dir');
-    if (dirEl) dirEl.textContent = '下载/' + dir + '/';
+    await currentDir();
+    updateDirLabels();
     var body = document.getElementById('dl-modal-body');
     if (body && !document.getElementById('dl-page-head')) {
       var head = document.createElement('div');
@@ -350,26 +386,7 @@
     var setDir = document.getElementById('dl-set-dir');
     if (setDir) {
       setDir.addEventListener('click', async function () {
-        var dir = await currentDir();
-        var nd = await dialog({
-          title: '更改下载位置',
-          text: '输入「下载」下面的子目录名',
-          input: true,
-          inputValue: dir,
-          okText: '保存',
-        });
-        if (nd && getPlug() && getPlug().setDownloadDir) {
-          try {
-            await getPlug().setDownloadDir({ dir: nd });
-            var el = document.getElementById('dl-modal-dir');
-            if (el) el.textContent = '下载/' + nd + '/';
-            var el2 = document.getElementById('dl-modal-dir2');
-            if (el2) el2.textContent = '下载/' + nd + '/';
-            try { localStorage.setItem('steam-lows.dlAsked', '1'); } catch (e) {}
-          } catch (e) {
-            await dialog({ title: '保存失败', text: String(e && e.message || e), okText: '知道了', cancelText: '好' });
-          }
-        }
+        await pickFolder();
       });
     }
     if (getPlug() && getPlug().listDownloads) startPolling();
