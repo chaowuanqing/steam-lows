@@ -3,11 +3,16 @@
   'use strict';
 
   var LS_DIR_ASKED = 'steam-lows.dlAsked';
-  var plugin = null;
-  try {
-    var C = window.Capacitor;
-    plugin = C && C.Plugins && C.Plugins.ScreenLingo;
-  } catch (e) {}
+
+  /** 每次现取插件：页面脚本可能比 Capacitor 桥先执行 */
+  function getPlug() {
+    try {
+      var C = window.Capacitor;
+      return (C && C.Plugins && C.Plugins.ScreenLingo) || null;
+    } catch (e) {
+      return null;
+    }
+  }
 
   function esc(s) {
     return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
@@ -54,8 +59,8 @@
   // ---------- 下载目录 ----------
   function currentDir() {
     return new Promise(function (resolve) {
-      if (!plugin || !plugin.getDownloadDir) return resolve('穗织工坊');
-      plugin.getDownloadDir().then(function (r) { resolve((r && r.dir) || '穗织工坊'); }).catch(function () { resolve('穗织工坊'); });
+      if (!getPlug() || !getPlug().getDownloadDir) return resolve('穗织工坊');
+      getPlug().getDownloadDir().then(function (r) { resolve((r && r.dir) || '穗织工坊'); }).catch(function () { resolve('穗织工坊'); });
     });
   }
 
@@ -79,8 +84,8 @@
         placeholder: '穗织工坊',
         okText: '保存',
       });
-      if (nd && plugin && plugin.setDownloadDir) {
-        await plugin.setDownloadDir({ dir: nd }).catch(function () {});
+      if (nd && getPlug() && getPlug().setDownloadDir) {
+        await getPlug().setDownloadDir({ dir: nd }).catch(function () {});
       }
     }
     try { localStorage.setItem(LS_DIR_ASKED, '1'); } catch (e) {}
@@ -132,9 +137,9 @@
   }
 
   async function refresh() {
-    if (!plugin || !plugin.listDownloads) return;
+    if (!getPlug() || !getPlug().listDownloads) return;
     try {
-      var r = await plugin.listDownloads();
+      var r = await getPlug().listDownloads();
       renderBar((r && r.items) || []);
       var modal = document.getElementById('dl-modal-body');
       if (modal && !document.getElementById('dl-modal').hidden) renderList(modal, (r && r.items) || []);
@@ -175,6 +180,15 @@
     var dir = await currentDir();
     var dirEl = document.getElementById('dl-modal-dir');
     if (dirEl) dirEl.textContent = '下载/' + dir + '/';
+    var body = document.getElementById('dl-modal-body');
+    if (body && !document.getElementById('dl-page-head')) {
+      var head = document.createElement('div');
+      head.className = 'dl-page-head';
+      head.id = 'dl-page-head';
+      head.innerHTML = '<b>下载中心</b><span class="hint" id="dl-modal-dir2">下载/' + dir + '/</span>';
+      var card = m.querySelector('.modal-card');
+      if (card) card.insertBefore(head, card.firstChild);
+    }
     refresh();
   }
 
@@ -194,12 +208,12 @@
   // ---------- 对外：下载入口 ----------
   window.szDownload = async function (url, name) {
     if (!url) return;
-    if (!plugin || !plugin.download) {
+    if (!getPlug() || !getPlug().download) {
       window.open(url, '_blank');
       return { ok: true, fallback: true };
     }
     await ensureDirAsked();
-    var r = await plugin.download({ url: url, name: name || '' });
+    var r = await getPlug().download({ url: url, name: name || '' });
     startPolling();
     refresh();
     return r;
@@ -344,14 +358,21 @@
           inputValue: dir,
           okText: '保存',
         });
-        if (nd && plugin && plugin.setDownloadDir) {
-          await plugin.setDownloadDir({ dir: nd });
-          var el = document.getElementById('dl-modal-dir');
-          if (el) el.textContent = '下载/' + nd + '/';
+        if (nd && getPlug() && getPlug().setDownloadDir) {
+          try {
+            await getPlug().setDownloadDir({ dir: nd });
+            var el = document.getElementById('dl-modal-dir');
+            if (el) el.textContent = '下载/' + nd + '/';
+            var el2 = document.getElementById('dl-modal-dir2');
+            if (el2) el2.textContent = '下载/' + nd + '/';
+            try { localStorage.setItem('steam-lows.dlAsked', '1'); } catch (e) {}
+          } catch (e) {
+            await dialog({ title: '保存失败', text: String(e && e.message || e), okText: '知道了', cancelText: '好' });
+          }
         }
       });
     }
-    if (plugin && plugin.listDownloads) startPolling();
+    if (getPlug() && getPlug().listDownloads) startPolling();
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);
   else boot();
