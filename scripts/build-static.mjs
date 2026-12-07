@@ -56,6 +56,18 @@ function readJson(file, fallback) {
 rmrf(DIST);
 copyDir(PUB, DIST);
 
+// ---------- 1.5 注入 build 时间（App 里能看到，方便确认装的是哪一版） ----------
+{
+  const idxPath = path.join(DIST, 'index.html');
+  if (fs.existsSync(idxPath)) {
+    const stamp = 'build ' + new Date().toISOString().slice(5, 16).replace('T', ' ');
+    let idx = fs.readFileSync(idxPath, 'utf8');
+    if (idx.includes('__SZ_BUILD__')) {
+      fs.writeFileSync(idxPath, idx.replace('__SZ_BUILD__', stamp));
+    }
+  }
+}
+
 // ---------- 2. 生成 data/latest.json ----------
 let days = 1;
 let itadCount = 0;
