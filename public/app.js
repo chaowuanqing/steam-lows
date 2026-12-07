@@ -291,12 +291,19 @@
           const dev = rawDev && window.szZhBrand ? window.szZhBrand(rawDev) : rawDev;
           if (dev) {
             BRAND_NAME_CACHE.set(job.name, dev);
-            job.btn.textContent = '会社 · ' + dev;
-            // data-brand 保留 VNDB 里的拉丁原名（查会社要用它），中文名只用于显示
+            job.btn.textContent = '会社 · ' + (window.szZhBrand ? window.szZhBrand(rawDev) : dev);
             job.btn.dataset.brandRaw = rawDev || dev;
             job.btn.title = '看这家会社的全部作品';
           } else {
-            job.btn.textContent = '会社（没查到）';
+            // 没查到是哪家会社的作品：不标会社
+            job.btn.remove();
+          }
+          // 作品名：VNDB 有官中就用官中
+          var zh = info && info.zhTitle;
+          if (zh) {
+            var card = job.btn.closest ? job.btn.closest('.card') : null;
+            var nameEl = card && card.querySelector('.card-name');
+            if (nameEl) nameEl.textContent = zh;
           }
         })
         .catch(() => { job.btn.textContent = '会社'; })
@@ -321,8 +328,6 @@
     const name = btn.dataset.brandRaw || btn.dataset.brand || '';
     if (!name) return;
     // 会社页在作品库里（App 内新一页），不跳浏览器、也不回到搜索
-    const galBtn = document.querySelector('.mode-btn[data-mode="galgame"]');
-    if (galBtn) galBtn.click();
     if (window.szOpenBrand) window.szOpenBrand(name);
   }
 
