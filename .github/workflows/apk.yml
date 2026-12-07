@@ -53,6 +53,10 @@ jobs:
       - name: 裁剪 ABI（减小包体）
         run: node scripts/android-abi.mjs
 
+      # 接管安卓返回键：交给网页 window.szBack() 决定是退一格还是退出
+      - name: 返回键适配
+        run: node scripts/android-back.mjs
+
       # 固定签名：以前每个 runner 的 debug.keystore 都是现生成的，签名每个版本都不同，
       # 装新版必须先卸载（数据全丢）。下面这步把仓库 Secret 里的 keystore 注进去，
       # debug / release 都拿它签名 → 签名永远一致，以后可以直接覆盖安装。
