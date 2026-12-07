@@ -338,6 +338,105 @@
     return '¥' + Number(v).toFixed(2).replace(/\.00$/, '');
   }
 
+  // ---------- 会社一览（不用搜索） ----------
+  var BRAND_LIST = [
+    'Yuzusoft', 'Key', 'Nitroplus', 'ALICESOFT', 'Eushully', 'SAGA PLANETS',
+    'minori', 'Frontwing', 'HOOKSOFT', 'Lump of Sugar', 'Palette', 'sprite',
+    'SMEE', 'ASa Project', 'Madosoft', 'OVERDRIVE', 'Makura', 'KeroQ',
+    'Liar-soft', '5pb.', 'TYPE-MOON', 'Windmill', 'Navel', 'Hulotte',
+    'Cuffs', 'August', 'Akatsuki Works', 'CLOCKUP', 'Innocent Grey', 'Qruppo',
+    'ChuableSoft', 'onomatope', 'Applique', 'Whirlpool', 'Tone Work\'s', 'FAVORITE',
+  ];
+  var BRAND_OPEN_KEY = 'steam-lows.brandOpen';
+  var PRODUCER_ID_KEY = 'steam-lows.producerId:';
+
+  function recentBrands() {
+    try {
+      var arr = JSON.parse(localStorage.getItem(BRAND_OPEN_KEY) || '[]');
+      return Array.isArray(arr) ? arr.slice(0, 8) : [];
+    } catch (e) { return []; }
+  }
+
+  function pushRecentBrand(name) {
+    try {
+      var arr = recentBrands().filter(function (x) { return x !== name; });
+      arr.unshift(name);
+      localStorage.setItem(BRAND_OPEN_KEY, JSON.stringify(arr.slice(0, 8)));
+    } catch (e) {}
+  }
+
+  function producerIdOf(name) {
+    var key = PRODUCER_ID_KEY + name;
+    try {
+      var hit = localStorage.getItem(key);
+      if (hit) return Promise.resolve(hit);
+    } catch (e) {}
+    return fetch('https://api.vndb.org/kana/producer', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ filters: ['search', '=', name], fields: 'id,name', results: 5 }),
+    })
+      .then(function (r) { return r.json(); })
+      .then(function (j) {
+        var list = (j && j.results) || [];
+        var exact = null;
+        for (var i = 0; i < list.length; i++) {
+          if (String(list[i].name || '').toLowerCase() === name.toLowerCase()) { exact = list[i]; break; }
+        }
+        var picked = exact || list[0];
+        if (!picked) return null;
+        try { localStorage.setItem(key, picked.id); } catch (e) {}
+        return picked.id;
+      })
+      .catch(function () { return null; });
+  }
+
+  function renderBrandPanel() {
+    if (!brandPanel) return;
+    var recent = recentBrands();
+    var html = '';
+    if (recent.length) {
+      html += '<div class="gal-brand-group"><b>最近看过</b><div class="gal-brand-chips">' +
+        recent.map(function (n) {
+          return '<button class="gal-brand-chip recent" type="button" data-brand-name="' + esc(n) + '">' + esc(n) + '</button>';
+        }).join('') + '</div></div>';
+    }
+    html += '<div class="gal-brand-group"><b>常见会社</b><div class="gal-brand-chips">' +
+      BRAND_LIST.map(function (n) {
+        return '<button class="gal-brand-chip" type="button" data-brand-name="' + esc(n) + '">' + esc(n) + '</button>';
+      }).join('') + '</div></div>';
+    html += '<p class="hint">会社数据来自 VNDB；点一个会社就会列出它的全部作品（按评分排序）。</p>';
+    brandPanel.innerHTML = html;
+    Array.prototype.forEach.call(brandPanel.querySelectorAll('[data-brand-name]'), function (b) {
+      b.addEventListener('click', function () {
+        openBrand(b.getAttribute('data-brand-name'));
+      });
+    });
+  }
+
+  function openBrand(name) {
+    if (!name) return;
+    pushRecentBrand(name);
+    if (brandPanel) brandPanel.hidden = true;
+    if (brandToggleBtn) brandToggleBtn.textContent = '会社一览';
+    detailEl.hidden = true;
+    listEl.innerHTML = '<p class="hint">正在找「' + esc(name) + '」…</p>';
+    setStatus('会社：' + name);
+    producerIdOf(name)
+      .then(function (pid) {
+        if (!pid) throw new Error('VNDB 里没找到这家会社');
+        return vndbByDeveloper(pid, 40);
+      })
+      .then(function (list) {
+        renderList(list || []);
+        setStatus('「' + name + '」共 ' + (list || []).length + ' 部' + ((list || []).length >= 40 ? '（显示前 40 部）' : ''));
+      })
+      .catch(function (e) {
+        listEl.innerHTML = '';
+        setStatus('读会社作品失败：' + (e.message || e), true);
+      });
+  }
+
   // ---------- 下载站配置 ----------
   /** 读站点列表：没存过就用默认三个 */
   function loadSites() {
@@ -916,6 +1015,18 @@
         busy = false;
         goBtn.disabled = false;
       });
+  }
+
+  var brandPanel = document.getElementById('gal-brand-panel');
+  var brandToggleBtn = document.getElementById('gal-brand-toggle');
+  if (brandToggleBtn) {
+    brandToggleBtn.addEventListener('click', function () {
+      if (!brandPanel) return;
+      var willShow = brandPanel.hidden;
+      if (willShow) renderBrandPanel();
+      brandPanel.hidden = !willShow;
+      brandToggleBtn.textContent = willShow ? '收起会社一览' : '会社一览';
+    });
   }
 
   if (goBtn) goBtn.addEventListener('click', function () { search(input && input.value); });
