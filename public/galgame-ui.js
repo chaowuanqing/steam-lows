@@ -731,6 +731,86 @@
       .catch(function () { return ''; });
   }
 
+  // ---------- 真红小站（shinnku）：直链下载 ----------
+  var SHINNKU_LABEL = { pc: 'PC', krkr: '模拟器', apk: '直装', patch: '补丁', other: '其他' };
+
+  /** 走原生 DownloadManager（App 内下载，不打开浏览器）；网页版退化成新标签 */
+  function nativeDownload(url, name) {
+    var C = window.Capacitor;
+    if (C && C.Plugins && C.Plugins.ScreenLingo && C.Plugins.ScreenLingo.download) {
+      return C.Plugins.ScreenLingo.download({ url: url, name: name || '' });
+    }
+    window.open(url, '_blank');
+    return Promise.resolve({ ok: true, fallback: true });
+  }
+
+  function renderShinnku(q, box) {
+    if (!box || !q) return;
+    box.innerHTML = '<p class="hint">正在查真红小站…</p>';
+    fetch(RELAY_BASE + '/api/shinnku?q=' + encodeURIComponent(q))
+      .then(function (r) { return r.json(); })
+      .then(function (j) {
+        if (j && j.error) throw new Error(j.error);
+        var items = (j && j.items) || [];
+        // 一个站只显示 2~3 个文件：PC / 模拟器 / 直装 各取一个，补丁最多 2 个
+        var pick = [];
+        ['pc', 'krkr', 'apk'].forEach(function (c) {
+          for (var i = 0; i < items.length; i++) {
+            if (items[i].category === c) { pick.push(items[i]); break; }
+          }
+        });
+        var patches = items.filter(function (x) { return x.category === 'patch'; }).slice(0, 2);
+        if (!pick.length && !patches.length) {
+          box.innerHTML = '<p class="hint">真红小站里没搜到「' + esc(q) + '」。</p>';
+          return;
+        }
+        var html = '';
+        pick.forEach(function (it) {
+          html += '<div class="gal-file">' +
+            '<span class="gal-file-tag">' + esc(SHINNKU_LABEL[it.category] || it.category) + '</span>' +
+            '<span class="gal-file-name">' + esc(it.name) + '</span>' +
+            '<span class="gal-file-size">' + esc(it.size) + '</span>' +
+            '<button class="btn primary gal-file-btn" type="button" data-dl="1">下载</button>' +
+            '</div>';
+        });
+        if (patches.length) {
+          html += '<p class="hint" style="margin:6px 0 2px">补丁</p>';
+          patches.forEach(function (it) {
+            html += '<div class="gal-file">' +
+              '<span class="gal-file-tag patch">补丁</span>' +
+              '<span class="gal-file-name">' + esc(it.name) + '</span>' +
+              '<span class="gal-file-size">' + esc(it.size) + '</span>' +
+              '<button class="btn gal-file-btn" type="button" data-dl="1">下载</button>' +
+              '</div>';
+          });
+        }
+        box.innerHTML = html;
+
+        var all = pick.concat(patches);
+        Array.prototype.forEach.call(box.querySelectorAll('[data-dl]'), function (btn, idx) {
+          btn.addEventListener('click', function () {
+            var it = all[idx];
+            if (!it) return;
+            btn.disabled = true;
+            btn.textContent = '已加入…';
+            nativeDownload(it.url, it.name)
+              .then(function () {
+                setStatus('已交给系统下载：' + it.name + '（通知栏看进度，文件在「下载」目录）');
+                setTimeout(function () { btn.disabled = false; btn.textContent = '下载'; }, 1500);
+              })
+              .catch(function (e) {
+                btn.disabled = false;
+                btn.textContent = '下载';
+                setStatus('下载失败：' + (e.message || e), true);
+              });
+          });
+        });
+      })
+      .catch(function (e) {
+        box.innerHTML = '<p class="hint warn">真红小站查询失败：' + esc(e.message || e) + '</p>';
+      });
+  }
+
   // ---------- 稻荷GAL：直接出资源（中转解析） ----------
   var RELAY_BASE = 'https://suizhi-relay.pages.dev';
   var RELAY_FALLBACK = 'https://suizhi-image-fn.netlify.app';
@@ -1050,8 +1130,10 @@
       dl += '</div>';
     }
     dl += '<div id="gal-files" class="gal-files"><p class="hint">正在查喵喵盘里的文件…</p></div>';
+    dl += '<h4 class="gal-sub">真红小站</h4><div id="gal-shinnku" class="gal-files"><p class="hint">正在查真红小站…</p></div>';
     dl += '<h4 class="gal-sub">稻荷GAL</h4><div id="gal-inari" class="gal-files"><p class="hint">正在查稻荷GAL…</p></div>';
     dlBox.innerHTML = dl;
+    renderShinnku(q, document.getElementById('gal-shinnku'));
     renderInari(q, document.getElementById('gal-inari'));
 
     // 喵喵盘：直接列文件和直链（先用日文原名，不行再用去掉符号的 / 中文名 / 英文名）
