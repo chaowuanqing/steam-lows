@@ -245,7 +245,7 @@
           ${offSale ? '' : `<span class="price-old">${money(it.originalPrice)}</span>`}
         </div>
         <div class="low-hint"><span>${hint}</span>${dupNote}</div>
-        ${S.tab === 'gal' || it.gal ? `<div class="brand-line"><button class="brand-chip" type="button" data-brand="${esc(it.name)}">会社</button><span class="brand-text"></span></div>` : ''}
+        <div class="brand-line"><button class="brand-chip" type="button" data-brand="${esc(it.name)}">会社</button><span class="brand-text"></span></div>
       </div>
     </article>`;
   }
