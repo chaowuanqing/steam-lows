@@ -279,6 +279,8 @@ public class ScreenLingoPlugin extends Plugin {
             new java.util.concurrent.ConcurrentHashMap<>();
     private static final java.util.Map<String, String> SAF_NAME =
             new java.util.concurrent.ConcurrentHashMap<>();
+    private static final java.util.Set<String> SAF_CANCEL =
+            java.util.Collections.newSetFromMap(new java.util.concurrent.ConcurrentHashMap<String, Boolean>());
     private static final String KEY_DL_SUBDIR = "subdir";
 
     /** 下载到「下载/<子目录>/<文件名>」；不传 subdir 就用上次设置（默认 穗织工坊） */
@@ -453,6 +455,7 @@ public class ScreenLingoPlugin extends Plugin {
                 int n;
                 long lastTick = 0;
                 while ((n = in.read(buf)) > 0) {
+                    if (SAF_CANCEL.contains(id)) throw new Exception("用户取消了下载");
                     out.write(buf, 0, n);
                     done += n;
                     long[] st = SAF_STATE.get(id);
@@ -474,6 +477,33 @@ public class ScreenLingoPlugin extends Plugin {
                 try { if (conn != null) conn.disconnect(); } catch (Throwable ignored) {}
             }
         }).start();
+    }
+
+    /** 删除 / 停止一个下载 */
+    @PluginMethod
+    public void removeDownload(PluginCall call) {
+        String id = call.getString("id", "");
+        if (id == null || id.isEmpty()) { call.reject("缺少 id"); return; }
+        try {
+            if (id.startsWith("saf-")) {
+                SAF_CANCEL.add(id);
+                SAF_STATE.remove(id);
+                SAF_NAME.remove(id);
+                JSObject ret = new JSObject();
+                ret.put("ok", true);
+                call.resolve(ret);
+                return;
+            }
+            android.app.DownloadManager dm = (android.app.DownloadManager)
+                    getContext().getSystemService(android.content.Context.DOWNLOAD_SERVICE);
+            if (dm == null) { call.reject("系统没有下载服务"); return; }
+            int removed = dm.remove(Long.parseLong(id));
+            JSObject ret = new JSObject();
+            ret.put("ok", removed > 0);
+            call.resolve(ret);
+        } catch (Throwable e) {
+            call.reject("删除失败：" + e.getMessage());
+        }
     }
 
     /** 通知栏进度（下载中用低优先级通知，完成后撤掉） */
