@@ -272,15 +272,11 @@
   }
 
   function endpoint(mode) {
-    var explicit = '';
-    try { explicit = (localStorage.getItem(LS_PROXY) || '').trim(); } catch (e) {}
     var m = mode || currentMode();
-    // 本机开发时用本地后端，线上走内置的中转服务
-    if (!explicit && (location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
-      return '/api/image-search?mode=' + m;
-    }
     var base = apiBase();
-    return (base ? base : '/api/image-search') + '?mode=' + m;
+    // 注意：Capacitor 壳里 location.hostname 也是 localhost，
+    // 所以这里不能再按 hostname 判断"本地开发"，一律走中转（要改就在设置里填地址）。
+    return (base || DEFAULT_PROXY) + '?mode=' + m;
   }
 
   // 备用中转：主站打不开（网络 / DNS / 证书）时自动再试一次
