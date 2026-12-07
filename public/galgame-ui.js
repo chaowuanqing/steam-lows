@@ -414,7 +414,7 @@
     });
   }
 
-  function openBrand(name) {
+  function openBrandInline(name) {
     if (!name) return;
     pushRecentBrand(name);
     if (brandPanel) brandPanel.hidden = true;
@@ -435,6 +435,81 @@
         listEl.innerHTML = '';
         setStatus('读会社作品失败：' + (e.message || e), true);
       });
+  }
+
+  // ---------- 会社页（独立一页，不回到搜索，也不开浏览器） ----------
+  var brandView = document.getElementById('brand-view');
+  var brandListEl = document.getElementById('brand-list');
+  var brandTitleEl = document.getElementById('brand-title');
+  var brandMetaEl = document.getElementById('brand-meta');
+  var brandBackBtn = document.getElementById('brand-back');
+
+  function showBrandView(on) {
+    if (!brandView) return;
+    brandView.hidden = !on;
+    if (listEl) listEl.hidden = on;
+    if (detailEl && on) detailEl.hidden = true;
+    var search = document.querySelector('.gal-search');
+    if (search) search.style.display = on ? 'none' : '';
+    var bar = document.querySelector('.gal-brand-bar');
+    if (bar) bar.style.display = on ? 'none' : '';
+    if (brandPanel) brandPanel.hidden = true;
+  }
+
+  function brandWorkHTML(vn) {
+    var title = vn.title || vn.alttitle || '';
+    var meta = [vn.released ? String(vn.released).slice(0, 4) : '', vn.rating ? '评分 ' + Number(vn.rating).toFixed(1) : '']
+      .filter(Boolean)
+      .join(' · ');
+    var img = vn.image && vn.image.url
+      ? '<img src="' + esc(vn.image.url) + '" alt="" loading="lazy">'
+      : '<span class="brand-noimg">?</span>';
+    return '<button class="brand-card" type="button" data-vn="' + esc(vn.id) + '">' +
+      img +
+      '<span class="brand-card-body"><b>' + esc(title) + '</b><small>' + esc(meta) + '</small></span>' +
+      '</button>';
+  }
+
+  function openBrand(name) {
+    name = String(name || '').trim();
+    if (!name) return;
+    pushRecentBrand(name);
+    showBrandView(true);
+    if (brandTitleEl) brandTitleEl.textContent = name;
+    if (brandMetaEl) brandMetaEl.textContent = '读取中…';
+    if (brandListEl) brandListEl.innerHTML = '<p class="hint">正在读「' + esc(name) + '」的作品…</p>';
+    producerIdOf(name)
+      .then(function (pid) {
+        if (!pid) throw new Error('VNDB 里没找到这家会社');
+        return vndbByDeveloper(pid, 60);
+      })
+      .then(function (list) {
+        list = list || [];
+        if (brandMetaEl) brandMetaEl.textContent = '共 ' + list.length + ' 部' + (list.length >= 60 ? '（显示前 60 部，按评分排序）' : '（按评分排序）');
+        if (!brandListEl) return;
+        brandListEl.innerHTML = list.length
+          ? '<div class="brand-grid">' + list.map(brandWorkHTML).join('') + '</div>'
+          : '<p class="hint">这家会社在 VNDB 上没有作品。</p>';
+        Array.prototype.forEach.call(brandListEl.querySelectorAll('[data-vn]'), function (b) {
+          b.addEventListener('click', function () {
+            showBrandView(false);
+            openDetail(b.getAttribute('data-vn'));
+          });
+        });
+      })
+      .catch(function (e) {
+        if (brandMetaEl) brandMetaEl.textContent = '';
+        if (brandListEl) brandListEl.innerHTML = '<p class="hint warn">读取失败：' + esc(e.message || e) + '</p>';
+      });
+  }
+
+  window.szOpenBrand = openBrand;
+
+  if (brandBackBtn) {
+    brandBackBtn.addEventListener('click', function () {
+      showBrandView(false);
+      if (listEl) listEl.hidden = false;
+    });
   }
 
   // ---------- 下载站配置 ----------
@@ -613,6 +688,31 @@
       })
       .catch(function () { return { devs: [], works: [] }; });
   };
+
+  // ---------- Steam 官方简介（有中文就用，不再机翻） ----------
+  function hasChinese(s) {
+    s = String(s || '');
+    var zh = (s.match(/[\u4e00-\u9fff]/g) || []).length;
+    return zh >= 8 && zh >= s.length * 0.2;
+  }
+
+  function fetchSteamDesc(appid) {
+    if (!appid) return Promise.resolve('');
+    var key = 'steam-lows.steamdesc:' + appid;
+    try {
+      var hit = localStorage.getItem(key);
+      if (hit !== null) return Promise.resolve(hit);
+    } catch (e) {}
+    var url = RELAY_BASE + '/api/steamdesc?appid=' + encodeURIComponent(appid);
+    return fetch(url)
+      .then(function (r) { return r.json(); })
+      .then(function (j) {
+        var d = String((j && (j.short_description || j.detailed_description)) || '').trim();
+        try { localStorage.setItem(key, d); } catch (e) {}
+        return d;
+      })
+      .catch(function () { return ''; });
+  }
 
   // ---------- 稻荷GAL：直接出资源（中转解析） ----------
   var RELAY_BASE = 'https://suizhi-relay.pages.dev';
@@ -848,26 +948,11 @@
 
     detailEl.innerHTML = html;
 
-    // 会社标签：点一下看这家会社的全部作品
+    // 会社标签：打开独立的「会社页」（不回到搜索、不开浏览器）
     Array.prototype.forEach.call(detailEl.querySelectorAll('[data-dev]'), function (b) {
       b.addEventListener('click', function () {
-        var devId = b.getAttribute('data-dev');
         var devName = b.getAttribute('data-devname') || '';
-        if (!devId) return;
-        if (input) input.value = devName;
-        listEl.innerHTML = '<p class="hint">正在读「' + devName + '」的作品…</p>';
-        detailEl.hidden = true;
-        setStatus('会社：' + devName);
-        vndbByDeveloper(devId)
-          .then(function (list) {
-            renderList(list || []);
-            setStatus('「' + devName + '」共 ' + (list || []).length + ' 部' + (list && list.length >= 40 ? '（只显示前 40 部）' : ''));
-            if (listEl.scrollIntoView) listEl.scrollIntoView({ block: 'start' });
-          })
-          .catch(function (e) {
-            listEl.innerHTML = '';
-            setStatus('读会社作品失败：' + (e.message || e), true);
-          });
+        if (devName && window.szOpenBrand) window.szOpenBrand(devName);
       });
     });
 
@@ -879,6 +964,7 @@
         translateDescription(vn.id, desc)
           .then(function (zhText) {
             if (!zhText) return;
+            if (descEl.getAttribute('data-official') === '1') return;   // 已经有 Steam 官中，别覆盖
             descEl.innerHTML = esc(zhText).replace(/\n/g, '<br>');
             descEl.removeAttribute('data-zh');
           })
@@ -910,6 +996,18 @@
       if (jump) {
         jump.addEventListener('click', function () {
           if (window.szGotoRadar) window.szGotoRadar(jump.getAttribute('data-name'));
+        });
+      }
+
+      // 有 Steam 官中简介就用它（比机翻准），没有才继续用上面的机翻
+      var descBox = detailEl.querySelector('.gal-desc');
+      if (descBox && hit.appid) {
+        fetchSteamDesc(hit.appid).then(function (zhDesc) {
+          if (!hasChinese(zhDesc)) return;
+          descBox.setAttribute('data-official', '1');
+          descBox.removeAttribute('data-zh');
+          descBox.innerHTML = esc(zhDesc).replace(/\n/g, '<br>') +
+            '<span class="hint">（Steam 官方中文简介）</span>';
         });
       }
     });
