@@ -637,6 +637,14 @@
     return s.trim();
   }
 
+  /** 缩略图走中转代理（SauceNAO 的图床国内直连经常超时） */
+  function thumbSrc(u) {
+    u = String(u || '');
+    if (!/^https?:\/\//.test(u)) return u;
+    if (!/saucenao\.com/.test(u)) return u;
+    return 'https://suizhi-relay.pages.dev/api/img?u=' + encodeURIComponent(u);
+  }
+
   function jumpCandidates(matches, vision) {
     var out = [];
     var push = function (v) {
@@ -668,7 +676,7 @@
       matches.forEach(function (m) {
         html +=
           '<a class="img-hit" href="' + esc(m.url || '#') + '" target="_blank" rel="noopener">' +
-          (m.thumb ? '<img decoding="async" loading="lazy" src="' + esc(m.thumb) + '" alt="" loading="lazy">' : '<span class="img-noimg">?</span>') +
+          (m.thumb ? '<img decoding="async" loading="lazy" src="' + esc(thumbSrc(m.thumb)) + '" alt="">' : '<span class="img-noimg">?</span>') +
           '<span class="img-hit-body">' +
           '<b>' + esc(m.title || '（没有标题）') + '</b>' +
           '<i>' + (m.similarity ? m.similarity + '% · ' : '') + esc(m.source || m.index || '') + '</i>' +
