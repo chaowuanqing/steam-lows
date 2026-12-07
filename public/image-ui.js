@@ -613,6 +613,15 @@
   }
   window.szGotoRadar = gotoRadar;
 
+  // 判断一段文字是不是「外观描述」而不是作品/角色名
+  function looksLikeFeature(s) {
+    var v = String(s || '').trim();
+    if (!v) return true;
+    if (/^(特征|特点|外观|描述|说明)\s*[:：]/.test(v)) return true;
+    if (v.length > 24 && /[，,、；;]/.test(v)) return true;
+    return false;
+  }
+
   // 从「模型判断」文本 / 反查标题里抠出作品名
   function cleanName(str) {
     var s = String(str || '').split('\n')[0];
@@ -630,6 +639,7 @@
       var n = cleanName(String(v == null ? '' : v).split(/\s*\/\s*/)[0]);
       if (!n || n.length < 2 || n.length > 60) return;
       if (/不确定|未知|无法判断|无法确定|不知道/i.test(n)) return;
+      if (looksLikeFeature(n)) return;
       if (out.indexOf(n) < 0) out.push(n);
     };
     if (matches && matches.length) {
@@ -639,7 +649,7 @@
     // 中转（v1.00.14 起）会直接给清洗好的 work，优先用它；老服务只给 text，退回取第一行
     if (vision) {
       if (vision.work) push(vision.work);
-      else if (vision.text) push(vision.text);
+      if (vision.character) push(vision.character);
     }
     return out.slice(0, 2);
   }
@@ -665,9 +675,21 @@
         '相似度高（80%+）基本就是同一张图；点进去能看到原图页面。</p>';
     }
 
-    if (vision && vision.text) {
-      var badge = vision.model ? '<i class="img-model">' + esc(vision.model) + '</i>' : '';
-      html += '<h3 class="img-h">模型判断' + badge + '</h3><div class="img-vision">' + esc(vision.text).replace(/\n/g, '<br>') + '</div>';
+    // 模型结果：作品 / 角色 / 特征 分开显示，一眼看出是谁、出自哪部
+    var vWork = vision && vision.work ? cleanName(vision.work) : '';
+    var vChar = vision && vision.character ? cleanName(vision.character) : '';
+    var vLook = vision && vision.look ? String(vision.look).replace(/^\s*特征\s*[:：]\s*/, '') : '';
+    if (!vLook && vision && vision.text) {
+      vLook = String(vision.text).replace(/^\s*特征\s*[:：]\s*/, '').replace(/\n/g, ' ').trim();
+    }
+    if (vision && (vWork || vChar || vLook)) {
+      var badge2 = vision.model ? '<i class="img-model">' + esc(vision.model) + '</i>' : '';
+      html += '<h3 class="img-h">模型判断' + badge2 + '</h3>';
+      html += '<div class="img-vision">';
+      if (vWork) html += '<div class="img-v-row"><span class="img-v-k">作品</span><b>' + esc(vWork) + '</b></div>';
+      if (vChar) html += '<div class="img-v-row"><span class="img-v-k">角色</span><b>' + esc(vChar) + '</b></div>';
+      if (vLook) html += '<div class="img-v-row"><span class="img-v-k">特征</span><span>' + esc(vLook) + '</span></div>';
+      html += '</div>';
     }
 
     var unknown = vision && (vision.unknown || (!vision.text && !vision.work));
