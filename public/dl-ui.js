@@ -276,6 +276,42 @@
 
   window.szOpenDownloads = openCenter;
 
+  // ---------- 内置浏览器：所有外链都开在 App 内 ----------
+  var webOpen = false;
+
+  function szOpenUrl(url, title) {
+    if (!url) return;
+    var p = getPlug();
+    if (p && p.openWeb) {
+      webOpen = true;
+      p.openWeb({ url: url, title: title || '' }).catch(function () {
+        webOpen = false;
+        window.open(url, '_blank');
+      });
+      return;
+    }
+    window.open(url, '_blank');
+  }
+  window.szOpenUrl = szOpenUrl;
+  window.szCloseWeb = function () {
+    var p = getPlug();
+    webOpen = false;
+    if (p && p.closeWeb) p.closeWeb().catch(function () {});
+  };
+
+  // 页面里所有 target=_blank / 外链点击 → 走内置浮层
+  document.addEventListener('click', function (e) {
+    var a = e.target.closest ? e.target.closest('a[href]') : null;
+    if (!a) return;
+    var href = a.getAttribute('href') || '';
+    if (!/^https?:\/\//i.test(href)) return;
+    // 真·文件直链不拦（交给下载/系统）
+    if (/\.(7z|zip|rar|apk|iso)(\?|$)/i.test(href)) return;
+    e.preventDefault();
+    e.stopPropagation();
+    szOpenUrl(href, a.textContent || '');
+  }, true);
+
   // ---------- 返回键 + 滑动切换 ----------
   // 规则：不再压「根状态」。没有可退的东西时，返回键交给系统（= 退出 App）。
   //   打开子页 / 切页签 → pushState；返回键 / 滑动右滑 → history.back() → popstate 统一处理
@@ -337,6 +373,7 @@
 
   /** 统一的「返回」：有可退的东西才回退；没有就返回 false（交给系统退出） */
   function back() {
+    if (webOpen) { window.szCloseWeb(); return true; }
     if (views.length > 0) { try { history.back(); } catch (e) { popView(); } return true; }
     if (anyModalOpen()) { closeAnyModal(); return true; }
     if (mode !== 'deals') { switchMode('deals', false); return true; }
