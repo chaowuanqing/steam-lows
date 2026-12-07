@@ -277,11 +277,12 @@
   window.szOpenDownloads = openCenter;
 
   // ---------- 返回键 + 滑动切换 ----------
+  // 规则：不再压「根状态」。没有可退的东西时，返回键交给系统（= 退出 App）。
+  //   打开子页 / 切页签 → pushState；返回键 / 滑动右滑 → history.back() → popstate 统一处理
   var MODES = ['deals', 'translate', 'image', 'galgame'];
   var mode = 'deals';
   window.__szMode = mode;
 
-  // 打开的「子页面」栈（作品详情 / 会社页 / 下载中心 …）
   var views = [];
 
   function pushView(name, onBack) {
@@ -316,61 +317,65 @@
     return true;
   }
 
-  function switchMode(name) {
+  function switchMode(name, push) {
     var b = document.querySelector('.mode-btn[data-mode="' + name + '"]');
     if (!b) return false;
     b.click();
     mode = name;
     window.__szMode = name;
+    if (push) {
+      try { history.pushState({ szTab: name }, ''); } catch (e) {}
+    }
     return true;
-  }
-
-  function goPrevMode() {
-    var i = MODES.indexOf(mode);
-    if (i > 0) return switchMode(MODES[i - 1]);
-    return false;
   }
 
   function goNextMode() {
     var i = MODES.indexOf(mode);
-    if (i >= 0 && i < MODES.length - 1) return switchMode(MODES[i + 1]);
+    if (i >= 0 && i < MODES.length - 1) return switchMode(MODES[i + 1], true);
     return false;
   }
 
-  /** 统一的「返回」：一律交给 history.back()，由 popstate 处理，两个栈才不会错位 */
+  /** 统一的「返回」：有可退的东西才回退；没有就返回 false（交给系统退出） */
   function back() {
-    if (views.length === 0 && !anyModalOpen() && mode === 'deals') return false;
-    try { history.back(); } catch (e) { popView(); }
-    return true;
+    if (views.length > 0) { try { history.back(); } catch (e) { popView(); } return true; }
+    if (anyModalOpen()) { closeAnyModal(); return true; }
+    if (mode !== 'deals') { switchMode('deals', false); return true; }
+    return false;
   }
   window.szBack = back;
+  window.szAtRoot = function () { return views.length === 0 && !anyModalOpen() && mode === 'deals'; };
 
-  window.addEventListener('popstate', function () {
-    if (popView()) return;
-    if (closeAnyModal()) {
-      try { history.pushState({ szRoot: 1 }, ''); } catch (e) {}
+  window.addEventListener('popstate', function (e) {
+    var st = e && e.state ? e.state : null;
+    // 1) 子页面（详情 / 会社页 / 下载中心）
+    if (st && st.szView) {
+      popView();
       return;
     }
+    // 2) 从别的页签退回来
     if (mode !== 'deals') {
-      switchMode('deals');
-      try { history.pushState({ szRoot: 1 }, ''); } catch (e) {}
+      switchMode('deals', false);
       return;
     }
-    // 已在首页：交给系统（再按一次退出）
+    // 3) 已经在根上：什么都不做，让系统处理（Capacitor 会退出 App）
   });
-  try { history.pushState({ szRoot: 1 }, ''); } catch (e) {}
 
-  // 页签点击时记录当前模式
+  // 页签点击：切到别的页签时压一格，这样返回键能退回雷达
   document.addEventListener('click', function (e) {
     var b = e.target.closest('.mode-btn');
     if (b && b.dataset.mode) {
-      mode = b.dataset.mode;
-      window.__szMode = mode;
+      var next = b.dataset.mode;
+      if (next !== mode) {
+        if (next !== 'deals') {
+          try { history.pushState({ szTab: next }, ''); } catch (err) {}
+        }
+        mode = next;
+        window.__szMode = next;
+      }
     }
   });
 
-  // 左右滑动：左→右 返回；右→左 下一个页签
-  // 滑动切页：门槛调高（140px）+ 斜率要求更严格 + 只在横向为主时触发
+  // 滑动切页：门槛 140px，且必须横向为主、期间页面没滚动
   var sx = 0, sy = 0, st = 0, tracking = false, startY = 0;
   function inHorizontalScroller(el) {
     for (var i = 0; el && i < 8; i++, el = el.parentElement) {
@@ -383,8 +388,8 @@
   }
   document.addEventListener('touchstart', function (e) {
     if (!e.touches || e.touches.length !== 1) { tracking = false; return; }
-    var t = e.touches[0];
-    sx = t.clientX; sy = t.clientY; st = Date.now();
+    var tt = e.touches[0];
+    sx = tt.clientX; sy = tt.clientY; st = Date.now();
     startY = window.scrollY || 0;
     tracking = !inHorizontalScroller(e.target);
   }, { passive: true });
@@ -393,14 +398,14 @@
     if (!tracking) return;
     tracking = false;
     if (!e.changedTouches || !e.changedTouches.length) return;
-    var t = e.changedTouches[0];
-    var dx = t.clientX - sx;
-    var dy = t.clientY - sy;
+    var tt = e.changedTouches[0];
+    var dx = tt.clientX - sx;
+    var dy = tt.clientY - sy;
     var dt = Date.now() - st;
     if (dt > 700) return;
-    if (Math.abs(dx) < 140) return;                 // 门槛 80 → 140
-    if (Math.abs(dy) > Math.abs(dx) * 0.6) return;  // 更严格的横向判定
-    if (Math.abs((window.scrollY || 0) - startY) > 24) return; // 期间页面滚动了就不算滑动切页
+    if (Math.abs(dx) < 140) return;
+    if (Math.abs(dy) > Math.abs(dx) * 0.6) return;
+    if (Math.abs((window.scrollY || 0) - startY) > 24) return;
     var tag = (e.target && e.target.tagName) ? e.target.tagName.toLowerCase() : '';
     if (tag === 'input' || tag === 'textarea' || tag === 'select') return;
     if (dx > 0) back();
