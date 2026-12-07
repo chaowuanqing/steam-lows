@@ -61,6 +61,7 @@
   <button class="mode-btn" data-mode="translate">屏幕翻译</button>
   <button class="mode-btn" data-mode="image">识图</button>
   <button class="mode-btn" data-mode="galgame">作品库</button>
+      <button class="dl-open-btn" id="dl-open" type="button" title="下载中心">⬇ 下载</button>
 </nav>
 
 <div class="update-bar" id="update-bar" hidden></div>
@@ -305,6 +306,18 @@
 
 <div class="toast" id="toast" hidden></div>
 
+<div class="modal" id="dl-modal" hidden>
+  <div class="modal-backdrop" data-close-dl></div>
+  <div class="modal-card" role="dialog" aria-modal="true" aria-label="下载中心">
+    <button class="modal-close" data-close-dl aria-label="关闭">×</button>
+    <div class="settings-body">
+      <h3>下载中心</h3>
+      <p class="hint">保存位置：<b id="dl-modal-dir">下载/穗织工坊/</b>         <button class="btn ghost" type="button" id="dl-set-dir" style="margin-left:8px;padding:3px 10px;font-size:12px">更改位置</button></p>
+      <div id="dl-modal-body"><p class="hint">读取中…</p></div>
+    </div>
+  </div>
+</div>
+
 <div class="modal" id="settings" hidden>
   <div class="modal-backdrop" data-close-settings></div>
   <div class="modal-card settings-card" role="dialog" aria-modal="true" aria-label="设置">
@@ -358,6 +371,7 @@
 <script src="/translate-ui.js?v=1"></script>
 <script src="/image-ui.js?v=2"></script>
 <script src="/galgame-ui.js?v=1"></script>
+<script src="/dl-ui.js?v=1"></script>
 <script src="/update-check.js?v=1"></script>
 </body>
 </html>
