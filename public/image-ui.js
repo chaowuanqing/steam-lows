@@ -666,6 +666,64 @@
     return out.slice(0, 2);
   }
 
+  // ---------- 命中标题中文化 ----------
+  var TITLE_ZH_PREFIX = 'steam-lows.titleZh:';
+
+  function needZhTitle(s) {
+    s = String(s || '');
+    if (!s) return false;
+    if (/[\u3040-\u30FF]/.test(s)) return true;
+    var zh = (s.match(/[\u4e00-\u9fff]/g) || []).length;
+    return zh === 0 && /[A-Za-z]/.test(s);
+  }
+
+  function zhTitleCached(s) {
+    try { return localStorage.getItem(TITLE_ZH_PREFIX + s) || ''; } catch (e) { return ''; }
+  }
+
+  function zhTitleSave(s, zh) {
+    try { localStorage.setItem(TITLE_ZH_PREFIX + s, zh); } catch (e) {}
+  }
+
+  function translateTitle(s) {
+    var cached = zhTitleCached(s);
+    if (cached) return Promise.resolve(cached);
+    var urls = [
+      'https://suizhi-relay.pages.dev/api/translate',
+      'https://suizhi-image-fn.netlify.app/api/translate',
+    ];
+    var body = JSON.stringify({ text: '把下面的作品标题翻译成简体中文，只输出译文，不要解释：' + s });
+    var i = 0;
+    function next() {
+      if (i >= urls.length) return Promise.resolve('');
+      var u = urls[i++];
+      return fetch(u, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: body })
+        .then(function (r) { return r.json(); })
+        .then(function (j) {
+          var out = String((j && j.text) || '').trim();
+          if (!out) throw new Error('empty');
+          zhTitleSave(s, out);
+          return out;
+        })
+        .catch(function () { return next(); });
+    }
+    return next();
+  }
+
+  function localizeHitTitles(matches) {
+    (matches || []).slice(0, 5).forEach(function (m) {
+      var raw = String(m.title || '');
+      if (!needZhTitle(raw)) return;
+      var el = document.querySelector('[data-hit-title]');
+      translateTitle(raw).then(function (zh) {
+        if (!zh) return;
+        Array.prototype.forEach.call(document.querySelectorAll('[data-hit-title]'), function (b) {
+          if (b.textContent === raw) b.textContent = zh;
+        });
+      });
+    });
+  }
+
   function render(data) {
     var html = '';
     var matches = (data && data.matches) || [];
@@ -673,12 +731,12 @@
 
     if (matches.length) {
       html += '<h3 class="img-h">反查命中</h3><div class="img-list">';
-      matches.forEach(function (m) {
+      matches.forEach(function (m, idx) {
         html +=
-          '<a class="img-hit" href="' + esc(m.url || '#') + '" target="_blank" rel="noopener">' +
+          '<a class="img-hit" href="' + esc(m.url || '#') + '" target="_blank" rel="noopener" data-hit="' + idx + '">' +
           (m.thumb ? '<img decoding="async" loading="lazy" src="' + esc(thumbSrc(m.thumb)) + '" alt="">' : '<span class="img-noimg">?</span>') +
           '<span class="img-hit-body">' +
-          '<b>' + esc(m.title || '（没有标题）') + '</b>' +
+          '<b data-hit-title="' + idx + '">' + esc(m.title || '（没有标题）') + '</b>' +
           '<i>' + (m.similarity ? m.similarity + '% · ' : '') + esc(m.source || m.index || '') + '</i>' +
           '</span></a>';
       });
@@ -770,6 +828,7 @@
     }
 
     resultEl.innerHTML = html;
+    localizeHitTitles(matches);
     Array.prototype.forEach.call(resultEl.querySelectorAll('[data-jump]'), function (b) {
       b.addEventListener('click', function () {
         gotoRadar(b.getAttribute('data-jump'));
