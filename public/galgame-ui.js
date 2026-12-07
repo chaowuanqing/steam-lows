@@ -234,6 +234,43 @@
     return raw;
   }
 
+  var TAGZH_PREFIX = 'steam-lows.tagzh:';
+  var tagZhQueue = [];
+  var tagZhTimer = null;
+
+  function tagZhCached(en) {
+    try { return localStorage.getItem(TAGZH_PREFIX + en) || ''; } catch (e) { return ''; }
+  }
+
+  function tagZhPut(map) {
+    Object.keys(map || {}).forEach(function (en) {
+      var zh = String(map[en] || '').trim();
+      if (zh && zh !== en) {
+        try { localStorage.setItem(TAGZH_PREFIX + en, zh); } catch (e) {}
+      }
+    });
+  }
+
+  /** 未知标签攒一批，200ms 后一次请求中转翻译 */
+  function requestTagZh(tags, done) {
+    tags.forEach(function (en) { if (tagZhQueue.indexOf(en) < 0) tagZhQueue.push(en); });
+    if (done) tagZhQueue._cb = done;
+    if (tagZhTimer) return;
+    tagZhTimer = setTimeout(function () {
+      var batch = tagZhQueue.slice(0, 20);
+      tagZhQueue = [];
+      tagZhTimer = null;
+      fetch(RELAY_BASE + '/api/tagzh', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ tags: batch }),
+      })
+        .then(function (r) { return r.json(); })
+        .then(function (j) { tagZhPut(j && j.map); })
+        .catch(function () {});
+    }, 200);
+  }
+
   // 能当「类型」展示的高层标签
   var GENRE_KEYS = ['yuri', 'guro', 'nukige', 'nakige', 'moe', 'romance', 'harem', 'netorare',
     'slice of life', 'school life', 'fantasy', 'science fiction', 'mystery', 'horror', 'comedy', 'drama'];
@@ -385,9 +422,46 @@
         });
     }
     return step(0).then(function (res) {
-      if (!res.length && err) throw err;
-      return res;
+      if (res.length) return res;
+      // 再按角色名找：很多人只记得角色（亚托莉 / Saber / 古河渚）
+      return vndbByCharacter(q).catch(function () { return []; }).then(function (byChar) {
+        if (byChar && byChar.length) return byChar;
+        if (err) throw err;
+        return [];
+      });
     });
+  }
+
+  /** 按角色名找作品：先搜角色，再列出登场作品 */
+  function vndbByCharacter(q) {
+    return fetch('https://api.vndb.org/kana/character', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ filters: ['search', '=', q], fields: 'id,name', results: 3 }),
+    })
+      .then(function (r) { return r.json(); })
+      .then(function (j) {
+        var ch = (j && j.results && j.results[0]) || null;
+        if (!ch) return [];
+        return fetch(VNDB, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            filters: ['character', '=', ['id', '=', ch.id]],
+            fields: SEARCH_FIELDS,
+            sort: 'rating',
+            reverse: true,
+            results: 20,
+          }),
+        })
+          .then(function (r) { return r.json(); })
+          .then(function (j2) {
+            var list = (j2 && j2.results) || [];
+            list.forEach(function (it) { it._q = q; it._byCharacter = ch.name; });
+            return list;
+          });
+      })
+      .catch(function () { return []; });
   }
 
   /** 按会社（开发商）拿全部作品 */
@@ -867,7 +941,7 @@
     name = String(name || '').trim();
     if (!name) return;
     pushRecentBrand(name);
-    showBrandView(true);
+    openBrandOverlay(name);
     if (window.szPushView) {
       window.szPushView('brand', function () { showBrandView(false); if (listEl) listEl.hidden = false; });
     }
@@ -897,6 +971,52 @@
         if (brandMetaEl) brandMetaEl.textContent = '';
         if (brandListEl) brandListEl.innerHTML = '<p class="hint warn">读取失败：' + esc(e.message || e) + '</p>';
       });
+  }
+
+  // ---------- 会社浮层（独立一屏，不依赖作品库页签） ----------
+  var brandOv = document.getElementById('brand-overlay');
+  var brandOvList = document.getElementById('brand-ov-list');
+  var brandOvTitle = document.getElementById('brand-ov-title');
+  var brandOvMeta = document.getElementById('brand-ov-meta');
+  var brandOvBack = document.getElementById('brand-ov-back');
+
+  function openBrandOverlay(name) {
+    if (!brandOv) { showBrandView(true); return; }
+    brandOv.hidden = false;
+    if (brandOvTitle) brandOvTitle.textContent = zhBrand(name);
+    if (brandOvMeta) brandOvMeta.textContent = '读取中…';
+    if (brandOvList) brandOvList.innerHTML = '<p class="hint">正在读「' + esc(zhBrand(name)) + '」的作品…</p>';
+    if (window.szPushView) window.szPushView('brandOv', function () { brandOv.hidden = true; });
+    producerIdOf(name)
+      .then(function (pid) {
+        if (!pid) throw new Error('VNDB 里没找到这家会社');
+        return vndbByDeveloper(pid, 60);
+      })
+      .then(function (list) {
+        list = list || [];
+        if (brandOvMeta) brandOvMeta.textContent = '共 ' + list.length + ' 部' + (list.length >= 60 ? '（前 60 部，按评分）' : '（按评分）');
+        if (!brandOvList) return;
+        brandOvList.innerHTML = list.length
+          ? '<div class="brand-grid">' + list.map(brandWorkHTML).join('') + '</div>'
+          : '<p class="hint">这家会社在 VNDB 上没有作品。</p>';
+        Array.prototype.forEach.call(brandOvList.querySelectorAll('[data-vn]'), function (b) {
+          b.addEventListener('click', function () {
+            brandOv.hidden = true;
+            openDetail(b.getAttribute('data-vn'));
+          });
+        });
+      })
+      .catch(function (e) {
+        if (brandOvMeta) brandOvMeta.textContent = '';
+        if (brandOvList) brandOvList.innerHTML = '<p class="hint warn">读取失败：' + esc(e.message || e) + '</p>';
+      });
+  }
+
+  if (brandOvBack) {
+    brandOvBack.addEventListener('click', function () {
+      if (window.szGoBack) { window.szGoBack(); return; }
+      if (brandOv) brandOv.hidden = true;
+    });
   }
 
   window.szOpenBrand = openBrand;
@@ -1063,7 +1183,12 @@
         if (!list || !list.length) return { devs: [], works: [] };
         var vn = list[0];
         var devs = (vn.developers || []).map(function (d) { return { id: d.id, name: d.name }; });
-        var base = { devs: devs, works: [], vn: { id: vn.id, title: vn.title } };
+        var base = {
+          devs: devs, works: [],
+          vn: { id: vn.id, title: vn.title },
+          zhTitle: zhName(vn).zh || '',
+          jaTitle: zhName(vn).ja || '',
+        };
         if (!devs.length) {
           return vndbDetail(vn.id).then(function (full) {
             base.devs = ((full && full.developers) || []).map(function (d) { return { id: d.id, name: d.name }; });
@@ -1491,12 +1616,28 @@
 
     // 标签（中文优先）
     if (tags.length) {
-      html += '<div class="gal-section"><h4>标签</h4><div class="gal-tags">' +
-        tags.map(function (tg) {
-          var zh = zhTag(tg);
-          var same = zh === tg;
-          return '<span class="gal-tag" title="' + esc(tg) + '">' + esc(zh) + (same ? '' : '') + '</span>';
-        }).join('') + '</div></div>';
+      var unknown = [];
+      var tagHtml = tags.map(function (tg) {
+        var zh = zhTag(tg);
+        if (zh === tg) {
+          var cached = tagZhCached(tg);
+          if (cached) zh = cached;
+          else unknown.push(tg);
+        }
+        return '<span class="gal-tag" title="' + esc(tg) + '">' + esc(zh) + '</span>';
+      }).join('');
+      html += '<div class="gal-section"><h4>标签</h4><div class="gal-tags" id="gal-tag-box">' + tagHtml + '</div></div>';
+      if (unknown.length) {
+        requestTagZh(unknown, function () {
+          var box = document.getElementById('gal-tag-box');
+          if (!box) return;
+          box.innerHTML = tags.map(function (tg) {
+            var zh = zhTag(tg);
+            if (zh === tg) zh = tagZhCached(tg) || tg;
+            return '<span class="gal-tag" title="' + esc(tg) + '">' + esc(zh) + '</span>';
+          }).join('');
+        });
+      }
     }
 
     // 截图
