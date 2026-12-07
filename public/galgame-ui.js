@@ -806,6 +806,9 @@
     if (!name) return;
     pushRecentBrand(name);
     showBrandView(true);
+    if (window.szPushView) {
+      window.szPushView('brand', function () { showBrandView(false); if (listEl) listEl.hidden = false; });
+    }
     if (brandTitleEl) brandTitleEl.textContent = name;
     if (brandMetaEl) brandMetaEl.textContent = '读取中…';
     if (brandListEl) brandListEl.innerHTML = '<p class="hint">正在读「' + esc(name) + '」的作品…</p>';
@@ -838,6 +841,7 @@
 
   if (brandBackBtn) {
     brandBackBtn.addEventListener('click', function () {
+      if (window.szGoBack) { window.szGoBack(); return; }
       showBrandView(false);
       if (listEl) listEl.hidden = false;
     });
@@ -1349,6 +1353,9 @@
 
   function openDetail(id) {
     detailEl.hidden = false;
+    if (window.szPushView) {
+      window.szPushView('vn', function () { detailEl.hidden = true; });
+    }
     detailEl.innerHTML = '<p class="hint">读取作品资料…</p>';
     vndbDetail(id)
       .then(function (vn) {
