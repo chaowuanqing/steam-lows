@@ -924,7 +924,8 @@
   }
 
   function brandWorkHTML(vn) {
-    var title = vn.title || vn.alttitle || '';
+    var zh = zhName(vn).zh;
+    var title = zh || vn.title || vn.alttitle || '';
     var meta = [vn.released ? String(vn.released).slice(0, 4) : '', vn.rating ? '评分 ' + Number(vn.rating).toFixed(1) : '']
       .filter(Boolean)
       .join(' · ');
