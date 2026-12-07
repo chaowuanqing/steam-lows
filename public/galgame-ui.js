@@ -715,6 +715,68 @@
       .catch(function (e) { box.innerHTML = '<p class="hint warn">搜索失败：' + esc(e.message || e) + '</p>'; });
   }
 
+  var GENRE_LIST = ['废萌', '拔作', '猎奇', '百合', '纯爱', '泣系', '后宫', 'NTR', '日常', '学园', '奇幻', '科幻', '悬疑', '恐怖', '喜剧', '剧情'];
+  var GENRE_EN = {
+    '废萌': 'Moe', '拔作': 'Nukige', '猎奇': 'Guro', '百合': 'Yuri', '纯爱': 'Romance',
+    '泣系': 'Nakige', '后宫': 'Harem', 'NTR': 'Netorare', '日常': 'Slice of Life',
+    '学园': 'School Life', '奇幻': 'Fantasy', '科幻': 'Science Fiction', '悬疑': 'Mystery',
+    '恐怖': 'Horror', '喜剧': 'Comedy', '剧情': 'Drama',
+  };
+
+  /** 按类型列作品：先把中文类型换成 VNDB 标签 id，再查作品 */
+  function openGenre(zh) {
+    var en = GENRE_EN[zh] || zh;
+    if (brandPanel) brandPanel.hidden = true;
+    detailEl.hidden = true;
+    listEl.hidden = false;
+    listEl.innerHTML = '<p class="hint">正在找「' + esc(zh) + '」类作品…</p>';
+    setStatus('类型：' + zh);
+    fetch('https://api.vndb.org/kana/tag', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ filters: ['search', '=', en], fields: 'id,name', results: 3 }),
+    })
+      .then(function (r) { return r.json(); })
+      .then(function (j) {
+        var tag = (j && j.results && j.results[0]) || null;
+        if (!tag) throw new Error('VNDB 里没有这个标签');
+        return fetch('https://api.vndb.org/kana/vn', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            filters: ['tag', '=', tag.id],
+            fields: SEARCH_FIELDS,
+            sort: 'rating',
+            reverse: true,
+            results: 40,
+          }),
+        })
+          .then(function (r) { return r.json(); })
+          .then(function (j2) {
+            var list = (j2 && j2.results) || [];
+            renderList(list);
+            setStatus('「' + zh + '」共 ' + list.length + ' 部' + (list.length >= 40 ? '（显示前 40 部）' : ''));
+          });
+      })
+      .catch(function (e) {
+        listEl.innerHTML = '';
+        setStatus('读类型失败：' + (e.message || e), true);
+      });
+  }
+
+  function renderGenrePanel() {
+    if (!brandPanel) return;
+    var html = '<div class="gal-brand-group"><b>按类型找</b><div class="gal-brand-chips">' +
+      GENRE_LIST.map(function (g) {
+        return '<button class="gal-brand-chip" type="button" data-genre="' + esc(g) + '">' + esc(g) + '</button>';
+      }).join('') + '</div></div>' +
+      '<p class="hint">类型来自 VNDB 标签，按评分排序，最多 40 部。</p>';
+    brandPanel.innerHTML = html;
+    Array.prototype.forEach.call(brandPanel.querySelectorAll('[data-genre]'), function (b) {
+      b.addEventListener('click', function () { openGenre(b.getAttribute('data-genre')); });
+    });
+  }
+
   function renderBrandPanel() {
     if (!brandPanel) return;
     var recent = recentBrands();
@@ -725,12 +787,12 @@
     if (recent.length) {
       html += '<div class="gal-brand-group"><b>最近看过</b><div class="gal-brand-chips">' +
         recent.map(function (n) {
-          return '<button class="gal-brand-chip recent" type="button" data-brand-name="' + esc(n) + '">' + esc(n) + '</button>';
+          return '<button class="gal-brand-chip recent" type="button" data-brand-name="' + esc(n) + '">' + esc(zhBrand(n)) + '</button>';
         }).join('') + '</div></div>';
     }
     html += '<div class="gal-brand-group"><b>常见会社</b><div class="gal-brand-chips">' +
       BRAND_LIST.map(function (n) {
-        return '<button class="gal-brand-chip" type="button" data-brand-name="' + esc(n) + '">' + esc(n) + '</button>';
+        return '<button class="gal-brand-chip" type="button" data-brand-name="' + esc(n) + '" title="' + esc(n) + '">' + esc(zhBrand(n)) + '</button>';
       }).join('') + '</div></div>';
     html += '<p class="hint">会社数据来自 VNDB；点一个会社就会列出它的全部作品（按评分排序）。</p>';
     brandPanel.innerHTML = html;
@@ -1635,11 +1697,26 @@
 
   var brandPanel = document.getElementById('gal-brand-panel');
   var brandToggleBtn = document.getElementById('gal-brand-toggle');
+  var genreToggleBtn = document.getElementById('gal-genre-toggle');
+  if (genreToggleBtn) {
+    genreToggleBtn.addEventListener('click', function () {
+      if (!brandPanel) return;
+      var willShow = brandPanel.hidden || brandPanel.getAttribute('data-mode') !== 'genre';
+      if (willShow) {
+        renderGenrePanel();
+        brandPanel.setAttribute('data-mode', 'genre');
+      }
+      brandPanel.hidden = !willShow;
+      brandToggleBtn && (brandToggleBtn.textContent = '会社一览');
+      genreToggleBtn.textContent = willShow ? '收起类型' : '类型一览';
+    });
+  }
+
   if (brandToggleBtn) {
     brandToggleBtn.addEventListener('click', function () {
       if (!brandPanel) return;
-      var willShow = brandPanel.hidden;
-      if (willShow) renderBrandPanel();
+      var willShow = brandPanel.hidden || brandPanel.getAttribute('data-mode') === 'genre';
+      if (willShow) { renderBrandPanel(); brandPanel.setAttribute('data-mode', 'brand'); }
       brandPanel.hidden = !willShow;
       brandToggleBtn.textContent = willShow ? '收起会社一览' : '会社一览';
     });
