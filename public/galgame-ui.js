@@ -37,7 +37,7 @@
 
   var VNDB = 'https://api.vndb.org/kana/vn';
   var SEARCH_FIELDS =
-    'id,title,alttitle,released,rating,votecount,image.url,developers.name,platforms,length_minutes';
+    'id,title,alttitle,released,rating,votecount,image.url,developers{id,name},platforms,length_minutes';
   var DETAIL_FIELDS =
     'id,title,alttitle,titles{lang,title,latin,official,main},description,image.url,screenshots{url},' +
     'released,rating,votecount,length_minutes,platforms,developers{id,name},' +
@@ -461,6 +461,59 @@
         return d.raw_url || '';
       });
   }
+
+  // ---------- 给史低雷达用：按游戏名查会社 + 会社作品 ----------
+  var BRAND_CACHE = 'steam-lows.brand:';
+
+  function lsGetJson(key) {
+    try {
+      var raw = localStorage.getItem(key);
+      return raw ? JSON.parse(raw) || null : null;
+    } catch (e) { return null; }
+  }
+
+  function lsSetJson(key, v) {
+    try { localStorage.setItem(key, JSON.stringify(v)); } catch (e) {}
+  }
+
+  /**
+   * 返回 { devs:[{id,name}], works:[{id,title,released,rating}], vn:{id,title} }
+   * 会社取不到时 devs 为空数组（雷达那边显示"没查到会社"）
+   */
+  window.szBrandLookup = function (name) {
+    name = String(name || '').trim();
+    if (!name) return Promise.resolve({ devs: [], works: [] });
+    var key = BRAND_CACHE + name;
+    var hit = lsGetJson(key);
+    if (hit) return Promise.resolve(hit);
+
+    return vndbSmart(name, 3)
+      .then(function (list) {
+        if (!list || !list.length) return { devs: [], works: [] };
+        var vn = list[0];
+        var devs = (vn.developers || []).map(function (d) { return { id: d.id, name: d.name }; });
+        var base = { devs: devs, works: [], vn: { id: vn.id, title: vn.title } };
+        if (!devs.length) {
+          return vndbDetail(vn.id).then(function (full) {
+            base.devs = ((full && full.developers) || []).map(function (d) { return { id: d.id, name: d.name }; });
+            return base;
+          });
+        }
+        return vndbByDeveloper(devs[0].id, 20)
+          .then(function (works) {
+            base.works = (works || []).map(function (w) {
+              return { id: w.id, title: w.title || w.alttitle, released: w.released, rating: w.rating };
+            });
+            return base;
+          })
+          .catch(function () { return base; });
+      })
+      .then(function (res) {
+        lsSetJson(key, res);
+        return res;
+      })
+      .catch(function () { return { devs: [], works: [] }; });
+  };
 
   // ---------- 稻荷GAL：直接出资源（中转解析） ----------
   var RELAY_BASE = 'https://suizhi-relay.pages.dev';
