@@ -270,10 +270,15 @@ public class ScreenLingoPlugin extends Plugin {
      * 用系统 DownloadManager 在后台下载文件（不打开浏览器）。
      * 参数：url（http/https 直链）、name（保存的文件名，可省）
      */
+    private static final String PREF_DL = "screeningo_dl";
+    private static final String KEY_DL_SUBDIR = "subdir";
+
+    /** 下载到「下载/<子目录>/<文件名>」；不传 subdir 就用上次设置（默认 穗织工坊） */
     @PluginMethod
     public void download(PluginCall call) {
         String url = call.getString("url", "");
         String name = call.getString("name", "");
+        String subdir = call.getString("subdir", "");
         if (url == null || url.isEmpty()) {
             call.reject("没有下载地址");
             return;
@@ -285,21 +290,108 @@ public class ScreenLingoPlugin extends Plugin {
                 call.reject("系统没有下载服务");
                 return;
             }
+            String dir = subdir != null && !subdir.isEmpty() ? subdir : getDownloadSubdir();
+            dir = safeFileName(dir);
+            if (dir.isEmpty()) dir = "穗织工坊";
+            String fileName = safeFileName(name);
+            if (fileName.isEmpty()) fileName = "game.7z";
+
             android.app.DownloadManager.Request req =
                     new android.app.DownloadManager.Request(android.net.Uri.parse(url));
-            String fileName = safeFileName(name);
-            if (!fileName.isEmpty()) req.setTitle(fileName);
+            req.setTitle(fileName);
+            req.setDescription(dir);
             req.setNotificationVisibility(
                     android.app.DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED);
             req.setAllowedOverMetered(true);
             req.setAllowedOverRoaming(true);
+            req.setDestinationInExternalPublicDir(
+                    android.os.Environment.DIRECTORY_DOWNLOADS, dir + "/" + fileName);
             long id = dm.enqueue(req);
+
             JSObject ret = new JSObject();
             ret.put("ok", true);
             ret.put("id", id);
+            ret.put("dir", dir);
             call.resolve(ret);
         } catch (Throwable e) {
             call.reject("下载失败：" + e.getMessage());
+        }
+    }
+
+    /** 当前下载子目录（默认 穗织工坊） */
+    private String getDownloadSubdir() {
+        return getContext().getSharedPreferences(PREF_DL, android.content.Context.MODE_PRIVATE)
+                .getString(KEY_DL_SUBDIR, "穗织工坊");
+    }
+
+    @PluginMethod
+    public void getDownloadDir(PluginCall call) {
+        JSObject ret = new JSObject();
+        ret.put("dir", getDownloadSubdir());
+        ret.put("base", "下载");
+        call.resolve(ret);
+    }
+
+    @PluginMethod
+    public void setDownloadDir(PluginCall call) {
+        String dir = safeFileName(call.getString("dir", ""));
+        if (dir == null || dir.isEmpty()) {
+            call.reject("目录名不能为空");
+            return;
+        }
+        getContext().getSharedPreferences(PREF_DL, android.content.Context.MODE_PRIVATE)
+                .edit().putString(KEY_DL_SUBDIR, dir).apply();
+        JSObject ret = new JSObject();
+        ret.put("ok", true);
+        ret.put("dir", dir);
+        call.resolve(ret);
+    }
+
+    /** 列出最近的下载（进度 / 状态 / 是否完成） */
+    @PluginMethod
+    public void listDownloads(PluginCall call) {
+        try {
+            android.app.DownloadManager dm = (android.app.DownloadManager)
+                    getContext().getSystemService(android.content.Context.DOWNLOAD_SERVICE);
+            if (dm == null) {
+                call.reject("系统没有下载服务");
+                return;
+            }
+            android.app.DownloadManager.Query q = new android.app.DownloadManager.Query();
+            q.setFilterById();
+            q.setFilterByStatus(android.app.DownloadManager.STATUS_RUNNING
+                    | android.app.DownloadManager.STATUS_PENDING
+                    | android.app.DownloadManager.STATUS_PAUSED
+                    | android.app.DownloadManager.STATUS_SUCCESSFUL
+                    | android.app.DownloadManager.STATUS_FAILED);
+            com.getcapacitor.JSArray arr = new com.getcapacitor.JSArray();
+            android.database.Cursor c = dm.query(q);
+            if (c != null) {
+                int limit = Math.min(c.getCount(), 20);
+                while (c.moveToNext() && arr.length() < limit) {
+                    JSObject o = new JSObject();
+                    o.put("id", c.getLong(c.getColumnIndexOrThrow(android.app.DownloadManager.COLUMN_ID)));
+                    o.put("title", c.getString(c.getColumnIndexOrThrow(android.app.DownloadManager.COLUMN_TITLE)));
+                    o.put("status", c.getInt(c.getColumnIndexOrThrow(android.app.DownloadManager.COLUMN_STATUS)));
+                    long so = c.getLong(c.getColumnIndexOrThrow(android.app.DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR));
+                    long tot = c.getLong(c.getColumnIndexOrThrow(android.app.DownloadManager.COLUMN_TOTAL_SIZE_BYTES));
+                    o.put("bytes", so);
+                    o.put("total", tot);
+                    int reason = -1;
+                    try {
+                        reason = c.getInt(c.getColumnIndexOrThrow(android.app.DownloadManager.COLUMN_REASON));
+                    } catch (Throwable ignored) {}
+                    o.put("reason", reason);
+                    arr.put(o);
+                }
+                c.close();
+            }
+            JSObject ret = new JSObject();
+            ret.put("items", arr);
+            ret.put("dir", getDownloadSubdir());
+            call.resolve(ret);
+        } catch (Throwable e) {
+            call.reject("读取下载失败：" + e.getMessage());
         }
     }
 
