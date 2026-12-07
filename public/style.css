@@ -1432,3 +1432,82 @@ select#sort {
   font-weight: 600;
   opacity: 0.85;
 }
+
+/* 史低雷达：会社标签（原地展开） */
+.brand-line {
+  margin-top: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.brand-chip {
+  align-self: flex-start;
+  cursor: pointer;
+  border: 1px solid rgba(140, 190, 255, 0.4);
+  background: rgba(120, 170, 255, 0.12);
+  color: inherit;
+  font: inherit;
+  font-size: 11.5px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  line-height: 1.5;
+}
+.brand-chip:hover:not(:disabled) {
+  background: rgba(120, 170, 255, 0.24);
+}
+.brand-chip:disabled {
+  opacity: 0.6;
+}
+.brand-panel {
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: rgba(255, 255, 255, 0.03);
+  border-radius: 8px;
+  padding: 7px 9px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.brand-devs {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+}
+.brand-dev {
+  font-weight: 600;
+  color: #ffd479;
+}
+.brand-count {
+  font-size: 11px;
+  opacity: 0.7;
+}
+.brand-works {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  max-height: 180px;
+  overflow: auto;
+}
+.brand-work {
+  font-size: 12px;
+  color: inherit;
+  text-decoration: none;
+  opacity: 0.9;
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+}
+.brand-work:hover {
+  opacity: 1;
+  text-decoration: underline;
+}
+.brand-work i {
+  font-style: normal;
+  opacity: 0.6;
+  flex: 0 0 auto;
+}
+.brand-empty {
+  font-size: 11.5px;
+  opacity: 0.65;
+}
