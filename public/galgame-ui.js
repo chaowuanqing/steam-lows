@@ -462,6 +462,75 @@
       });
   }
 
+  // ---------- 稻荷GAL：直接出资源（中转解析） ----------
+  var RELAY_BASE = 'https://suizhi-relay.pages.dev';
+  var RELAY_FALLBACK = 'https://suizhi-image-fn.netlify.app';
+
+  function inariItemsHtml(detail) {
+    if (!detail || !detail.items || !detail.items.length) {
+      return '<p class="hint">这个作品在稻荷GAL 上没解析到可下载的资源（可能资源是登录/积分才能看）。</p>';
+    }
+    var html = '';
+    detail.items.slice(0, 8).forEach(function (it) {
+      var meta = [it.type, it.size, it.downloads ? '下载 ' + it.downloads : ''].filter(Boolean).join(' · ');
+      html += '<div class="gal-file">' +
+        '<span class="gal-file-name">' + esc(it.title) + '</span>' +
+        '<span class="gal-file-size">' + esc(meta) + '</span>' +
+        (it.links && it.links.length
+          ? '<a class="btn primary gal-file-btn" href="' + esc(it.links[0]) + '" target="_blank" rel="noopener">网盘下载</a>'
+          : '<a class="btn gal-file-btn" href="https://inarigal.com/detail/' + esc(detail.detailId) + '" target="_blank" rel="noopener">站内打开</a>') +
+        '</div>';
+      if (it.passwords && it.passwords.length) {
+        html += '<p class="hint">解压/提取码：' + esc(it.passwords.join(' / ')) + '</p>';
+      }
+    });
+    return html;
+  }
+
+  function renderInari(q, box) {
+    if (!box) return;
+    box.innerHTML = '<p class="hint">正在查稻荷GAL…</p>';
+    var url = RELAY_BASE + '/api/inari?q=' + encodeURIComponent(q);
+    fetch(url)
+      .then(function (r) { return r.json(); })
+      .then(function (j) {
+        if (j && j.error) throw new Error(j.error);
+        if (!j || !j.results || !j.results.length) {
+          box.innerHTML = '<p class="hint">稻荷GAL 里没搜到「' + esc(q) + '」。' +
+            '<a href="https://inarigal.com/?search=' + encodeURIComponent(q) + '" target="_blank" rel="noopener">去站里搜</a></p>';
+          return;
+        }
+        var html = '<div class="gal-tags gal-inari-picks">';
+        j.results.slice(0, 6).forEach(function (r, i) {
+          html += '<button class="gal-tag gal-inari-pick" type="button" data-iid="' + esc(r.id) + '">' +
+            esc(r.name || ('#' + r.id)) + '</button>';
+        });
+        html += '</div>';
+        html += '<div id="gal-inari-items">' + inariItemsHtml(j.detail) + '</div>';
+        box.innerHTML = html;
+
+        Array.prototype.forEach.call(box.querySelectorAll('[data-iid]'), function (b) {
+          b.addEventListener('click', function () {
+            var id = b.getAttribute('data-iid');
+            var itemsBox = box.querySelector('#gal-inari-items');
+            if (!id || !itemsBox) return;
+            itemsBox.innerHTML = '<p class="hint">读取资源…</p>';
+            fetch(RELAY_BASE + '/api/inari?id=' + encodeURIComponent(id))
+              .then(function (r) { return r.json(); })
+              .then(function (d) {
+                itemsBox.innerHTML = inariItemsHtml(d);
+              })
+              .catch(function (e) {
+                itemsBox.innerHTML = '<p class="hint warn">读取失败：' + esc(e.message || e) + '</p>';
+              });
+          });
+        });
+      })
+      .catch(function (e) {
+        box.innerHTML = '<p class="hint warn">稻荷GAL 查询失败：' + esc(e.message || e) + '</p>';
+      });
+  }
+
   /** 用模板生成链接 */
   function siteLink(tpl, title, vnid) {
     return String(tpl || '')
@@ -706,7 +775,9 @@
       dl += '</div>';
     }
     dl += '<div id="gal-files" class="gal-files"><p class="hint">正在查喵喵盘里的文件…</p></div>';
+    dl += '<h4 class="gal-sub">稻荷GAL</h4><div id="gal-inari" class="gal-files"><p class="hint">正在查稻荷GAL…</p></div>';
     dlBox.innerHTML = dl;
+    renderInari(q, document.getElementById('gal-inari'));
 
     // 喵喵盘：直接列文件和直链（先用日文原名，不行再用去掉符号的 / 中文名 / 英文名）
     var filesBox = document.getElementById('gal-files');
