@@ -1646,3 +1646,65 @@ select#sort {
   background: rgba(255, 200, 90, 0.16);
   border-color: rgba(255, 200, 90, 0.35);
 }
+
+/* 下载中心 / 顶部下载条 / 对话框 */
+.dl-open-btn {
+  margin-left: 6px;
+  padding: 6px 10px;
+  border-radius: 10px;
+  border: 1px solid rgba(140, 190, 255, 0.35);
+  background: rgba(120, 170, 255, 0.12);
+  color: inherit;
+  font-size: 14px;
+  cursor: pointer;
+}
+.dl-bar {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 60;
+  background: rgba(20, 26, 38, 0.96);
+  border-bottom: 1px solid rgba(140, 190, 255, 0.25);
+  padding: 6px 12px;
+  font-size: 12px;
+}
+.dl-bar-row {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 2px 10px;
+  align-items: center;
+  padding: 2px 0;
+}
+.dl-bar-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dl-bar-pct { font-size: 11px; opacity: 0.8; }
+.dl-bar-track {
+  grid-column: 1 / -1;
+  height: 4px;
+  border-radius: 3px;
+  background: rgba(255, 255, 255, 0.12);
+  overflow: hidden;
+}
+.dl-bar-track i { display: block; height: 100%; background: linear-gradient(90deg, #4f9dff, #7be495); }
+.dl-row { padding: 8px 0; border-bottom: 1px solid rgba(255, 255, 255, 0.06); }
+.dl-row-top { display: flex; justify-content: space-between; gap: 10px; font-size: 13px; }
+.dl-track {
+  height: 6px; margin: 6px 0 3px; border-radius: 4px;
+  background: rgba(255, 255, 255, 0.12); overflow: hidden;
+}
+.dl-track i { display: block; height: 100%; background: linear-gradient(90deg, #4f9dff, #7be495); }
+.dl-row-sub { font-size: 11px; opacity: 0.7; }
+.sz-dlg-mask {
+  position: fixed; inset: 0; z-index: 80; background: rgba(0, 0, 0, 0.55);
+  display: flex; align-items: center; justify-content: center; padding: 20px;
+}
+.sz-dlg {
+  width: 100%; max-width: 380px; background: #1b2230;
+  border: 1px solid rgba(255, 255, 255, 0.1); border-radius: 14px; padding: 16px;
+}
+.sz-dlg h3 { margin: 0 0 8px; font-size: 16px; }
+.sz-dlg-input {
+  width: 100%; margin-top: 8px; padding: 8px 10px; border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.15); background: rgba(255, 255, 255, 0.06); color: inherit;
+}
+.sz-dlg-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; }
