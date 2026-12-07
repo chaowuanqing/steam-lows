@@ -167,7 +167,9 @@
   async function openCenter() {
     var m = document.getElementById('dl-modal');
     if (!m) return;
+    if (!m.hidden) return;
     m.hidden = false;
+    if (typeof pushView === 'function') pushView('dl', function () { m.hidden = true; });
     var box = document.getElementById('dl-modal-body');
     if (box) box.innerHTML = '<p class="hint">读取中…</p>';
     var dir = await currentDir();
@@ -178,7 +180,15 @@
 
   function closeCenter() {
     var m = document.getElementById('dl-modal');
-    if (m) m.hidden = true;
+    if (!m || m.hidden) return;
+    // 弹窗是压进历史的，关的时候也回退一格，保证栈一致
+    try {
+      if (history.state && history.state.szView === 'dl') {
+        history.back();
+        return;
+      }
+    } catch (e) {}
+    m.hidden = true;
   }
 
   // ---------- 对外：下载入口 ----------
@@ -198,13 +208,19 @@
   window.szOpenDownloads = openCenter;
 
   // ---------- 返回键 + 滑动切换 ----------
-  var stack = [];
+  var MODES = ['deals', 'translate', 'image', 'galgame'];
+  var mode = 'deals';
+  window.__szMode = mode;
+
+  // 打开的「子页面」栈（作品详情 / 会社页 / 下载中心 …）
+  var views = [];
+
   function pushView(name, onBack) {
-    stack.push({ name: name, onBack: onBack });
+    views.push({ name: name, onBack: onBack });
     try { history.pushState({ szView: name }, ''); } catch (e) {}
   }
   function popView() {
-    var v = stack.pop();
+    var v = views.pop();
     if (v && v.onBack) {
       try { v.onBack(); } catch (e) {}
       return true;
@@ -213,39 +229,102 @@
   }
   window.szPushView = pushView;
   window.szPopView = popView;
-  window.addEventListener('popstate', function () {
-    if (!popView()) {
-      // 没有可返回的视图：留在当前页
-      try { history.pushState({ szRoot: 1 }, ''); } catch (e) {}
+  window.szGoBack = function () { try { history.back(); } catch (e) { popView(); } };
+
+  function anyModalOpen() {
+    var ids = ['dl-modal', 'settings', 'modal'];
+    for (var i = 0; i < ids.length; i++) {
+      var el = document.getElementById(ids[i]);
+      if (el && !el.hidden) return el;
     }
+    return null;
+  }
+
+  function closeAnyModal() {
+    var el = anyModalOpen();
+    if (!el) return false;
+    el.hidden = true;
+    return true;
+  }
+
+  function switchMode(name) {
+    var b = document.querySelector('.mode-btn[data-mode="' + name + '"]');
+    if (!b) return false;
+    b.click();
+    mode = name;
+    window.__szMode = name;
+    return true;
+  }
+
+  function goPrevMode() {
+    var i = MODES.indexOf(mode);
+    if (i > 0) return switchMode(MODES[i - 1]);
+    return false;
+  }
+
+  function goNextMode() {
+    var i = MODES.indexOf(mode);
+    if (i >= 0 && i < MODES.length - 1) return switchMode(MODES[i + 1]);
+    return false;
+  }
+
+  /** 统一的「返回」：关子页 → 关弹窗 → 回上一个页签 */
+  function back() {
+    if (popView()) return true;
+    if (closeAnyModal()) return true;
+    if (mode !== 'deals') return switchMode('deals');
+    return false;
+  }
+  window.szBack = back;
+
+  window.addEventListener('popstate', function () {
+    if (popView()) return;
+    if (closeAnyModal()) {
+      try { history.pushState({ szRoot: 1 }, ''); } catch (e) {}
+      return;
+    }
+    if (mode !== 'deals') {
+      switchMode('deals');
+      try { history.pushState({ szRoot: 1 }, ''); } catch (e) {}
+      return;
+    }
+    // 已在首页：交给系统（再按一次退出）
   });
   try { history.pushState({ szRoot: 1 }, ''); } catch (e) {}
 
-  // 左右滑动：左→右 返回上一界面；右→左 下一个界面
-  var sx = 0, sy = 0, st = 0;
+  // 页签点击时记录当前模式
+  document.addEventListener('click', function (e) {
+    var b = e.target.closest('.mode-btn');
+    if (b && b.dataset.mode) {
+      mode = b.dataset.mode;
+      window.__szMode = mode;
+    }
+  });
+
+  // 左右滑动：左→右 返回；右→左 下一个页签
+  var sx = 0, sy = 0, st = 0, tracking = false;
   document.addEventListener('touchstart', function (e) {
-    if (!e.touches || e.touches.length !== 1) return;
+    if (!e.touches || e.touches.length !== 1) { tracking = false; return; }
     var t = e.touches[0];
     sx = t.clientX; sy = t.clientY; st = Date.now();
+    tracking = true;
   }, { passive: true });
+
   document.addEventListener('touchend', function (e) {
+    if (!tracking) return;
+    tracking = false;
     if (!e.changedTouches || !e.changedTouches.length) return;
     var t = e.changedTouches[0];
     var dx = t.clientX - sx;
     var dy = t.clientY - sy;
     if (Date.now() - st > 900) return;
-    if (Math.abs(dx) < 70 || Math.abs(dx) < Math.abs(dy) * 1.6) return;
-    if (dx > 0) {
-      // 左 → 右：返回
-      if (popView()) return;
-      var m = document.getElementById('dl-modal');
-      if (m && !m.hidden) { closeCenter(); return; }
-    } else {
-      // 右 → 左：下一个界面
-      var btns = Array.prototype.slice.call(document.querySelectorAll('.mode-btn'));
-      var cur = btns.findIndex(function (b) { return b.classList.contains('active'); });
-      if (cur >= 0 && cur < btns.length - 1) btns[cur + 1].click();
-    }
+    if (Math.abs(dx) < 80) return;
+    if (Math.abs(dx) < Math.abs(dy) * 1.8) return;
+    // 输入框、可横向滚动的区域里不触发
+    var tag = (e.target && e.target.tagName) ? e.target.tagName.toLowerCase() : '';
+    if (tag === 'input' || tag === 'textarea' || tag === 'select') return;
+    if (dx > 0) back();
+    else goNextMode();
   }, { passive: true });
 
   // ---------- 启动 ----------
