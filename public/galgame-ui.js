@@ -731,6 +731,33 @@
       .catch(function () { return ''; });
   }
 
+  // ---------- 统一规则：一个站最多 PC/模拟器/直装 各 1 条 + 补丁 2 条 ----------
+  function classifyFileName(name) {
+    var n = String(name || '').toLowerCase();
+    if (/\.apk$/i.test(n) || /直装/.test(name)) return 'apk';
+    if (/patch|补丁|修正|汉化补丁/i.test(name)) return 'patch';
+    if (/krkr|krkrz|模拟器|ons|tyrano|renpy|安卓模拟/i.test(n)) return 'krkr';
+    return 'pc';
+  }
+
+  /** 从一串文件里挑：pc / krkr / apk 各一个，补丁最多 2 个 */
+  function pickTopFiles(list, classify) {
+    var out = { pc: null, krkr: null, apk: null, patches: [] };
+    for (var i = 0; i < list.length; i++) {
+      var c = classify(list[i]);
+      if (c === 'patch') {
+        if (out.patches.length < 2) out.patches.push(list[i]);
+      } else if (!out[c]) {
+        out[c] = list[i];
+      }
+    }
+    return out;
+  }
+
+  function pickedList(p) {
+    return [p.pc, p.krkr, p.apk, p.patches[0], p.patches[1]].filter(Boolean);
+  }
+
   // ---------- 真红小站（shinnku）：直链下载 ----------
   var SHINNKU_LABEL = { pc: 'PC', krkr: '模拟器', apk: '直装', patch: '补丁', other: '其他' };
 
@@ -820,20 +847,61 @@
       return '<p class="hint">这个作品在稻荷GAL 上没解析到可下载的资源（可能资源是登录/积分才能看）。</p>';
     }
     var html = '';
-    detail.items.slice(0, 8).forEach(function (it) {
+    var topInari = pickTopFiles(detail.items, function (it) {
+      var n = (it.type || '') + ' ' + (it.title || '');
+      if (/补丁|patch/i.test(n)) return 'patch';
+      if (/apk|直装/i.test(n)) return 'apk';
+      if (/krkr|模拟器|ons/i.test(n)) return 'krkr';
+      return 'pc';
+    });
+    pickedList(topInari).forEach(function (it) {
       var meta = [it.type, it.size, it.downloads ? '下载 ' + it.downloads : ''].filter(Boolean).join(' · ');
+      var cat = /补丁|patch/i.test((it.type || '') + it.title) ? 'patch'
+        : (/apk|直装/i.test((it.type || '') + it.title) ? 'apk'
+        : (/krkr|模拟器|ons/i.test((it.type || '') + it.title) ? 'krkr' : 'pc'));
+      var label = cat === 'patch' ? '补丁' : (cat === 'apk' ? '直装' : (cat === 'krkr' ? '模拟器' : 'PC'));
+      var direct = it.links && it.links[0] && /\.(7z|zip|rar|apk|iso|tar\.gz)(\?|$)/i.test(it.links[0]);
       html += '<div class="gal-file">' +
+        '<span class="gal-file-tag' + (cat === 'patch' ? ' patch' : '') + '">' + esc(label) + '</span>' +
         '<span class="gal-file-name">' + esc(it.title) + '</span>' +
         '<span class="gal-file-size">' + esc(meta) + '</span>' +
-        (it.links && it.links.length
-          ? '<a class="btn primary gal-file-btn" href="' + esc(it.links[0]) + '" target="_blank" rel="noopener">网盘下载</a>'
-          : '<a class="btn gal-file-btn" href="https://inarigal.com/detail/' + esc(detail.detailId) + '" target="_blank" rel="noopener">站内打开</a>') +
+        (direct
+          ? '<button class="btn primary gal-file-btn" type="button" data-idl="' + esc(it.links[0]) + '" data-iname="' + esc(it.title) + '">下载</button>'
+          : (it.links && it.links.length
+            ? '<a class="btn primary gal-file-btn" href="' + esc(it.links[0]) + '" target="_blank" rel="noopener">网盘</a>'
+            : '<a class="btn gal-file-btn" href="https://inarigal.com/detail/' + esc(detail.detailId) + '" target="_blank" rel="noopener">站内</a>')) +
         '</div>';
       if (it.passwords && it.passwords.length) {
         html += '<p class="hint">解压/提取码：' + esc(it.passwords.join(' / ')) + '</p>';
       }
     });
     return html;
+  }
+
+  /** 稻荷GAL 里如果是真·文件直链，就用系统下载；网盘链接照旧点开 */
+  function bindInariDownloads(scope) {
+    if (!scope) return;
+    Array.prototype.forEach.call(scope.querySelectorAll('[data-idl]'), function (b) {
+      if (b.dataset.bound) return;
+      b.dataset.bound = '1';
+      b.addEventListener('click', function () {
+        var url = b.getAttribute('data-idl');
+        var name = b.getAttribute('data-iname') || '';
+        if (!url) return;
+        b.disabled = true;
+        b.textContent = '已加入…';
+        nativeDownload(url, name)
+          .then(function () {
+            setStatus('已交给系统下载：' + name);
+            setTimeout(function () { b.disabled = false; b.textContent = '下载'; }, 1500);
+          })
+          .catch(function (e) {
+            b.disabled = false;
+            b.textContent = '下载';
+            setStatus('下载失败：' + (e.message || e), true);
+          });
+      });
+    });
   }
 
   function renderInari(q, box) {
@@ -858,6 +926,7 @@
         html += '<div id="gal-inari-items">' + inariItemsHtml(j.detail) + '</div>';
         box.innerHTML = html;
 
+        bindInariDownloads(box);
         Array.prototype.forEach.call(box.querySelectorAll('[data-iid]'), function (b) {
           b.addEventListener('click', function () {
             var id = b.getAttribute('data-iid');
@@ -868,6 +937,7 @@
               .then(function (r) { return r.json(); })
               .then(function (d) {
                 itemsBox.innerHTML = inariItemsHtml(d);
+                bindInariDownloads(itemsBox);
               })
               .catch(function (e) {
                 itemsBox.innerHTML = '<p class="hint warn">读取失败：' + esc(e.message || e) + '</p>';
@@ -1153,35 +1223,44 @@
             '<a href="' + esc(MMPAN + '/search?keyword=' + encodeURIComponent(q)) + '" target="_blank" rel="noopener">去站里看看</a></p>';
           return;
         }
-        var html = '<p class="hint">喵喵盘里找到 ' + list.length + ' 个文件，点「直接下载」拿直链（链接几小时后会过期，要就趁早）：</p>';
-        list.slice(0, 6).forEach(function (f, i) {
+        var top = pickTopFiles(list, function (f) { return classifyFileName(f.name); });
+        var chosen = pickedList(top);
+        var html = '<p class="hint">喵喵盘里找到 ' + list.length + ' 个文件，这里只列 PC / 模拟器 / 直装 各一条：</p>';
+        chosen.forEach(function (f, i) {
+          var cat = classifyFileName(f.name);
+          var label = cat === 'patch' ? '补丁' : (cat === 'apk' ? '直装' : (cat === 'krkr' ? '模拟器' : 'PC'));
           html +=
             '<div class="gal-file">' +
+            '<span class="gal-file-tag' + (cat === 'patch' ? ' patch' : '') + '">' + esc(label) + '</span>' +
             '<span class="gal-file-name">' + esc(f.name) + '</span>' +
             '<span class="gal-file-size">' + esc(fmtSize(f.size)) + '</span>' +
-            '<button class="btn primary gal-file-btn" type="button" data-file="' + i + '">直接下载</button>' +
+            '<button class="btn primary gal-file-btn" type="button" data-file="' + i + '">下载</button>' +
             '</div>';
         });
         filesBox.innerHTML = html;
         Array.prototype.forEach.call(filesBox.querySelectorAll('[data-file]'), function (b) {
           b.addEventListener('click', function () {
-            var f = list[Number(b.getAttribute('data-file'))];
+            var f = chosen[Number(b.getAttribute('data-file'))];
             if (!f) return;
             b.disabled = true;
             b.textContent = '取直链…';
             mmpanFileUrl(f)
               .then(function (url) {
-                b.disabled = false;
-                b.textContent = '直接下载';
                 if (!url) {
+                  b.disabled = false;
+                  b.textContent = '下载';
                   setStatus('没拿到直链（可能这文件要登录）', true);
                   return;
                 }
-                window.open(url, '_blank');
+                b.textContent = '已加入…';
+                return nativeDownload(url, f.name).then(function () {
+                  setStatus('已交给系统下载：' + f.name);
+                  setTimeout(function () { b.disabled = false; b.textContent = '下载'; }, 1500);
+                });
               })
               .catch(function (e) {
                 b.disabled = false;
-                b.textContent = '直接下载';
+                b.textContent = '下载';
                 setStatus('取直链失败：' + (e.message || e), true);
               });
           });
