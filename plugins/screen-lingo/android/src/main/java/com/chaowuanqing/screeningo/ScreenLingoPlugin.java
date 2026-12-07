@@ -267,6 +267,50 @@ public class ScreenLingoPlugin extends Plugin {
     }
 
     /**
+     * 用系统 DownloadManager 在后台下载文件（不打开浏览器）。
+     * 参数：url（http/https 直链）、name（保存的文件名，可省）
+     */
+    @PluginMethod
+    public void download(PluginCall call) {
+        String url = call.getString("url", "");
+        String name = call.getString("name", "");
+        if (url == null || url.isEmpty()) {
+            call.reject("没有下载地址");
+            return;
+        }
+        try {
+            android.app.DownloadManager dm = (android.app.DownloadManager)
+                    getContext().getSystemService(android.content.Context.DOWNLOAD_SERVICE);
+            if (dm == null) {
+                call.reject("系统没有下载服务");
+                return;
+            }
+            android.app.DownloadManager.Request req =
+                    new android.app.DownloadManager.Request(android.net.Uri.parse(url));
+            String fileName = safeFileName(name);
+            if (!fileName.isEmpty()) req.setTitle(fileName);
+            req.setNotificationVisibility(
+                    android.app.DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED);
+            req.setAllowedOverMetered(true);
+            req.setAllowedOverRoaming(true);
+            long id = dm.enqueue(req);
+            JSObject ret = new JSObject();
+            ret.put("ok", true);
+            ret.put("id", id);
+            call.resolve(ret);
+        } catch (Throwable e) {
+            call.reject("下载失败：" + e.getMessage());
+        }
+    }
+
+    /** 去掉文件名里的非法字符 */
+    private static String safeFileName(String name) {
+        if (name == null) return "";
+        String s = name.replaceAll("[\\\\/:*?\"<>|\\r\\n\\t]", "_").trim();
+        return s.length() > 120 ? s.substring(0, 120) : s;
+    }
+
+    /**
      * 对一张图片（base64）做日文 OCR，返回识别到的文字行。
      * 识图页用它：反查认不出时，用截图里的台词去搜 Bing/百度，往往能直接找到作品。
      */
