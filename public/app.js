@@ -287,7 +287,8 @@
       Promise.resolve()
         .then(() => (window.szBrandLookup ? window.szBrandLookup(job.name) : null))
         .then((info) => {
-          const dev = info && info.devs && info.devs[0] ? info.devs[0].name : '';
+          const rawDev = info && info.devs && info.devs[0] ? info.devs[0].name : '';
+          const dev = rawDev && window.szZhBrand ? window.szZhBrand(rawDev) : rawDev;
           if (dev) {
             BRAND_NAME_CACHE.set(job.name, dev);
             job.btn.textContent = dev;
