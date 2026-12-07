@@ -1408,3 +1408,27 @@ select#sort {
 .gal-desc[data-zh="pending"] {
   opacity: 0.55;
 }
+
+/* 作品库：稻荷GAL 结果选择 */
+.gal-inari-picks {
+  margin: 4px 0 8px;
+}
+.gal-inari-pick {
+  cursor: pointer;
+  border: 1px solid rgba(255, 200, 120, 0.4);
+  background: rgba(255, 190, 90, 0.12);
+  color: inherit;
+  font: inherit;
+  font-size: 12px;
+  padding: 3px 9px;
+  border-radius: 999px;
+}
+.gal-inari-pick:hover {
+  background: rgba(255, 190, 90, 0.24);
+}
+.gal-sub {
+  margin: 14px 0 6px;
+  font-size: 13px;
+  font-weight: 600;
+  opacity: 0.85;
+}
