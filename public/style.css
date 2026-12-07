@@ -1511,3 +1511,50 @@ select#sort {
   font-size: 11.5px;
   opacity: 0.65;
 }
+
+/* 作品库：会社一览 */
+.gal-brand-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin: 2px 0 6px;
+}
+.gal-brand-panel {
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: rgba(255, 255, 255, 0.03);
+  border-radius: 10px;
+  padding: 10px 12px;
+  margin-bottom: 10px;
+}
+.gal-brand-group {
+  margin-bottom: 10px;
+}
+.gal-brand-group b {
+  display: block;
+  font-size: 12px;
+  opacity: 0.75;
+  margin-bottom: 6px;
+}
+.gal-brand-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.gal-brand-chip {
+  cursor: pointer;
+  border: 1px solid rgba(255, 210, 120, 0.35);
+  background: rgba(255, 200, 90, 0.1);
+  color: inherit;
+  font: inherit;
+  font-size: 12px;
+  padding: 4px 10px;
+  border-radius: 999px;
+}
+.gal-brand-chip:hover {
+  background: rgba(255, 200, 90, 0.22);
+}
+.gal-brand-chip.recent {
+  border-color: rgba(140, 220, 160, 0.4);
+  background: rgba(120, 220, 150, 0.12);
+}
