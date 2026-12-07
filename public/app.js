@@ -273,33 +273,53 @@
     return `<div class="brand-panel"><div class="brand-devs">${devs}<span class="brand-count">${(info.works || []).length} 部作品</span></div>${works ? '<div class="brand-works">' + works + '</div>' : ''}</div>`;
   }
 
-  async function toggleBrand(btn) {
-    const card = btn.closest('.card');
-    if (!card) return;
+  // 会社名解析队列（并发 3，避免一次打几十个 VNDB 请求）
+  const BRAND_Q = [];
+  let brandRunning = 0;
+  const BRAND_NAME_CACHE = new Map();
+
+  function pumpBrandQueue() {
+    while (brandRunning < 3 && BRAND_Q.length) {
+      const job = BRAND_Q.shift();
+      brandRunning++;
+      Promise.resolve()
+        .then(() => (window.szBrandLookup ? window.szBrandLookup(job.name) : null))
+        .then((info) => {
+          const dev = info && info.devs && info.devs[0] ? info.devs[0].name : '';
+          if (dev) {
+            BRAND_NAME_CACHE.set(job.name, dev);
+            job.btn.textContent = dev;
+            job.btn.dataset.brand = dev;
+            job.btn.title = '这家会社的全部作品';
+          } else {
+            job.btn.textContent = '会社（没查到）';
+          }
+        })
+        .catch(() => { job.btn.textContent = '会社'; })
+        .finally(() => { brandRunning--; setTimeout(pumpBrandQueue, 120); });
+    }
+  }
+
+  function queueBrandResolve(btn) {
     const name = btn.dataset.brand || '';
-    const line = card.querySelector('.brand-line');
-    if (!line) return;
-    const existing = line.querySelector('.brand-panel');
-    if (existing) {
-      existing.remove();
-      btn.textContent = '会社';
+    if (!name || btn.dataset.queued) return;
+    btn.dataset.queued = '1';
+    if (BRAND_NAME_CACHE.has(name)) {
+      btn.textContent = BRAND_NAME_CACHE.get(name);
+      btn.dataset.brand = BRAND_NAME_CACHE.get(name);
       return;
     }
-    btn.disabled = true;
-    btn.textContent = '查询中…';
-    try {
-      let info = BRAND_INFO_CACHE.get(name);
-      if (!info) {
-        info = await (window.szBrandLookup ? window.szBrandLookup(name) : Promise.resolve(null));
-        if (info) BRAND_INFO_CACHE.set(name, info);
-      }
-      line.insertAdjacentHTML('beforeend', brandPanelHTML(info));
-      btn.textContent = info && info.devs && info.devs.length ? '收起' : '会社（没查到）';
-    } catch {
-      btn.textContent = '会社';
-    } finally {
-      btn.disabled = false;
-    }
+    BRAND_Q.push({ btn, name });
+    pumpBrandQueue();
+  }
+
+  async function toggleBrand(btn) {
+    const name = btn.dataset.brand || '';
+    if (!name) return;
+    // 会社页在作品库里（App 内新一页），不跳浏览器、也不回到搜索
+    const galBtn = document.querySelector('.mode-btn[data-mode="galgame"]');
+    if (galBtn) galBtn.click();
+    if (window.szOpenBrand) window.szOpenBrand(name);
   }
 
   function renderList(append, from) {
@@ -320,6 +340,11 @@
       .join('');
     if (append) grid.insertAdjacentHTML('beforeend', html);
     else grid.innerHTML = html;
+
+    // 自动把「会社」按钮换成会社名（后台排队，点之前就已经显示好了）
+    if (grid) {
+      grid.querySelectorAll('.brand-chip').forEach((b) => queueBrandResolve(b));
+    }
 
     $('#empty').hidden = S.items.length > 0;
     $('#btn-more').hidden = S.finished || S.items.length === 0;
