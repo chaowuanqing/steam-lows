@@ -526,6 +526,10 @@
       })
       .then(function (data) {
         render(data);
+        // 图站没命中、模型也没给出作品 → 自动读台词去搜（不用再点按钮）
+        if (data && !(data.matches || []).length && !(data.vision && data.vision.work) && !data.limited) {
+          setTimeout(function () { runQuoteSearch(true); }, 200);
+        }
         if (data && !data.limited && fp && ((data.matches || []).length || (data.vision && data.vision.text))) {
           cachePut(fp, data);
         }
@@ -544,7 +548,7 @@
   }
 
   /** 用截图里的台词去搜：本地 ML Kit OCR → 挑最长的一句 → Bing/百度 */
-  function runQuoteSearch() {
+  function runQuoteSearch(auto) {
     var p = plugin();
     if (!p || !p.ocrImage) {
       setStatus('这一版没有 OCR 能力（要装新版 APK）', true);
