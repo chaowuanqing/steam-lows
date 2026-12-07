@@ -46,6 +46,102 @@
   var busy = false;
   var lastQuery = '';
 
+  // ---------- 中文名：会社 / 标签 / 类型 ----------
+  var ZH_BRANDS = {
+    yuzusoft: '柚子社', 'yuzu-soft': '柚子社', key: 'Key 社', nitroplus: '氮正',
+    alicesoft: 'A 社', eushully: '锷迫', 'saga planets': 'SAGA PLANETS',
+    minori: 'minori', frontwing: '前翼社', hooksoft: '钩子社', 'lump of sugar': '方糖社',
+    palette: '调色板社', sprite: 'Sprite', smee: 'SMEE', 'asa project': 'ASa Project',
+    madosoft: '窗子社', overdrive: 'OVERDRIVE', makura: '枕社', keroq: 'KeroQ',
+    'liar-soft': '骗子社', '5pb.': '5pb.', 'type-moon': '型月', windmill: '风车社',
+    navel: 'Navel', hulotte: '猫头鹰社', cuffs: 'Cuffs', august: '八月社',
+    'akatsuki works': '晓WORKS', clockup: 'CLOCKUP', 'innocent grey': '无垢之灰',
+    qruppo: 'Qruppo', chuablesoft: 'Chuable', applique: 'Applique', whirlpool: '漩涡社',
+    favorite: 'FAVORITE', "tone work's": "tone work's", shiravune: 'Shiravune',
+  };
+
+  /** 会社中文名：有官方/俗称就用，没有就原名称 */
+  function zhBrand(name) {
+    var raw = String(name || '').trim();
+    if (!raw) return '';
+    return ZH_BRANDS[raw.toLowerCase()] || raw;
+  }
+  window.szZhBrand = zhBrand;
+
+  var ZH_TAGS = {
+    'moe': '萌', 'yuri': '百合', 'guro': '猎奇', 'school life': '学园', 'romance': '恋爱',
+    'comedy': '喜剧', 'drama': '剧情', 'fantasy': '奇幻', 'science fiction': '科幻',
+    'mystery': '悬疑', 'horror': '恐怖', 'nukige': '拔作', 'nakige': '泣系',
+    'harem': '后宫', 'netorare': 'NTR', 'tsundere': '傲娇', 'yandere': '病娇',
+    'slice of life': '日常', 'female protagonist': '女主视角', 'male protagonist': '男主视角',
+    'multiple endings': '多结局', 'kinetic novel': '线性小说', 'imouto': '妹妹',
+    'older sister': '姐姐', 'childhood friend': '青梅竹马', 'teacher': '教师',
+    'idol': '偶像', 'music': '音乐', 'historical': '历史', 'war': '战争',
+    'military': '军事', 'vampire': '吸血鬼', 'ninja': '忍者', 'samurai': '武士',
+    'magic': '魔法', 'time travel': '时间旅行', 'revenge': '复仇', 'betrayal': '背叛',
+    'cute': '可爱', 'oyakodon': '母女', 'sisters': '姐妹', 'trap': '伪娘',
+    'loli': '萝莉', 'twins': '双胞胎', 'catgirl': '猫娘', 'maid': '女仆',
+    'swimsuit': '泳装', 'glasses': '眼镜', 'bloomers': '运动短裤', 'gothic': '哥特',
+    'detective': '侦探', 'food': '美食', 'sports': '运动', 'politics': '政治',
+    'tokusatsu': '特摄', 'sci-fi': '科幻', 'game': '游戏题材', 'miko': '巫女',
+    'sexual content': '成人向', 'adv': 'ADV', 'high school': '高中', 'middle school': '初中',
+    'fighting heroine': '战斗女主', 'sword combat': '剑戟', 'imouto-type heroine': '妹系女主',
+    'modern day japan': '现代日本', 'japanese-style setting': '和风', 'female heroine': '女主',
+    'male protagonist only': '纯男主', 'protagonist with a face': '有脸主角',
+    'wealthy heroine': '千金', 'tsundere heroine': '傲娇女主', 'yandere heroine': '病娇女主',
+    'childhood friend heroine': '青梅女主', 'teacher heroine': '教师女主',
+    'idol heroine': '偶像女主', 'catgirl heroine': '猫娘女主', 'monster girl': '怪物娘',
+    'magical girl': '魔法少女', 'demon girl': '恶魔娘', 'angel': '天使',
+    'school swimsuit': '死库水', 'uniform': '制服', 'maid heroine': '女仆',
+    'sisters': '姐妹', 'parent and child': '亲子', 'marriage': '婚姻',
+    'pure love story': '纯爱', 'love triangle': '三角恋', 'childhood promise': '儿时约定',
+    'tragedy': '悲剧', 'death of loved one': '角色死亡', 'amnesia': '失忆',
+    'time travel': '时间旅行', 'parallel world': '平行世界', 'isekai': '异世界',
+    'post-apocalypse': '末世', 'cyberpunk': '赛博朋克', 'steampunk': '蒸汽朋克',
+    'detective work': '推理', 'murder mystery': '凶案推理', 'serial killer': '连环杀手',
+    'ghost': '幽灵', 'youkai': '妖怪', 'shrine maiden': '巫女', 'onmyouji': '阴阳师',
+    'sword wielding protagonist': '用剑主角', 'gunfights': '枪战', 'martial arts': '武术',
+    'band': '乐队', 'idol group': '偶像团体', 'sports club': '运动社团',
+    'cooking': '料理', 'farming': '种田', 'management': '经营',
+    'multiple protagonists': '多主角', 'route branching': '分线', 'bad endings': '坏结局',
+    'happy ending': '好结局', 'no sexual content': '全年龄', 'all ages': '全年龄',
+    'voiced protagonist': '主角配音', 'partially voiced': '部分配音', 'only sexual content': '纯色情',
+    'short game': '短篇', 'long game': '长篇', 'episodic': '分章',
+    'reader protagonist': '读者视角', 'group of friends': '群像',
+    'japanese voice': '日配', 'chinese translation': '中文化', 'english translation': '英化',
+  };
+
+  /** 标签中文名：词典里有就用中文，没有就保留原名 */
+  function zhTag(name) {
+    var raw = String(name || '').trim();
+    if (!raw) return '';
+    var key = raw.toLowerCase();
+    if (ZH_TAGS[key]) return ZH_TAGS[key];
+    var m = /^(.+?)-type heroine$/.exec(key);
+    if (m) return (ZH_TAGS[m[1]] || m[1]) + '系女主';
+    m = /^(.+?) heroine$/.exec(key);
+    if (m) return (ZH_TAGS[m[1]] || m[1]) + '女主';
+    m = /^(.+?) protagonist$/.exec(key);
+    if (m) return (ZH_TAGS[m[1]] || m[1]) + '主角';
+    return raw;
+  }
+
+  // 能当「类型」展示的高层标签
+  var GENRE_KEYS = ['yuri', 'guro', 'nukige', 'nakige', 'moe', 'romance', 'harem', 'netorare',
+    'slice of life', 'school life', 'fantasy', 'science fiction', 'mystery', 'horror', 'comedy', 'drama'];
+
+  function genreTags(vn) {
+    var out = [];
+    (vn && vn.tags ? vn.tags : []).forEach(function (tg) {
+      var k = String(tg.name || '').toLowerCase();
+      if (GENRE_KEYS.indexOf(k) >= 0) {
+        var zh = ZH_TAGS[k] || tg.name;
+        if (out.indexOf(zh) < 0) out.push(zh);
+      }
+    });
+    return out.slice(0, 5);
+  }
+
   /** 官中名优先：VNDB titles 里的 zh-Hans / zh-Hant，其次日文原名，最后 title */
   function zhName(vn) {
     var list = (vn && vn.titles) || [];
@@ -1082,7 +1178,7 @@
     if (meta.length) html += '<p class="hint">' + esc(meta.join(' · ')) + '</p>';
     if (devList.length) {
       html += '<div class="gal-tags gal-dev-tags">' + devList.map(function (d) {
-        return '<button class="gal-tag gal-dev" type="button" data-dev="' + esc(d.id) + '" data-devname="' + esc(d.name) + '">会社 · ' + esc(d.name) + '</button>';
+        return '<button class="gal-tag gal-dev" type="button" data-dev="' + esc(d.id) + '" data-devname="' + esc(d.name) + '">会社 · ' + esc(zhBrand(d.name)) + '</button>';
       }).join('') + '</div>';
     }
     html += '</div></div>';
@@ -1099,10 +1195,21 @@
       html += '<div class="gal-section"><h4>简介</h4><p class="gal-desc">' + esc(desc).replace(/\n/g, '<br>') + '</p></div>';
     }
 
-    // 标签
+    // 类型（废萌 / 猎奇 / 百合 …）
+    var genres = genreTags(vn);
+    if (genres.length) {
+      html += '<div class="gal-section"><h4>类型</h4><div class="gal-tags gal-genres">' +
+        genres.map(function (g) { return '<span class="gal-tag gal-genre">' + esc(g) + '</span>'; }).join('') + '</div></div>';
+    }
+
+    // 标签（中文优先）
     if (tags.length) {
       html += '<div class="gal-section"><h4>标签</h4><div class="gal-tags">' +
-        tags.map(function (t) { return '<span class="gal-tag">' + esc(t) + '</span>'; }).join('') + '</div></div>';
+        tags.map(function (tg) {
+          var zh = zhTag(tg);
+          var same = zh === tg;
+          return '<span class="gal-tag" title="' + esc(tg) + '">' + esc(zh) + (same ? '' : '') + '</span>';
+        }).join('') + '</div></div>';
     }
 
     // 截图
