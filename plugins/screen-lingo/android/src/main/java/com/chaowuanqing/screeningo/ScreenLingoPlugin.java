@@ -479,6 +479,104 @@ public class ScreenLingoPlugin extends Plugin {
         }).start();
     }
 
+    private android.app.Dialog webDialog = null;
+
+    /** 在 App 内打开网页（浮层 WebView），不再跳系统浏览器 */
+    @PluginMethod
+    public void openWeb(PluginCall call) {
+        String url = call.getString("url", "");
+        String title = call.getString("title", "");
+        if (url == null || url.isEmpty()) {
+            call.reject("缺少 url");
+            return;
+        }
+        final String U = url;
+        final String T = title == null ? "" : title;
+        getActivity().runOnUiThread(() -> {
+            try {
+                if (webDialog != null && webDialog.isShowing()) {
+                    webDialog.dismiss();
+                    webDialog = null;
+                }
+                android.app.Dialog d = new android.app.Dialog(getActivity(), android.R.style.Theme_Black_NoTitleBar);
+                android.widget.LinearLayout root = new android.widget.LinearLayout(getActivity());
+                root.setOrientation(android.widget.LinearLayout.VERTICAL);
+                root.setBackgroundColor(0xFF10141C);
+
+                // 顶栏：返回 + 标题
+                android.widget.LinearLayout bar = new android.widget.LinearLayout(getActivity());
+                bar.setOrientation(android.widget.LinearLayout.HORIZONTAL);
+                bar.setBackgroundColor(0xFF151A24);
+                bar.setPadding(16, 24, 16, 24);
+                android.widget.TextView back = new android.widget.TextView(getActivity());
+                back.setText("← 关闭");
+                back.setTextColor(0xFF8CC6FF);
+                back.setTextSize(15);
+                back.setPadding(0, 0, 24, 0);
+                android.widget.TextView tv = new android.widget.TextView(getActivity());
+                tv.setText(T.isEmpty() ? "" : T);
+                tv.setTextColor(0xFFE6EDF7);
+                tv.setTextSize(14);
+                tv.setSingleLine(true);
+                tv.setEllipsize(android.text.TextUtils.TruncateAt.END);
+                android.widget.LinearLayout.LayoutParams lp = new android.widget.LinearLayout.LayoutParams(
+                        0, android.widget.LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+                bar.addView(back);
+                bar.addView(tv, lp);
+
+                final android.webkit.WebView wv = new android.webkit.WebView(getActivity());
+                wv.getSettings().setJavaScriptEnabled(true);
+                wv.getSettings().setDomStorageEnabled(true);
+                wv.getSettings().setLoadWithOverviewMode(true);
+                wv.getSettings().setUseWideViewPort(true);
+                wv.getSettings().setSupportZoom(true);
+                wv.getSettings().setBuiltInZoomControls(true);
+                wv.getSettings().setDisplayZoomControls(false);
+                wv.getSettings().setUserAgentString("Mozilla/5.0 (Linux; Android 12) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Mobile Safari/537.36");
+                wv.setWebViewClient(new android.webkit.WebViewClient() {
+                    @Override
+                    public boolean shouldOverrideUrlLoading(android.webkit.WebView view, String u2) {
+                        view.loadUrl(u2);
+                        return true;
+                    }
+                });
+
+                root.addView(bar);
+                root.addView(wv, new android.widget.LinearLayout.LayoutParams(
+                        android.widget.LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
+
+                final android.app.Dialog dd = d;
+                back.setOnClickListener(v -> {
+                    try { dd.dismiss(); } catch (Throwable ignored) {}
+                });
+                d.setContentView(root);
+                d.setOnDismissListener(di -> {
+                    try { wv.loadUrl("about:blank"); wv.destroy(); } catch (Throwable ignored) {}
+                    webDialog = null;
+                });
+                d.show();
+                webDialog = d;
+                wv.loadUrl(U);
+                JSObject ret = new JSObject();
+                ret.put("ok", true);
+                call.resolve(ret);
+            } catch (Throwable e) {
+                call.reject("打开网页失败：" + e.getMessage());
+            }
+        });
+    }
+
+    @PluginMethod
+    public void closeWeb(PluginCall call) {
+        getActivity().runOnUiThread(() -> {
+            try {
+                if (webDialog != null && webDialog.isShowing()) webDialog.dismiss();
+            } catch (Throwable ignored) {}
+            webDialog = null;
+            call.resolve(new JSObject().put("ok", true));
+        });
+    }
+
     /** 删除 / 停止一个下载 */
     @PluginMethod
     public void removeDownload(PluginCall call) {
