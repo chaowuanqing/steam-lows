@@ -37,7 +37,7 @@
 
   var VNDB = 'https://api.vndb.org/kana/vn';
   var SEARCH_FIELDS =
-    'id,title,alttitle,released,rating,votecount,image.url,developers{id,name},platforms,length_minutes';
+    'id,title,alttitle,titles{lang,title},released,rating,votecount,image.url,developers{id,name},platforms,length_minutes';
   var DETAIL_FIELDS =
     'id,title,alttitle,titles{lang,title,latin,official,main},description,image.url,screenshots{url},' +
     'released,rating,votecount,length_minutes,platforms,developers{id,name},' +
@@ -45,6 +45,19 @@
 
   var busy = false;
   var lastQuery = '';
+
+  /** 官中名优先：VNDB titles 里的 zh-Hans / zh-Hant，其次日文原名，最后 title */
+  function zhName(vn) {
+    var list = (vn && vn.titles) || [];
+    var zhHans = '', zhHant = '', ja = '';
+    for (var i = 0; i < list.length; i++) {
+      var lang = String(list[i].lang || '');
+      if (!zhHans && /^zh[-_]?hans/i.test(lang)) zhHans = list[i].title || '';
+      if (!zhHant && /^zh[-_]?hant/i.test(lang)) zhHant = list[i].title || '';
+      if (!ja && lang === 'ja') ja = list[i].title || '';
+    }
+    return { zh: zhHans || zhHant || '', ja: ja, main: zhHans || zhHant || ja || (vn && vn.title) || '' };
+  }
 
   function esc(s) {
     return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
@@ -462,7 +475,7 @@
       .filter(Boolean)
       .join(' · ');
     var img = vn.image && vn.image.url
-      ? '<img src="' + esc(vn.image.url) + '" alt="" loading="lazy">'
+      ? '<img decoding="async" loading="lazy" src="' + esc(vn.image.url) + '" alt="" loading="lazy">'
       : '<span class="brand-noimg">?</span>';
     return '<button class="brand-card" type="button" data-vn="' + esc(vn.id) + '">' +
       img +
@@ -804,10 +817,13 @@
         '<button class="gal-card" type="button" data-vn="' + esc(it.id) +
         '" data-title="' + esc(it.alttitle || it.title || '') + '" data-title2="' + esc(it.title || '') + '">' +
         (it.image && it.image.url
-          ? '<img src="' + esc(it.image.url) + '" alt="" loading="lazy">'
+          ? '<img decoding="async" loading="lazy" src="' + esc(it.image.url) + '" alt="" loading="lazy">'
           : '<span class="gal-noimg">?</span>') +
         '<span class="gal-card-body">' +
-        '<b>' + esc(it.title || it.alttitle || '') + '</b>' +
+        '<b>' + esc((function () {
+          var n = zhName(it);
+          return n.zh || it.title || it.alttitle || '';
+        })()) + '</b>' +
         (it.alttitle && it.alttitle !== it.title ? '<i>' + esc(it.alttitle) + '</i>' : '') +
         '<small>' +
         esc([dev, it.released || '', it.rating ? '评分 ' + Number(it.rating).toFixed(1) : ''].filter(Boolean).join(' · ')) +
@@ -884,7 +900,8 @@
       // 优先日文原名（main 标记不一定在日文上）
       if (!ja && titles[i].lang === 'ja') ja = titles[i].title;
     }
-    var mainTitle = ja || vn.title || '';
+    var zhOfficial = zhName(vn).zh;
+    var mainTitle = zhOfficial || ja || vn.title || '';
     var devList = vn.developers || [];
     var dev = devList.map(function (d) { return d.name; }).join('、');
     var tags = (vn.tags || [])
@@ -936,7 +953,7 @@
     // 截图
     if (shots.length) {
       html += '<div class="gal-section"><h4>截图</h4><div class="gal-shots">' +
-        shots.map(function (u) { return '<img src="' + esc(u) + '" alt="" loading="lazy">'; }).join('') + '</div></div>';
+        shots.map(function (u) { return '<img decoding="async" loading="lazy" src="' + esc(u) + '" alt="" loading="lazy">'; }).join('') + '</div></div>';
     }
 
     // 外链
