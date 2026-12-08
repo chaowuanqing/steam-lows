@@ -799,21 +799,33 @@
 
   /** 按类型列作品：先把中文类型换成 VNDB 标签 id，再查作品 */
   function openGenre(zh) {
+    snapshotList();
     var en = GENRE_EN[zh] || zh;
     if (brandPanel) brandPanel.hidden = true;
     detailEl.hidden = true;
     listEl.hidden = false;
     listEl.innerHTML = '<p class="hint">正在找「' + esc(zh) + '」类作品…</p>';
     setStatus('类型：' + zh);
-    fetch('https://api.vndb.org/kana/tag', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ filters: ['search', '=', en], fields: 'id,name', results: 3 }),
-    })
-      .then(function (r) { return r.json(); })
-      .then(function (j) {
-        var tag = (j && j.results && j.results[0]) || null;
-        if (!tag) throw new Error('VNDB 里没有这个标签');
+    function findTag(attempt) {
+      var name = attempt === 0 ? en : (attempt === 1 ? en.split(' ')[0] : zh);
+      return fetch('https://api.vndb.org/kana/tag', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ filters: ['search', '=', name], fields: 'id,name', results: 3 }),
+      })
+        .then(function (r) {
+          if (!r.ok) throw new Error('HTTP ' + r.status);
+          return r.json();
+        })
+        .then(function (j) {
+          var tag = (j && j.results && j.results[0]) || null;
+          if (tag) return tag;
+          if (attempt < 2) return findTag(attempt + 1);
+          throw new Error('VNDB 没有对应标签');
+        });
+    }
+    findTag(0)
+      .then(function (tag) {
         return fetch('https://api.vndb.org/kana/vn', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -981,13 +993,34 @@
   var brandOvMeta = document.getElementById('brand-ov-meta');
   var brandOvBack = document.getElementById('brand-ov-back');
 
+  // 打开子视图前保存作品库列表，返回时原样还原（避免下面残留上一次的结果）
+  var listSnapshot = null;
+
+  function snapshotList() {
+    if (!listEl) return;
+    listSnapshot = { html: listEl.innerHTML, status: statusEl ? statusEl.textContent : '' };
+  }
+
+  function restoreList() {
+    if (!listEl || !listSnapshot) return;
+    listEl.hidden = false;
+    listEl.innerHTML = listSnapshot.html;
+    if (statusEl) statusEl.textContent = listSnapshot.status;
+    listSnapshot = null;
+    // 还原后重新挂点击 + 价格懒加载
+    Array.prototype.forEach.call(listEl.querySelectorAll('[data-vn]'), function (b) {
+      b.addEventListener('click', function () { openDetail(b.getAttribute('data-vn')); });
+    });
+  }
+
   function openBrandOverlay(name) {
+    snapshotList();
     if (!brandOv) { showBrandView(true); return; }
     brandOv.hidden = false;
     if (brandOvTitle) brandOvTitle.textContent = zhBrand(name);
     if (brandOvMeta) brandOvMeta.textContent = '读取中…';
     if (brandOvList) brandOvList.innerHTML = '<p class="hint">正在读「' + esc(zhBrand(name)) + '」的作品…</p>';
-    if (window.szPushView) window.szPushView('brandOv', function () { brandOv.hidden = true; });
+    if (window.szPushView) window.szPushView('brandOv', function () { brandOv.hidden = true; restoreList(); });
     producerIdOf(name)
       .then(function (pid) {
         if (!pid) throw new Error('VNDB 里没找到这家会社');
@@ -1017,6 +1050,7 @@
     brandOvBack.addEventListener('click', function () {
       if (window.szGoBack) { window.szGoBack(); return; }
       if (brandOv) brandOv.hidden = true;
+      restoreList();
     });
   }
 
@@ -1500,8 +1534,44 @@
       });
     });
 
-    // 每张卡异步补一个人民币价格（用本站的 Steam 全库目录）
-    Array.prototype.forEach.call(listEl.querySelectorAll('.gal-card'), function (card) {
+    // 每张卡异步补一个人民币价格：只在卡片进入视口时才查（否则一次 40 个请求会卡好几秒）
+    function fillCardPrice(card) {
+      if (!card || card.dataset.priceDone) return;
+      card.dataset.priceDone = '1';
+      var names = [card.getAttribute('data-title'), card.getAttribute('data-title2')].filter(Boolean);
+      steamLookup(names)
+        .then(function (hit) {
+          var el = card.querySelector('.gal-card-price');
+          if (!el) return;
+          if (hit && hit.finalPrice > 0) {
+            el.textContent = money(hit.finalPrice);
+            el.title = 'Steam：' + hit.name;
+          } else {
+            el.textContent = '';
+            el.hidden = true;
+          }
+        })
+        .catch(function () {});
+    }
+
+    var cards = Array.prototype.slice.call(listEl.querySelectorAll('.gal-card'));
+    if (window.IntersectionObserver) {
+      var io = new IntersectionObserver(function (entries) {
+        entries.forEach(function (en) {
+          if (en.isIntersecting) {
+            io.unobserve(en.target);
+            fillCardPrice(en.target);
+          }
+        });
+      }, { rootMargin: '200px' });
+      cards.forEach(function (c) { io.observe(c); });
+      cards.slice(0, 4).forEach(fillCardPrice);
+    } else {
+      cards.slice(0, 8).forEach(fillCardPrice);
+    }
+
+    // eslint-disable-next-line no-unused-vars
+    Array.prototype.forEach.call([], function (card) {
       var names = [card.getAttribute('data-title'), card.getAttribute('data-title2')].filter(Boolean);
       steamLookup(names)
         .then(function (hit) {
