@@ -1468,7 +1468,11 @@
         });
         var patches = items.filter(function (x) { return x.category === 'patch'; }).slice(0, 2);
         if (!pick.length && !patches.length) {
-          box.innerHTML = '<p class="hint">真红小站里没搜到「' + esc(q) + '」。</p>';
+          var vars3 = siteQueryVariants(q);
+          var use2 = variant == null ? 0 : variant;
+          if (use2 + 1 < vars3.length) { renderShinnku(vars3[0], box, use2 + 1); return; }
+          box.innerHTML = '<p class="hint">真红小站里没搜到「' + esc(q) + '」(' + items.length + ' 条原始结果)。' +
+            '<a href="https://www.shinnku.com/search?q=' + encodeURIComponent(q) + '" target="_blank" rel="noopener">去站里搜</a></p>';
           return;
         }
         var html = '';
