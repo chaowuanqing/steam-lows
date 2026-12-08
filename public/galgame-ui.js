@@ -734,30 +734,77 @@
     } catch (e) {}
   }
 
+  /** 会社名 → VNDB producer id；带重试 + 兜底（用作品反查开发商） */
   function producerIdOf(name) {
-    var key = PRODUCER_ID_KEY + name;
+    var raw = String(name || '').trim();
+    if (!raw) return Promise.resolve(null);
+    var key = PRODUCER_ID_KEY + raw;
     try {
       var hit = localStorage.getItem(key);
       if (hit) return Promise.resolve(hit);
     } catch (e) {}
-    return fetch('https://api.vndb.org/kana/producer', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ filters: ['search', '=', name], fields: 'id,name', results: 5 }),
-    })
-      
-      .then(function (j) {
+
+    function save(id) {
+      try { localStorage.setItem(key, id); } catch (e) {}
+      return id;
+    }
+
+    function byProducer(n) {
+      return szJson('https://api.vndb.org/kana/producer', {
+        filters: ['search', '=', n],
+        fields: 'id,name',
+        results: 8,
+      }).then(function (j) {
         var list = (j && j.results) || [];
         var exact = null;
-        for (var i = 0; i < list.length; i++) {
-          if (String(list[i].name || '').toLowerCase() === name.toLowerCase()) { exact = list[i]; break; }
+        for (var k = 0; k < list.length; k++) {
+          if (String(list[k].name || '').toLowerCase() === n.toLowerCase()) { exact = list[k]; break; }
         }
         var picked = exact || list[0];
-        if (!picked) return null;
-        try { localStorage.setItem(key, picked.id); } catch (e) {}
-        return picked.id;
-      })
-      .catch(function () { return null; });
+        return picked ? picked.id : null;
+      });
+    }
+
+    // 兜底：拿同名作品的开发商
+    function byWork(n) {
+      return szJson(VNDB, { filters: ['search', '=', n], fields: 'id,title,developers{id,name}', results: 8 })
+        .then(function (j) {
+          var list = (j && j.results) || [];
+          var want = n.toLowerCase().replace(/[^a-z0-9]/g, '');
+          for (var k = 0; k < list.length; k++) {
+            var devs = list[k].developers || [];
+            for (var d = 0; d < devs.length; d++) {
+              var nm = String(devs[d].name || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+              if (nm === want) return devs[d].id;
+            }
+          }
+          // 没有完全同名的，就取第一条作品的第一个开发商
+          if (list[0] && list[0].developers && list[0].developers[0]) return list[0].developers[0].id;
+          return null;
+        });
+    }
+
+    var variants = [raw];
+    var stripped = raw.replace(/[\s·・]*(社|公司|工作室|制作组|团队)$/g, '').trim();
+    if (stripped && stripped !== raw) variants.push(stripped);
+    var latin = latinBrand(raw);
+    if (latin && variants.indexOf(latin) < 0) variants.push(latin);
+
+    function step(idx) {
+      if (idx >= variants.length) {
+        return byWork(raw).catch(function () { return null; }).then(function (id) {
+          return id ? save(id) : null;
+        });
+      }
+      return byProducer(variants[idx])
+        .then(function (id) {
+          if (id) return save(id);
+          return step(idx + 1);
+        })
+        .catch(function () { return step(idx + 1); });
+    }
+
+    return step(0).catch(function () { return null; });
   }
 
   /** 搜任意会社（VNDB producer 搜索） */
@@ -962,6 +1009,14 @@
     if (brandPanel) brandPanel.hidden = true;
   }
 
+  /** VNDB 图床国内慢 → 走中转代理（中转有缓存，第二张开始秒开） */
+  function imgProxy(url) {
+    url = String(url || '');
+    if (!/^https?:\/\//.test(url)) return url;
+    if (!/vndb\.org/.test(url)) return url;
+    return RELAY_BASE + '/api/img?u=' + encodeURIComponent(url);
+  }
+
   function brandWorkHTML(vn) {
     var zh = zhName(vn).zh;
     var title = zh || vn.title || vn.alttitle || '';
@@ -969,7 +1024,7 @@
       .filter(Boolean)
       .join(' · ');
     var img = vn.image && vn.image.url
-      ? '<img decoding="async" loading="lazy" src="' + esc(vn.image.url) + '" alt="" loading="lazy">'
+      ? '<img decoding="async" loading="lazy" src="' + esc(imgProxy(vn.image.url)) + '" alt="">'
       : '<span class="brand-noimg">?</span>';
     return '<button class="brand-card" type="button" data-vn="' + esc(vn.id) + '">' +
       img +
@@ -1599,7 +1654,7 @@
         '<button class="gal-card" type="button" data-vn="' + esc(it.id) +
         '" data-title="' + esc(it.alttitle || it.title || '') + '" data-title2="' + esc(it.title || '') + '">' +
         (it.image && it.image.url
-          ? '<img decoding="async" loading="lazy" src="' + esc(it.image.url) + '" alt="" loading="lazy">'
+          ? '<img decoding="async" loading="lazy" src="' + esc(imgProxy(it.image.url)) + '" alt="">'
           : '<span class="gal-noimg">?</span>') +
         '<span class="gal-card-body">' +
         '<b>' + esc((function () {
@@ -1736,7 +1791,7 @@
     var html = '';
 
     html += '<div class="gal-detail-head">';
-    if (vn.image && vn.image.url) html += '<img class="gal-cover" src="' + esc(vn.image.url) + '" alt="">';
+    if (vn.image && vn.image.url) html += '<img class="gal-cover" src="' + esc(imgProxy(vn.image.url)) + '" alt="">';
     html += '<div class="gal-detail-title">';
     html += '<h3>' + esc(mainTitle || vn.title || '') + '</h3>';
     if (zh && zh !== mainTitle) html += '<p class="gal-zh">' + esc(zh) + '</p>';
@@ -1802,7 +1857,7 @@
     // 截图
     if (shots.length) {
       html += '<div class="gal-section"><h4>截图</h4><div class="gal-shots">' +
-        shots.map(function (u) { return '<img decoding="async" loading="lazy" src="' + esc(u) + '" alt="" loading="lazy">'; }).join('') + '</div></div>';
+        shots.map(function (u) { return '<img decoding="async" loading="lazy" src="' + esc(imgProxy(u)) + '" alt="" loading="lazy">'; }).join('') + '</div></div>';
     }
 
     // 外链
