@@ -342,6 +342,16 @@
   window.szPopView = popView;
   window.szGoBack = function () { try { history.back(); } catch (e) { popView(); } };
 
+  // 手动关掉子页后，把历史栈也退回一格（但不再触发一次 popView）
+  var suppressPop = 0;
+  window.szSyncHistory = function () {
+    try {
+      if (!history.state || !history.state.szView) return;
+      suppressPop++;
+      history.back();
+    } catch (e) { suppressPop = Math.max(0, suppressPop - 1); }
+  };
+
   function anyModalOpen() {
     var ids = ['dl-modal', 'settings', 'modal'];
     for (var i = 0; i < ids.length; i++) {
@@ -388,6 +398,7 @@
   window.szAtRoot = function () { return views.length === 0 && !anyModalOpen() && mode === 'deals'; };
 
   window.addEventListener('popstate', function (e) {
+    if (suppressPop > 0) { suppressPop--; return; }
     var st = e && e.state ? e.state : null;
     // 1) 子页面（详情 / 会社页 / 下载中心）
     if (st && st.szView) {
@@ -399,7 +410,10 @@
       switchMode('deals', false);
       return;
     }
-    // 3) 已经在根上：什么都不做，让系统处理（Capacitor 会退出 App）
+    // 3) 浮层还开着（历史里没有对应状态）→ 直接关掉
+    var ov = document.getElementById('brand-overlay');
+    if (ov && !ov.hidden) { ov.hidden = true; return; }
+    // 4) 已经在根上：什么都不做，让系统处理（Capacitor 会退出 App）
   });
 
   // 页签点击：切到别的页签时压一格，这样返回键能退回雷达
