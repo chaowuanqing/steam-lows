@@ -185,19 +185,25 @@
 
   async function removeDownload(id) {
     var p = getPlug();
-    if (!p || !p.removeDownload) return;
     try {
-      await p.removeDownload({ id: String(id) });
-      refresh();
+      if (p && p.removeDownload) await p.removeDownload({ id: String(id) });
     } catch (e) {}
+    setTimeout(refresh, 300);
   }
 
   document.addEventListener('click', function (e) {
     var b = e.target.closest('[data-del]');
     if (!b) return;
     e.preventDefault();
+    e.stopPropagation();
+    var id = b.getAttribute('data-del');
+    // 先在界面上把这行去掉，避免「点了没反应」的观感
+    var row = b.closest('.dl-row');
+    if (row) row.style.opacity = '0.4';
     b.disabled = true;
-    removeDownload(b.getAttribute('data-del'));
+    removeDownload(id).then(function () {
+      if (row && row.parentNode) row.parentNode.removeChild(row);
+    });
   });
 
   function startPolling() {
@@ -215,13 +221,12 @@
     box.innerHTML = items.map(function (it) {
       var pct = it.total > 0 ? Math.min(100, Math.round((it.bytes / it.total) * 100)) : 0;
       var label = it.status === 8 ? '已完成' : it.status === 16 ? '失败' : it.status === 4 ? '已暂停' : (pct + '%');
-      var live = it.status === 1 || it.status === 2 || it.status === 4;
-      return '<div class="dl-row">' +
-        '<div class="dl-row-top"><b>' + esc(it.title || '文件') + '</b><span>' + esc(label) + '</span></div>' +
+      return '<div class="dl-row" data-row="' + esc(it.id) + '">' +
+        '<div class="dl-row-top"><b>' + esc(it.title || '文件') + '</b><span>' + esc(label) + '</span>' +
+        '<button class="dl-x" type="button" data-del="' + esc(it.id) + '" title="删除">×</button></div>' +
         '<div class="dl-track"><i style="width:' + (it.status === 8 ? 100 : (pct || 3)) + '%"></i></div>' +
-        '<div class="dl-row-sub">' + esc(fmtBytes(it.bytes)) + (it.total > 0 ? ' / ' + esc(fmtBytes(it.total)) : '') +
-        ' <button class="dl-del" type="button" data-del="' + esc(it.id) + '">' + (live ? '停止并删除' : '删除') + '</button>' +
-        '</div></div>';
+        '<div class="dl-row-sub">' + esc(fmtBytes(it.bytes)) + (it.total > 0 ? ' / ' + esc(fmtBytes(it.total)) : '') + '</div>' +
+        '</div>';
     }).join('');
   }
 
