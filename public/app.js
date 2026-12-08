@@ -277,6 +277,8 @@
 
   // 会社名解析队列（并发 3，避免一次打几十个 VNDB 请求）
   const BRAND_Q = [];
+const BRAND_LIMIT = 10;      // 一页最多解析 10 张卡的会社，避免把 VNDB 打到 429
+let brandJobs = 0;
   let brandRunning = 0;
   const BRAND_NAME_CACHE = new Map();
 
@@ -320,6 +322,9 @@
       btn.dataset.brand = BRAND_NAME_CACHE.get(name);
       return;
     }
+    // 一页最多解析 BRAND_LIMIT 张，剩下的保持「会社」不查（防止 VNDB 429）
+    if (brandJobs >= BRAND_LIMIT) return;
+    brandJobs++;
     BRAND_Q.push({ btn, name });
     pumpBrandQueue();
   }
@@ -332,6 +337,7 @@
   }
 
   function renderList(append, from) {
+    if (!append) brandJobs = 0;
     const grid = $('#grid');
     if (!append) grid.innerHTML = '';
     const start = append ? Math.max(0, Number(from) || 0) : 0;
