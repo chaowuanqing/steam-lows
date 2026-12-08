@@ -265,7 +265,7 @@
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ tags: batch }),
       })
-        .then(function (r) { return r.json(); })
+        
         .then(function (j) { tagZhPut(j && j.map); })
         .catch(function () {});
     }, 200);
@@ -336,6 +336,42 @@
     else page.hidden = true;
   });
 
+  // ---------- 带重试的 JSON 请求（VNDB 有频率限制，429 会返回纯文本） ----------
+  var szJsonQueue = 0;
+
+  function szJson(url, body, tries) {
+    tries = tries == null ? 2 : tries;
+    return fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body || {}),
+    })
+      .then(function (r) {
+        return r.text().then(function (txt) {
+          if (r.status === 429 || /Too Many Requests/i.test(txt.slice(0, 40))) {
+            if (tries > 0) {
+              return new Promise(function (res) { setTimeout(res, 1200 + Math.random() * 800); })
+                .then(function () { return szJson(url, body, tries - 1); });
+            }
+            throw new Error('VNDB 请求太频繁，请稍等几秒再试');
+          }
+          if (!r.ok) throw new Error('HTTP ' + r.status);
+          try {
+            return JSON.parse(txt);
+          } catch (e) {
+            throw new Error('VNDB 返回异常：' + txt.slice(0, 30));
+          }
+        });
+      })
+      .catch(function (e) {
+        if (tries > 0 && /fetch|network|Failed/i.test(String(e && e.message))) {
+          return new Promise(function (res) { setTimeout(res, 800); })
+            .then(function () { return szJson(url, body, tries - 1); });
+        }
+        throw e;
+      });
+  }
+
   // ---------- VNDB ----------
   function vndb(query) {
     var body = {
@@ -344,14 +380,7 @@
       sort: 'searchrank',
       results: 10,
     };
-    return fetch(VNDB, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(body),
-    }).then(function (r) {
-      if (!r.ok) throw new Error('VNDB HTTP ' + r.status);
-      return r.json();
-    });
+    return szJson(VNDB, body);
   }
 
   // ---- 模糊搜索：原标题 / 去符号 / 全半角 / 拆词，逐个试 ----
@@ -380,20 +409,13 @@
   }
 
   function vndbSearchRaw(query, limit) {
-    return fetch(VNDB, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
+    return szJson(VNDB, {
         filters: ['search', '=', query],
         fields: SEARCH_FIELDS,
         sort: 'searchrank',
         results: limit || 10,
-      }),
-    })
-      .then(function (r) {
-        if (!r.ok) throw new Error('VNDB HTTP ' + r.status);
-        return r.json();
       })
+      
       .then(function (j) { return (j && j.results) || []; });
   }
 
@@ -434,27 +456,18 @@
 
   /** 按角色名找作品：先搜角色，再列出登场作品 */
   function vndbByCharacter(q) {
-    return fetch('https://api.vndb.org/kana/character', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ filters: ['search', '=', q], fields: 'id,name', results: 3 }),
-    })
-      .then(function (r) { return r.json(); })
+    return szJson('https://api.vndb.org/kana/character', { filters: ['search', '=', q], fields: 'id,name', results: 3 })
       .then(function (j) {
         var ch = (j && j.results && j.results[0]) || null;
         if (!ch) return [];
-        return fetch(VNDB, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
+        return szJson(VNDB, {
             filters: ['character', '=', ['id', '=', ch.id]],
             fields: SEARCH_FIELDS,
             sort: 'rating',
             reverse: true,
             results: 20,
-          }),
-        })
-          .then(function (r) { return r.json(); })
+          })
+          
           .then(function (j2) {
             var list = (j2 && j2.results) || [];
             list.forEach(function (it) { it._q = q; it._byCharacter = ch.name; });
@@ -466,21 +479,14 @@
 
   /** 按会社（开发商）拿全部作品 */
   function vndbByDeveloper(devId, limit) {
-    return fetch(VNDB, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
+    return szJson(VNDB, {
         filters: ['developer', '=', ['id', '=', devId]],
         fields: SEARCH_FIELDS,
         sort: 'rating',
         reverse: true,
         results: limit || 40,
-      }),
-    })
-      .then(function (r) {
-        if (!r.ok) throw new Error('VNDB HTTP ' + r.status);
-        return r.json();
       })
+      
       .then(function (j) { return (j && j.results) || []; });
   }
 
@@ -549,15 +555,8 @@
   function vndbDetail(id) {
     var cached = vnCacheGet(id);
     if (cached) return Promise.resolve(cached);
-    return fetch(VNDB, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ filters: ['id', '=', id], fields: DETAIL_FIELDS, results: 1 }),
-    })
-      .then(function (r) {
-        if (!r.ok) throw new Error('VNDB HTTP ' + r.status);
-        return r.json();
-      })
+    return szJson(VNDB, { filters: ['id', '=', id], fields: DETAIL_FIELDS, results: 1 })
+      
       .then(function (j) {
         var vn = (j.results && j.results[0]) || null;
         if (vn) vnCachePut(id, vn);
@@ -746,7 +745,7 @@
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ filters: ['search', '=', name], fields: 'id,name', results: 5 }),
     })
-      .then(function (r) { return r.json(); })
+      
       .then(function (j) {
         var list = (j && j.results) || [];
         var exact = null;
@@ -773,7 +772,7 @@
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ filters: ['search', '=', q], fields: 'id,name,original', results: 12 }),
     })
-      .then(function (r) { return r.json(); })
+      
       .then(function (j) {
         var list = (j && j.results) || [];
         if (!list.length) { box.innerHTML = '<p class="hint">VNDB 里没搜到「' + esc(q) + '」。</p>'; return; }
@@ -798,51 +797,79 @@
   };
 
   /** 按类型列作品：先把中文类型换成 VNDB 标签 id，再查作品 */
+  /** 类型也开新界面（复用会社浮层，不留在搜索框那一页） */
+  var GENRE_OVERLAY_SEQ = 0;
+
   function openGenre(zh) {
-    snapshotList();
     var en = GENRE_EN[zh] || zh;
-    if (brandPanel) brandPanel.hidden = true;
-    detailEl.hidden = true;
-    listEl.hidden = false;
-    listEl.innerHTML = '<p class="hint">正在找「' + esc(zh) + '」类作品…</p>';
-    setStatus('类型：' + zh);
+    var seq = ++GENRE_OVERLAY_SEQ;
+    snapshotList();
+    if (!brandOv) { return openGenreInline(zh); }
+    brandOv.hidden = false;
+    if (brandOvTitle) brandOvTitle.textContent = '类型 · ' + zh;
+    if (brandOvMeta) brandOvMeta.textContent = '读取中…';
+    if (brandOvList) brandOvList.innerHTML = '<p class="hint">正在找「' + esc(zh) + '」类作品…</p>';
+    if (window.szPushView) window.szPushView('genreOv', function () { brandOv.hidden = true; restoreList(); });
+
     function findTag(attempt) {
-      var name = attempt === 0 ? en : (attempt === 1 ? en.split(' ')[0] : zh);
-      return fetch('https://api.vndb.org/kana/tag', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ filters: ['search', '=', name], fields: 'id,name', results: 3 }),
-      })
-        .then(function (r) {
-          if (!r.ok) throw new Error('HTTP ' + r.status);
-          return r.json();
-        })
+      var name = attempt === 0 ? en : (attempt === 1 ? String(en).split(' ')[0] : zh);
+      return szJson('https://api.vndb.org/kana/tag', { filters: ['search', '=', name], fields: 'id,name', results: 3 })
         .then(function (j) {
           var tag = (j && j.results && j.results[0]) || null;
           if (tag) return tag;
           if (attempt < 2) return findTag(attempt + 1);
-          throw new Error('VNDB 没有对应标签');
+          throw new Error('VNDB 里没有「' + zh + '」对应的标签');
         });
     }
+
     findTag(0)
       .then(function (tag) {
-        return fetch('https://api.vndb.org/kana/vn', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            filters: ['tag', '=', tag.id],
-            fields: SEARCH_FIELDS,
-            sort: 'rating',
-            reverse: true,
-            results: 40,
-          }),
-        })
-          .then(function (r) { return r.json(); })
-          .then(function (j2) {
-            var list = (j2 && j2.results) || [];
-            renderList(list);
-            setStatus('「' + zh + '」共 ' + list.length + ' 部' + (list.length >= 40 ? '（显示前 40 部）' : ''));
+        return szJson(VNDB, {
+          filters: ['tag', '=', tag.id],
+          fields: SEARCH_FIELDS,
+          sort: 'rating',
+          reverse: true,
+          results: 40,
+        });
+      })
+      .then(function (j) {
+        if (seq !== GENRE_OVERLAY_SEQ) return;
+        var list = (j && j.results) || [];
+        if (brandOvMeta) brandOvMeta.textContent = '共 ' + list.length + ' 部' + (list.length >= 40 ? '（前 40 部，按评分）' : '（按评分）');
+        if (!brandOvList) return;
+        brandOvList.innerHTML = list.length
+          ? '<div class="brand-grid">' + list.map(brandWorkHTML).join('') + '</div>'
+          : '<p class="hint">这个类型下没找到作品。</p>';
+        Array.prototype.forEach.call(brandOvList.querySelectorAll('[data-vn]'), function (b) {
+          b.addEventListener('click', function () {
+            brandOv.hidden = true;
+            openDetail(b.getAttribute('data-vn'));
           });
+        });
+      })
+      .catch(function (e) {
+        if (seq !== GENRE_OVERLAY_SEQ) return;
+        if (brandOvMeta) brandOvMeta.textContent = '';
+        if (brandOvList) brandOvList.innerHTML = '<p class="hint warn">读类型失败：' + esc(e.message || e) + '</p>';
+      });
+  }
+
+  /** 没有浮层时的退路：仍然写进作品库列表 */
+  function openGenreInline(zh) {
+    var en = GENRE_EN[zh] || zh;
+    listEl.hidden = false;
+    listEl.innerHTML = '<p class="hint">正在找「' + esc(zh) + '」类作品…</p>';
+    setStatus('类型：' + zh);
+    szJson('https://api.vndb.org/kana/tag', { filters: ['search', '=', en], fields: 'id,name', results: 3 })
+      .then(function (j) {
+        var tag = (j && j.results && j.results[0]) || null;
+        if (!tag) throw new Error('没有对应标签');
+        return szJson(VNDB, { filters: ['tag', '=', tag.id], fields: SEARCH_FIELDS, sort: 'rating', reverse: true, results: 40 });
+      })
+      .then(function (j2) {
+        var list = (j2 && j2.results) || [];
+        renderList(list);
+        setStatus('「' + zh + '」共 ' + list.length + ' 部');
       })
       .catch(function (e) {
         listEl.innerHTML = '';
@@ -1137,10 +1164,7 @@
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ parent: '/', keywords: keyword, scope: 0, page: 1, per_page: 20 }),
     })
-      .then(function (r) {
-        if (!r.ok) throw new Error('HTTP ' + r.status);
-        return r.json();
-      })
+      
       .then(function (j) {
         var list = (j && j.data && j.data.content) || [];
         return list.filter(function (x) { return x && !x.is_dir && x.name; });
@@ -1181,7 +1205,7 @@
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ path: path }),
     })
-      .then(function (r) { return r.json(); })
+      
       .then(function (j) {
         var d = (j && j.data) || {};
         return d.raw_url || '';
@@ -1262,7 +1286,7 @@
     } catch (e) {}
     var url = RELAY_BASE + '/api/steamdesc?appid=' + encodeURIComponent(appid);
     return fetch(url)
-      .then(function (r) { return r.json(); })
+      
       .then(function (j) {
         var d = String((j && (j.short_description || j.detailed_description)) || '').trim();
         try { localStorage.setItem(key, d); } catch (e) {}
@@ -1315,7 +1339,7 @@
     if (!box || !q) return;
     box.innerHTML = '<p class="hint">正在查真红小站…</p>';
     fetch(RELAY_BASE + '/api/shinnku?q=' + encodeURIComponent(q))
-      .then(function (r) { return r.json(); })
+      
       .then(function (j) {
         if (j && j.error) throw new Error(j.error);
         var items = (j && j.items) || [];
@@ -1449,7 +1473,7 @@
     box.innerHTML = '<p class="hint">正在查稻荷GAL…</p>';
     var url = RELAY_BASE + '/api/inari?q=' + encodeURIComponent(q);
     fetch(url)
-      .then(function (r) { return r.json(); })
+      
       .then(function (j) {
         if (j && j.error) throw new Error(j.error);
         if (!j || !j.results || !j.results.length) {
@@ -1474,7 +1498,7 @@
             if (!id || !itemsBox) return;
             itemsBox.innerHTML = '<p class="hint">读取资源…</p>';
             fetch(RELAY_BASE + '/api/inari?id=' + encodeURIComponent(id))
-              .then(function (r) { return r.json(); })
+              
               .then(function (d) {
                 itemsBox.innerHTML = inariItemsHtml(d);
                 bindInariDownloads(itemsBox);
