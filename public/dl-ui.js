@@ -453,8 +453,10 @@
   function boot() {
     var btn = document.getElementById('dl-open');
     if (btn) btn.addEventListener('click', openCenter);
-    var close = document.querySelector('[data-close-dl]');
-    if (close) close.addEventListener('click', closeCenter);
+    // 关闭按钮 + 遮罩都要绑（之前只绑了第一个，正好是遮罩，所以 × 没反应）
+    Array.prototype.forEach.call(document.querySelectorAll('[data-close-dl]'), function (el) {
+      el.addEventListener('click', closeCenter);
+    });
     var setDir = document.getElementById('dl-set-dir');
     if (setDir) {
       setDir.addEventListener('click', async function () {
