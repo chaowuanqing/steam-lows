@@ -591,7 +591,7 @@ public class ScreenLingoPlugin extends Plugin {
                     .getString(KEY_SAF_HISTORY, "");
             if (raw == null || raw.isEmpty()) return;
             for (String line : raw.split("\n")) {
-                String[] p = line.split("\|", 5);
+                String[] p = line.split("\\|", 5);
                 if (p.length < 5) continue;
                 SAF_NAME.put(p[0], p[1]);
                 SAF_STATE.put(p[0], new long[]{Long.parseLong(p[2]), Long.parseLong(p[3]), Long.parseLong(p[4])});
