@@ -1807,3 +1807,28 @@ select#sort {
   overflow-y: auto;
   padding: 12px 14px 40px;
 }
+
+/* 下载中心：每行右侧的删除 ×（像系统下载管理器） */
+.dl-row-top {
+  position: relative;
+  padding-right: 34px;
+}
+.dl-x {
+  position: absolute;
+  right: 0;
+  top: -2px;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.06);
+  color: #cfd8e6;
+  font-size: 17px;
+  line-height: 1;
+  cursor: pointer;
+}
+.dl-x:hover {
+  background: rgba(255, 90, 90, 0.18);
+  border-color: rgba(255, 90, 90, 0.4);
+  color: #ff9b9b;
+}
