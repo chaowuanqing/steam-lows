@@ -847,6 +847,9 @@
   /** 类型也开新界面（复用会社浮层，不留在搜索框那一页） */
   var GENRE_OVERLAY_SEQ = 0;
 
+  /** 类型也开新界面：100 一页 + 加载更多 */
+  var GENRE_OVERLAY_SEQ = 0;
+
   function openGenre(zh) {
     var en = GENRE_EN[zh] || zh;
     var seq = ++GENRE_OVERLAY_SEQ;
@@ -871,28 +874,33 @@
 
     findTag(0)
       .then(function (tag) {
-        return szJson(VNDB, {
-          filters: ['tag', '=', tag.id],
-          fields: SEARCH_FIELDS,
-          sort: 'rating',
-          reverse: true,
-          results: 40,
-        });
-      })
-      .then(function (j) {
-        if (seq !== GENRE_OVERLAY_SEQ) return;
-        var list = (j && j.results) || [];
-        if (brandOvMeta) brandOvMeta.textContent = '共 ' + list.length + ' 部' + (list.length >= 40 ? '（前 40 部，按评分）' : '（按评分）');
-        if (!brandOvList) return;
-        brandOvList.innerHTML = list.length
-          ? '<div class="brand-grid">' + list.map(brandWorkHTML).join('') + '</div>'
-          : '<p class="hint">这个类型下没找到作品。</p>';
-        Array.prototype.forEach.call(brandOvList.querySelectorAll('[data-vn]'), function (b) {
-          b.addEventListener('click', function () {
-            brandOv.hidden = true;
-            openDetail(b.getAttribute('data-vn'));
+        var all = [];
+        var hasMore = true;
+        function loadPage(page) {
+          return szJson(VNDB, {
+            filters: ['tag', '=', tag.id],
+            fields: SEARCH_FIELDS,
+            sort: 'rating',
+            reverse: true,
+            results: 100,
+            page: page,
+          }).then(function (j) {
+            if (seq !== GENRE_OVERLAY_SEQ) return;
+            var list = (j && j.results) || [];
+            hasMore = list.length === 100;
+            all = all.concat(list);
+            if (brandOvMeta) brandOvMeta.textContent = '共 ' + all.length + ' 部' + (hasMore ? '（还有更多）' : '');
+            fillBrandWorks(all, brandOvList, brandOvMeta, {
+              hasMore: hasMore,
+              onMore: function () {
+                loadPage(Math.floor(all.length / 100) + 1).catch(function (e) {
+                  if (brandOvList) brandOvList.insertAdjacentHTML('beforeend', '<p class="hint warn">加载失败：' + esc(e.message || e) + '</p>');
+                });
+              },
+            });
           });
-        });
+        }
+        return loadPage(1);
       })
       .catch(function (e) {
         if (seq !== GENRE_OVERLAY_SEQ) return;
@@ -1136,6 +1144,22 @@
     });
   }
 
+  /** 往浮层里铺一页作品，并挂上「加载更多」 */
+  function fillBrandWorks(list, box, metaEl, pager) {
+    if (!box) return;
+    var html = '<div class="brand-grid">' + list.map(brandWorkHTML).join('') + '</div>';
+    if (pager && pager.hasMore) html += '<button class="brand-ov-more" type="button" id="brand-more">加载更多（每页 100 部）</button>';
+    box.innerHTML = html;
+    Array.prototype.forEach.call(box.querySelectorAll('[data-vn]'), function (b) {
+      b.addEventListener('click', function () {
+        if (brandOv) brandOv.hidden = true;
+        openDetail(b.getAttribute('data-vn'));
+      });
+    });
+    var more = box.querySelector('#brand-more');
+    if (more && pager && pager.onMore) more.addEventListener('click', function () { more.disabled = true; more.textContent = '加载中…'; pager.onMore(); });
+  }
+
   function openBrandOverlay(name) {
     snapshotList();
     if (!brandOv) { showBrandView(true); return; }
@@ -1144,24 +1168,36 @@
     if (brandOvMeta) brandOvMeta.textContent = '读取中…';
     if (brandOvList) brandOvList.innerHTML = '<p class="hint">正在读「' + esc(zhBrand(name)) + '」的作品…</p>';
     if (window.szPushView) window.szPushView('brandOv', function () { brandOv.hidden = true; restoreList(); });
+
     producerIdOf(name)
       .then(function (pid) {
-        if (!pid) throw new Error('VNDB 里没找到这家会社');
-        return vndbByDeveloper(pid, 60);
-      })
-      .then(function (list) {
-        list = list || [];
-        if (brandOvMeta) brandOvMeta.textContent = '共 ' + list.length + ' 部' + (list.length >= 60 ? '（前 60 部，按评分）' : '（按评分）');
-        if (!brandOvList) return;
-        brandOvList.innerHTML = list.length
-          ? '<div class="brand-grid">' + list.map(brandWorkHTML).join('') + '</div>'
-          : '<p class="hint">这家会社在 VNDB 上没有作品。</p>';
-        Array.prototype.forEach.call(brandOvList.querySelectorAll('[data-vn]'), function (b) {
-          b.addEventListener('click', function () {
-            brandOv.hidden = true;
-            openDetail(b.getAttribute('data-vn'));
+        if (!pid) throw new Error('VNDB 里没找到这家会社：' + esc(zhBrand(name)));
+        var all = [];
+        var hasMore = true;
+        function loadPage(page) {
+          return szJson(VNDB, {
+            filters: ['developer', '=', ['id', '=', pid]],
+            fields: SEARCH_FIELDS,
+            sort: 'rating',
+            reverse: true,
+            results: 100,
+            page: page,
+          }).then(function (j) {
+            var list = (j && j.results) || [];
+            hasMore = list.length === 100;
+            all = all.concat(list);
+            if (brandOvMeta) brandOvMeta.textContent = '共 ' + all.length + ' 部' + (hasMore ? '（还有更多）' : '');
+            fillBrandWorks(all, brandOvList, brandOvMeta, {
+              hasMore: hasMore,
+              onMore: function () {
+                loadPage(Math.floor(all.length / 100) + 1).catch(function (e) {
+                  if (brandOvList) brandOvList.insertAdjacentHTML('beforeend', '<p class="hint warn">加载失败：' + esc(e.message || e) + '</p>');
+                });
+              },
+            });
           });
-        });
+        }
+        return loadPage(1);
       })
       .catch(function (e) {
         if (brandOvMeta) brandOvMeta.textContent = '';
