@@ -930,7 +930,7 @@
     setStatus('会社：' + name);
     producerIdOf(name)
       .then(function (pid) {
-        if (!pid) throw new Error('VNDB 里没找到这家会社');
+        if (!pid) throw new Error('VNDB 里没找到这家会社：' + esc(zhBrand(name)));
         return vndbByDeveloper(pid, 40);
       })
       .then(function (list) {
@@ -977,8 +977,49 @@
       '</button>';
   }
 
+  /** 把「枕社」这种中文/俗称换回 VNDB 里的拉丁名；换不到就原样返回 */
+  var ZH2LATIN = null;
+  function buildZh2Latin() {
+    if (ZH2LATIN) return ZH2LATIN;
+    ZH2LATIN = {};
+    var keys = Object.keys(ZH_BRANDS);
+    for (var i = 0; i < keys.length; i++) {
+      var zh = String(ZH_BRANDS[keys[i]] || '').trim();
+      if (!zh) continue;
+      ZH2LATIN[zh] = keys[i];                    // 归一化键
+    }
+    // 常见别名
+    ZH2LATIN['柚子社'] = ZH2LATIN['柚子社'] || 'yuzusoft';
+    ZH2LATIN['窗子社'] = ZH2LATIN['窗子社'] || 'madosoft';
+    ZH2LATIN['枕社'] = ZH2LATIN['枕社'] || 'makura';
+    return ZH2LATIN;
+  }
+
+  /** 中文名 → 拉丁原名；能反查就返回拉丁名，否则原样 */
+  function latinBrand(name) {
+    var raw = String(name || '').trim();
+    if (!raw) return '';
+    if (!/[\u4e00-\u9fff]/.test(raw)) return raw;
+    var map = buildZh2Latin();
+    var hit = map[raw];
+    if (!hit) {
+      // 「N+ 氮正」这种带前缀的也试一下
+      var keys = Object.keys(map);
+      for (var i = 0; i < keys.length; i++) {
+        if (raw.indexOf(keys[i]) >= 0 || keys[i].indexOf(raw) >= 0) { hit = map[keys[i]]; break; }
+      }
+    }
+    if (!hit) return raw;
+    // 归一化键还原不了原文，用 BRAND_LIST / 词典找原名
+    var list = typeof BRAND_LIST !== 'undefined' ? BRAND_LIST : [];
+    for (var k = 0; k < list.length; k++) {
+      if (normBrand(list[k]) === hit) return list[k];
+    }
+    return raw;
+  }
+
   function openBrand(name) {
-    name = String(name || '').trim();
+    name = latinBrand(String(name || '').trim());
     if (!name) return;
     pushRecentBrand(name);
     openBrandOverlay(name);
@@ -1075,9 +1116,13 @@
 
   if (brandOvBack) {
     brandOvBack.addEventListener('click', function () {
-      if (window.szGoBack) { window.szGoBack(); return; }
+      // 先直接关（最可靠）；再让历史栈对齐，防止下次返回多退一层
       if (brandOv) brandOv.hidden = true;
       restoreList();
+      try {
+        if (window.szPopView) window.szPopView();
+        if (window.szSyncHistory) window.szSyncHistory();
+      } catch (e) {}
     });
   }
 
@@ -1335,8 +1380,24 @@
     return Promise.resolve({ ok: true, fallback: true });
   }
 
-  function renderShinnku(q, box) {
+  /** 站点搜索用的标题变体：千恋＊万花 → 千恋万花 / 千恋万花 Senren */
+  function siteQueryVariants(q) {
+    var out = [];
+    function add(v) {
+      v = String(v || '').replace(/[＊*☆★\u3000]/g, '').replace(/\s+/g, ' ').trim();
+      if (v && out.indexOf(v) < 0) out.push(v);
+    }
+    add(q);
+    add(String(q).replace(/[（(【\[].*?[）)】\]]/g, ''));
+    add(String(q).split(/[／\/·・\-–—]/)[0]);
+    return out.slice(0, 3);
+  }
+
+  function renderShinnku(q, box, variant) {
     if (!box || !q) return;
+    var vars = siteQueryVariants(q);
+    var use = variant == null ? 0 : variant;
+    q = vars[use] || q;
     box.innerHTML = '<p class="hint">正在查真红小站…</p>';
     fetch(RELAY_BASE + '/api/shinnku?q=' + encodeURIComponent(q))
       
@@ -1468,15 +1529,18 @@
     });
   }
 
-  function renderInari(q, box) {
+  function renderInari(q, box, variant) {
     if (!box) return;
+    if (variant == null) variant = 0;
+    var vars = siteQueryVariants(q);
+    q = vars[variant] || q;
     box.innerHTML = '<p class="hint">正在查稻荷GAL…</p>';
     var url = RELAY_BASE + '/api/inari?q=' + encodeURIComponent(q);
     fetch(url)
-      
       .then(function (j) {
         if (j && j.error) throw new Error(j.error);
         if (!j || !j.results || !j.results.length) {
+          if (variant + 1 < vars.length) { renderInari(vars[0], box, variant + 1); return; }
           box.innerHTML = '<p class="hint">稻荷GAL 里没搜到「' + esc(q) + '」。' +
             '<a href="https://inarigal.com/?search=' + encodeURIComponent(q) + '" target="_blank" rel="noopener">去站里搜</a></p>';
           return;
