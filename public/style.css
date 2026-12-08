@@ -1838,3 +1838,37 @@ select#sort {
   border-color: rgba(255, 90, 90, 0.4);
   color: #ff9b9b;
 }
+
+/* 会社网格固定两列：不允许横向溢出、不允许左右滑 */
+.brand-ov-body {
+  overflow-x: hidden;
+  overscroll-behavior-x: none;
+}
+.brand-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  width: 100%;
+  max-width: 100%;
+  overflow: hidden;
+}
+.brand-grid > * {
+  min-width: 0;
+  max-width: 100%;
+}
+.brand-card img {
+  width: 100%;
+  max-width: 100%;
+  display: block;
+}
+.brand-ov-more {
+  display: block;
+  width: 100%;
+  margin: 16px 0 8px;
+  padding: 10px;
+  border-radius: 10px;
+  border: 1px solid rgba(140, 190, 255, 0.3);
+  background: rgba(120, 170, 255, 0.1);
+  color: inherit;
+  font-size: 14px;
+}
