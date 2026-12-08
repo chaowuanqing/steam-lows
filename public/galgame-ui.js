@@ -1503,6 +1503,16 @@
           }
         });
         var patches = items.filter(function (x) { return x.category === 'patch'; }).slice(0, 2);
+
+        // 分类字段缺失/对不上时，按文件名自己挑，保证「有结果就一定看得到文件」
+        if (!pick.length && items.length) {
+          for (var k = 0; k < items.length && pick.length < 3; k++) {
+            var cand = items[k];
+            if (!cand || !cand.url) continue;
+            cand.category = cand.category || 'auto';
+            pick.push(cand);
+          }
+        }
         if (!pick.length && !patches.length) {
           var vars3 = siteQueryVariants(q);
           var use2 = variant == null ? 0 : variant;
@@ -1511,10 +1521,10 @@
             '<a href="https://www.shinnku.com/search?q=' + encodeURIComponent(q) + '" target="_blank" rel="noopener">去站里搜</a></p>';
           return;
         }
-        var html = '';
+        var html = '<p class="hint" style="margin:2px 0 6px">真红小站命中 ' + items.length + ' 条</p>';
         pick.forEach(function (it) {
           html += '<div class="gal-file">' +
-            '<span class="gal-file-tag">' + esc(SHINNKU_LABEL[it.category] || it.category) + '</span>' +
+            '<span class="gal-file-tag">' + esc(SHINNKU_LABEL[it.category] || (typeof classifyFileName === 'function' ? classifyFileName(it.name) : '文件')) + '</span>' +
             '<span class="gal-file-name">' + esc(it.name) + '</span>' +
             '<span class="gal-file-size">' + esc(it.size) + '</span>' +
             '<button class="btn primary gal-file-btn" type="button" data-dl="1">下载</button>' +
@@ -1955,11 +1965,23 @@
         '<div class="tr-actions">' +
         '<a class="btn ghost" href="https://store.steampowered.com/app/' + esc(hit.appid) + '" target="_blank" rel="noopener">Steam 商店</a>' +
         '<button class="btn" type="button" id="gal-jump-radar" data-name="' + esc(hit.name) + '">雷达里看史低</button>' +
+        '<button class="btn primary" type="button" id="gal-jump-dl">⬇ 下载游戏文件</button>' +
         '</div>';
       var jump = document.getElementById('gal-jump-radar');
       if (jump) {
         jump.addEventListener('click', function () {
           if (window.szGotoRadar) window.szGotoRadar(jump.getAttribute('data-name'));
+        });
+      }
+      var jumpDl = document.getElementById('gal-jump-dl');
+      if (jumpDl) {
+        jumpDl.addEventListener('click', function () {
+          var sec = detailEl.querySelector('.gal-dl-section') || document.getElementById('gal-shinnku');
+          if (sec) {
+            var top = sec.getBoundingClientRect().top + window.scrollY - 60;
+            window.scrollTo({ top: top, behavior: 'smooth' });
+          }
+          setStatus('往下就是可下载的游戏文件');
         });
       }
 
