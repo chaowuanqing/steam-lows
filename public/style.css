@@ -1872,3 +1872,23 @@ select#sort {
   color: inherit;
   font-size: 14px;
 }
+
+/* 功能自检 */
+.st-actions { display: flex; gap: 8px; margin: 10px 0; }
+.st-list { display: flex; flex-direction: column; gap: 6px; max-height: 55vh; overflow-y: auto; }
+.st-row {
+  display: grid;
+  grid-template-columns: 14px 1fr;
+  gap: 2px 8px;
+  align-items: start;
+  padding: 8px 10px;
+  border-radius: 9px;
+  background: rgba(255, 255, 255, 0.04);
+  font-size: 13px;
+}
+.st-row small { grid-column: 2; font-size: 11px; color: #8b96a8; word-break: break-all; }
+.st-dot {
+  width: 9px; height: 9px; border-radius: 50%; margin-top: 5px;
+}
+.st-dot.ok { background: #4ade80; }
+.st-dot.bad { background: #ff6b6b; }
