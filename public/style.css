@@ -1695,7 +1695,10 @@ select#sort {
 .dl-track i { display: block; height: 100%; background: linear-gradient(90deg, #4f9dff, #7be495); }
 .dl-row-sub { font-size: 11px; opacity: 0.7; }
 .sz-dlg-mask {
-  position: fixed; inset: 0; z-index: 9999; background: rgba(0, 0, 0, 0.55);
+  position: fixed; top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0; z-index: 9999; background: rgba(0, 0, 0, 0.55);
   display: flex; align-items: center; justify-content: center; padding: 20px;
 }
 .sz-dlg {
@@ -1784,7 +1787,10 @@ select#sort {
 /* 会社独立浮层（从雷达/作品库都能打开，不切页签） */
 .brand-overlay {
   position: fixed;
-  inset: 0;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
   z-index: 300;
   background: #10141c;
   display: flex;
