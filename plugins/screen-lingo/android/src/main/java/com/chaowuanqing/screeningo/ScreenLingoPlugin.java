@@ -420,6 +420,7 @@ public class ScreenLingoPlugin extends Plugin {
         final String id = "saf-" + System.currentTimeMillis();
         SAF_STATE.put(id, new long[]{0, -1, 0});
         SAF_NAME.put(id, fileName);
+        persistSaf();
         JSObject ret = new JSObject();
         ret.put("ok", true);
         ret.put("id", id);
@@ -468,9 +469,11 @@ public class ScreenLingoPlugin extends Plugin {
                 }
                 out.flush();
                 SAF_STATE.put(id, new long[]{done, total == -1 ? done : total, 1});
+                persistSaf();
                 notifyProgress(fileName, done, total);
             } catch (Throwable e) {
                 SAF_STATE.put(id, new long[]{0, -1, 2});
+                persistSaf();
             } finally {
                 try { if (out != null) out.close(); } catch (Throwable ignored) {}
                 try { if (in != null) in.close(); } catch (Throwable ignored) {}
@@ -577,6 +580,39 @@ public class ScreenLingoPlugin extends Plugin {
         });
     }
 
+    private static final String KEY_SAF_HISTORY = "safHistory";
+    private static boolean safHydrated = false;
+
+    private void hydrateSaf() {
+        if (safHydrated) return;
+        safHydrated = true;
+        try {
+            String raw = getContext().getSharedPreferences(PREF_DL, android.content.Context.MODE_PRIVATE)
+                    .getString(KEY_SAF_HISTORY, "");
+            if (raw == null || raw.isEmpty()) return;
+            for (String line : raw.split("\n")) {
+                String[] p = line.split("\|", 5);
+                if (p.length < 5) continue;
+                SAF_NAME.put(p[0], p[1]);
+                SAF_STATE.put(p[0], new long[]{Long.parseLong(p[2]), Long.parseLong(p[3]), Long.parseLong(p[4])});
+            }
+        } catch (Throwable ignored) {}
+    }
+
+    private void persistSaf() {
+        try {
+            StringBuilder sb = new StringBuilder();
+            for (java.util.Map.Entry<String, long[]> e : SAF_STATE.entrySet()) {
+                long[] st = e.getValue();
+                String nm = SAF_NAME.containsKey(e.getKey()) ? SAF_NAME.get(e.getKey()) : "file";
+                sb.append(e.getKey()).append('|').append(nm.replace("|", "_"))
+                  .append('|').append(st[0]).append('|').append(st[1]).append('|').append(st[2]).append('\n');
+            }
+            getContext().getSharedPreferences(PREF_DL, android.content.Context.MODE_PRIVATE)
+                    .edit().putString(KEY_SAF_HISTORY, sb.toString()).apply();
+        } catch (Throwable ignored) {}
+    }
+
     /** 删除 / 停止一个下载 */
     @PluginMethod
     public void removeDownload(PluginCall call) {
@@ -585,8 +621,24 @@ public class ScreenLingoPlugin extends Plugin {
         try {
             if (id.startsWith("saf-")) {
                 SAF_CANCEL.add(id);
+                String nm = SAF_NAME.get(id);
                 SAF_STATE.remove(id);
                 SAF_NAME.remove(id);
+                persistSaf();
+                // 删掉已经下到文件夹里的文件
+                if (nm != null) {
+                    try {
+                        String tree = getTreeUri();
+                        if (tree != null && !tree.isEmpty()) {
+                            androidx.documentfile.provider.DocumentFile dir =
+                                    androidx.documentfile.provider.DocumentFile.fromTreeUri(getContext(), android.net.Uri.parse(tree));
+                            if (dir != null) {
+                                androidx.documentfile.provider.DocumentFile f2 = dir.findFile(nm);
+                                if (f2 != null) f2.delete();
+                            }
+                        }
+                    } catch (Throwable ignored) {}
+                }
                 JSObject ret = new JSObject();
                 ret.put("ok", true);
                 call.resolve(ret);
@@ -626,6 +678,7 @@ public class ScreenLingoPlugin extends Plugin {
     @PluginMethod
     public void listDownloads(PluginCall call) {
         try {
+            hydrateSaf();
             android.app.DownloadManager dm = (android.app.DownloadManager)
                     getContext().getSystemService(android.content.Context.DOWNLOAD_SERVICE);
             if (dm == null) {
@@ -665,7 +718,7 @@ public class ScreenLingoPlugin extends Plugin {
             for (java.util.Map.Entry<String, long[]> e : SAF_STATE.entrySet()) {
                 long[] st = e.getValue();
                 JSObject o = new JSObject();
-                o.put("id", Math.abs(e.getKey().hashCode()));
+                o.put("id", e.getKey());   // 保持 "saf-..." 原键，删除时才对得上
                 o.put("title", SAF_NAME.containsKey(e.getKey()) ? SAF_NAME.get(e.getKey()) : "文件");
                 o.put("status", st[2] == 1 ? 8 : (st[2] == 2 ? 16 : 1));
                 o.put("bytes", st[0]);
