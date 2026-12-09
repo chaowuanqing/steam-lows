@@ -110,6 +110,14 @@
       add('真红小站文件', false, String(e && e.message || e));
     }
 
+    // 9b. 稻荷GAL（和上面同一个中转，顺手一起测）
+    try {
+      var r6 = await withTimeout(fetch(RELAY + '/api/inari?q=' + encodeURIComponent('CLANNAD')).then(function (r) { return r.json(); }), 15000, '稻荷GAL');
+      add('稻荷GAL 结果', !!(r6 && r6.results && r6.results.length), ((r6 && r6.results && r6.results.length) || 0) + ' 个结果');
+    } catch (e) {
+      add('稻荷GAL 结果', false, String(e && e.message || e));
+    }
+
     // 10. 样式能力
     var insetOk = false;
     try { insetOk = CSS.supports('inset', '0'); } catch (e) {}

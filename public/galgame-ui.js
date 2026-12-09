@@ -217,6 +217,18 @@
     'short game': '短篇', 'long game': '长篇', 'episodic': '分章',
     'reader protagonist': '读者视角', 'group of friends': '群像',
     'japanese voice': '日配', 'chinese translation': '中文化', 'english translation': '英化',
+    'built-in walkthrough': '内置攻略', 'unlockable epilogue': '可解锁尾声', 'curse': '诅咒',
+    'multiple route mystery': '多路线谜团', 'sex with protagonist only': '仅主角性描写',
+    'multiple ending songs': '多结局歌曲', 'kinetic novel': '线性小说', 'otome game': '乙女游戏',
+    'love triangle': '三角恋', 'educational': '教育', 'gamer protagonist': '玩家主角',
+    'nakige': '泣系', 'utsuge': '郁系', 'denpa': '电波', 'chuunibyou': '中二',
+    'cross-dressing': '伪娘', 'gender bender': '性别转换', 'bodyswap': '换身',
+    'arranged marriage': '联姻', 'royalty': '王族', 'fantasy world': '幻想世界',
+    'university': '大学', 'workplace': '职场', 'hospital': '医院', 'village': '乡村',
+    'city life': '都市', 'summer': '夏天', 'winter': '冬天', 'beach': '海边',
+    'festival': '祭典', 'trips': '旅行', 'food': '美食', 'music club': '音乐社团',
+    'ghost protagonist': '幽灵主角', 'amnesiac protagonist': '失忆主角',
+    'multiple ending songs': '多结局歌曲', 'only sexual content': '纯色情',
   };
 
   /** 标签中文名：词典里有就用中文，没有就保留原名 */
@@ -265,7 +277,7 @@
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ tags: batch }),
       })
-        
+        .then(function (r) { return r.json(); })
         .then(function (j) { tagZhPut(j && j.map); })
         .catch(function () {});
     }, 200);
@@ -633,88 +645,78 @@
   }
 
   // ---------- 会社一览（不用搜索） ----------
+  // 会社一览：只收 galgame 会社（CAPCOM / SEGA / 光荣 / Spike Chunsoft 这类综合发行商已剔除），
+  // 顺序按「国内玩家熟悉程度」排，热门在前。新增会社前先用 VNDB producer 搜一下能不能查到作品。
   var BRAND_LIST = [
-    'NITRO PLUS',
-    'Alice Soft',
-    'Key',
-    'TYPE-MOON',
-    'Frontwing',
-    'Yuzusoft',
-    'Palette',
-    'Innocent Grey',
-    'OVERDRIVE',
-    'Makura',
-    'sprite',
-    'Lump of Sugar',
-    'HOOKSOFT',
-    'SAGA PLANETS',
-    'SMEE',
-    'ASa Project',
-    'Madosoft',
-    'Eushully',
-    'AUGUST',
-    'minori',
-    'Navel',
-    'CIRCUS',
-    'Purple software',
-    'Qruppo',
-    'tone work\'s',
-    'KeroQ',
-    'Liar-soft',
-    'CLOCKUP',
-    'FAVORITE',
-    'Hulotte',
-    'Windmill',
-    'ALcot',
-    'MOONSTONE',
-    'PULLTOP',
-    'NITRO CHiRAL',
-    '07th Expansion',
-    'NEKO WORKs',
-    'Leaf',
-    'AQUAPLUS',
-    'Laplacian',
-    'AKABEiSOFT2',
-    'Otomate',
-    'âge',
-    'Cuffs',
-    'Applique',
-    'Whirlpool',
-    'BaseSon',
-    'Black Cyc',
-    'Fuguriya',
-    'ChuableSoft',
-    'MAGES.',
-    'CAPCOM Co., Ltd.',
-    'Spike Chunsoft Co., Ltd.',
+    "Key",
+    "TYPE-MOON",
+    "Yuzusoft",
+    "NITRO PLUS",
+    "Alice Soft",
+    "Frontwing",
+    "Palette",
+    "sprite",
+    "Makura",
+    "AUGUST",
+    "SAGA PLANETS",
+    "Purple software",
+    "SMEE",
+    "ASa Project",
+    "Madosoft",
+    "Lump of Sugar",
+    "HOOKSOFT",
+    "Navel",
+    "CIRCUS",
+    "minori",
+    "Qruppo",
+    "Eushully",
+    "Innocent Grey",
+    "OVERDRIVE",
+    "CLOCKUP",
+    "FAVORITE",
+    "Hulotte",
+    "ALcot",
+    "MOONSTONE",
+    "PULLTOP",
+    "KeroQ",
+    "Liar-soft",
+    "07th Expansion",
+    "NEKO WORKs",
+    "Leaf",
+    "AQUAPLUS",
+    "Laplacian",
+    "AKABEiSOFT2",
+    "âge",
+    "Cuffs",
+    "Applique",
+    "Whirlpool",
+    "BaseSon",
+    "NITRO CHiRAL",
+    "Black Cyc",
+    "Fuguriya",
+    "ChuableSoft",
+    "Windmill",
+    "tone work's",
     "light",
-    "Chunsoft Co., Ltd.",
     "Team Baldrhead",
     "Azarashi Soft",
     "raiL-soft",
     "Waffle",
     "Holicworks Co., Ltd.",
     "Milk Factory",
-    "Koei Tecmo Holdings Co., Ltd.",
-    "SEGA",
-    "HuneX",
     "GIGA",
-    "ILLUSION",
+    "Escu:de",
     "Kogado Studio",
     "Hibiki Works",
     "Argonauts",
-    "Escu:de",
     "Nekoneko Soft",
     "Softhouse Seal",
-    "TGL",
     "Rune",
     "Playm",
     "Silky's",
-    "Troll",
     "Kurumi",
-    "Nina",
     "Strikes",
-    "Gungnir",
+    "MAGES.",
   ];
   var BRAND_OPEN_KEY = 'steam-lows.brandOpen';
   var PRODUCER_ID_KEY = 'steam-lows.producerId:';
@@ -819,7 +821,7 @@
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ filters: ['search', '=', q], fields: 'id,name,original', results: 12 }),
     })
-      
+      .then(function (r) { return r.json(); })
       .then(function (j) {
         var list = (j && j.results) || [];
         if (!list.length) { box.innerHTML = '<p class="hint">VNDB 里没搜到「' + esc(q) + '」。</p>'; return; }
@@ -835,23 +837,49 @@
       .catch(function (e) { box.innerHTML = '<p class="hint warn">搜索失败：' + esc(e.message || e) + '</p>'; });
   }
 
-  var GENRE_LIST = ['废萌', '拔作', '猎奇', '百合', '纯爱', '泣系', '后宫', 'NTR', '日常', '学园', '奇幻', '科幻', '悬疑', '恐怖', '喜剧', '剧情'];
+  var GENRE_LIST = ['纯爱', '废萌', '拔作', '泣系', '百合', '后宫', 'NTR', '猎奇', '日常', '学园', '奇幻', '科幻', '悬疑', '恐怖', '喜剧', '剧情'];
+  // 中文类型 → VNDB 标签 id（多个 id = 同时满足）。
+  // 以前是按英文名去搜标签，VNDB 根本没有「Moe」这个标签，所以「废萌」必然报错；这里改成写死 id。
+  var GENRE_TAGS = {
+    '纯爱': ['g96'],            // Romance
+    '废萌': ['g96', 'g104'],    // Romance + Comedy（VNDB 没有 Moe 标签，用恋爱喜剧近似）
+    '拔作': ['g214'],           // Nukige
+    '泣系': ['g596'],           // Nakige
+    '百合': ['g97'],            // Girl x Girl Romance
+    '后宫': ['g434'],           // Harem Ending
+    'NTR': ['g513'],            // Netorare
+    '猎奇': ['g162'],           // Guro
+    '日常': ['g454'],           // Slice of Life
+    '学园': ['g47'],            // School
+    '奇幻': ['g2'],             // Fantasy
+    '科幻': ['g105'],           // Science Fiction
+    '悬疑': ['g19'],            // Mystery
+    '恐怖': ['g7'],             // Horror
+    '喜剧': ['g104'],           // Comedy
+    '剧情': ['g147'],           // Drama
+  };
   var GENRE_EN = {
-    '废萌': 'Moe', '拔作': 'Nukige', '猎奇': 'Guro', '百合': 'Yuri', '纯爱': 'Romance',
-    '泣系': 'Nakige', '后宫': 'Harem', 'NTR': 'Netorare', '日常': 'Slice of Life',
-    '学园': 'School Life', '奇幻': 'Fantasy', '科幻': 'Science Fiction', '悬疑': 'Mystery',
+    '纯爱': 'Romance', '废萌': 'Romance', '拔作': 'Nukige', '泣系': 'Nakige', '百合': 'Yuri',
+    '后宫': 'Harem', 'NTR': 'Netorare', '猎奇': 'Guro', '日常': 'Slice of Life',
+    '学园': 'School', '奇幻': 'Fantasy', '科幻': 'Science Fiction', '悬疑': 'Mystery',
     '恐怖': 'Horror', '喜剧': 'Comedy', '剧情': 'Drama',
   };
 
-  /** 按类型列作品：先把中文类型换成 VNDB 标签 id，再查作品 */
-  /** 类型也开新界面（复用会社浮层，不留在搜索框那一页） */
-  var GENRE_OVERLAY_SEQ = 0;
+  /** 把标签 id 列表拼成 VNDB 过滤条件（多个就是 AND） */
+  function genreFilter(ids) {
+    var list = (ids || []).filter(Boolean);
+    if (!list.length) return null;
+    if (list.length === 1) return ['tag', '=', list[0]];
+    return ['and'].concat(list.map(function (id) { return ['tag', '=', id]; }));
+  }
 
-  /** 类型也开新界面：100 一页 + 加载更多 */
+  /** 按类型列作品：先把中文类型换成 VNDB 标签 id，再查作品 */
+  /** 类型也开新界面（复用会社浮层）：100 一页 + 加载更多 */
   var GENRE_OVERLAY_SEQ = 0;
 
   function openGenre(zh) {
     var en = GENRE_EN[zh] || zh;
+    var fixed = GENRE_TAGS[zh] || null;
     var seq = ++GENRE_OVERLAY_SEQ;
     snapshotList();
     if (!brandOv) { return openGenreInline(zh); }
@@ -861,24 +889,30 @@
     if (brandOvList) brandOvList.innerHTML = '<p class="hint">正在找「' + esc(zh) + '」类作品…</p>';
     if (window.szPushView) window.szPushView('genreOv', function () { brandOv.hidden = true; restoreList(); });
 
-    function findTag(attempt) {
-      var name = attempt === 0 ? en : (attempt === 1 ? String(en).split(' ')[0] : zh);
-      return szJson('https://api.vndb.org/kana/tag', { filters: ['search', '=', name], fields: 'id,name', results: 3 })
-        .then(function (j) {
-          var tag = (j && j.results && j.results[0]) || null;
-          if (tag) return tag;
-          if (attempt < 2) return findTag(attempt + 1);
-          throw new Error('VNDB 里没有「' + zh + '」对应的标签');
-        });
+    // 有写死的标签 id 就直接用；没有才按名字去 VNDB 搜（兜底）
+    function resolveFilter() {
+      var f = genreFilter(fixed);
+      if (f) return Promise.resolve(f);
+      function findTag(attempt) {
+        var name = attempt === 0 ? en : (attempt === 1 ? String(en).split(' ')[0] : zh);
+        return szJson('https://api.vndb.org/kana/tag', { filters: ['search', '=', name], fields: 'id,name', results: 3 })
+          .then(function (j) {
+            var tag = (j && j.results && j.results[0]) || null;
+            if (tag) return genreFilter([tag.id]);
+            if (attempt < 2) return findTag(attempt + 1);
+            throw new Error('VNDB 里没有「' + zh + '」对应的标签');
+          });
+      }
+      return findTag(0);
     }
 
-    findTag(0)
-      .then(function (tag) {
+    resolveFilter()
+      .then(function (tagFilter) {
         var all = [];
         var hasMore = true;
         function loadPage(page) {
           return szJson(VNDB, {
-            filters: ['tag', '=', tag.id],
+            filters: tagFilter,
             fields: SEARCH_FIELDS,
             sort: 'rating',
             reverse: true,
@@ -905,21 +939,28 @@
       .catch(function (e) {
         if (seq !== GENRE_OVERLAY_SEQ) return;
         if (brandOvMeta) brandOvMeta.textContent = '';
-        if (brandOvList) brandOvList.innerHTML = '<p class="hint warn">读类型失败：' + esc(e.message || e) + '</p>';
+        if (brandOvList) brandOvList.innerHTML = '<p class="hint warn">读类型失败：' + esc(e.message || e) +
+          '<br><span class="hint">换个类型试试；如果是网络问题，过一会儿再点一次。</span></p>';
       });
   }
 
   /** 没有浮层时的退路：仍然写进作品库列表 */
   function openGenreInline(zh) {
     var en = GENRE_EN[zh] || zh;
+    var fixedFilter = genreFilter(GENRE_TAGS[zh]);
     listEl.hidden = false;
     listEl.innerHTML = '<p class="hint">正在找「' + esc(zh) + '」类作品…</p>';
     setStatus('类型：' + zh);
-    szJson('https://api.vndb.org/kana/tag', { filters: ['search', '=', en], fields: 'id,name', results: 3 })
-      .then(function (j) {
-        var tag = (j && j.results && j.results[0]) || null;
-        if (!tag) throw new Error('没有对应标签');
-        return szJson(VNDB, { filters: ['tag', '=', tag.id], fields: SEARCH_FIELDS, sort: 'rating', reverse: true, results: 40 });
+    (fixedFilter
+      ? Promise.resolve(fixedFilter)
+      : szJson('https://api.vndb.org/kana/tag', { filters: ['search', '=', en], fields: 'id,name', results: 3 })
+          .then(function (j) {
+            var tag = (j && j.results && j.results[0]) || null;
+            if (!tag) throw new Error('没有对应标签');
+            return genreFilter([tag.id]);
+          }))
+      .then(function (filter) {
+        return szJson(VNDB, { filters: filter, fields: SEARCH_FIELDS, sort: 'rating', reverse: true, results: 40 });
       })
       .then(function (j2) {
         var list = (j2 && j2.results) || [];
@@ -938,7 +979,7 @@
       GENRE_LIST.map(function (g) {
         return '<button class="gal-brand-chip" type="button" data-genre="' + esc(g) + '">' + esc(g) + '</button>';
       }).join('') + '</div></div>' +
-      '<p class="hint">类型来自 VNDB 标签，按评分排序，最多 40 部。</p>';
+      '<p class="hint">类型来自 VNDB 标签，按评分排序；每页 100 部，可以点「加载更多」。</p>';
     brandPanel.innerHTML = html;
     Array.prototype.forEach.call(brandPanel.querySelectorAll('[data-genre]'), function (b) {
       b.addEventListener('click', function () { openGenre(b.getAttribute('data-genre')); });
@@ -1300,7 +1341,7 @@
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ parent: '/', keywords: keyword, scope: 0, page: 1, per_page: 20 }),
     })
-      
+      .then(function (r) { return r.json(); })
       .then(function (j) {
         var list = (j && j.data && j.data.content) || [];
         return list.filter(function (x) { return x && !x.is_dir && x.name; });
@@ -1341,7 +1382,7 @@
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ path: path }),
     })
-      
+      .then(function (r) { return r.json(); })
       .then(function (j) {
         var d = (j && j.data) || {};
         return d.raw_url || '';
@@ -1422,7 +1463,7 @@
     } catch (e) {}
     var url = RELAY_BASE + '/api/steamdesc?appid=' + encodeURIComponent(appid);
     return fetch(url)
-      
+      .then(function (r) { return r.json(); })
       .then(function (j) {
         var d = String((j && (j.short_description || j.detailed_description)) || '').trim();
         try { localStorage.setItem(key, d); } catch (e) {}
@@ -1475,23 +1516,33 @@
   function siteQueryVariants(q) {
     var out = [];
     function add(v) {
-      v = String(v || '').replace(/[＊*☆★\u3000]/g, '').replace(/\s+/g, ' ').trim();
+      v = String(v || '')
+        .replace(/[＊*☆★×✕✖・･:：'"”“]/g, '')     // 千恋＊万花 → 千恋万花
+        .replace(/\u3000/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim();
       if (v && out.indexOf(v) < 0) out.push(v);
     }
+    // 只留汉字/假名/字母数字：不管标题里塞了什么符号，都能还原成站里存的名字
+    function bare(v) {
+      return String(v || '').replace(/[^\u3040-\u30ff\u4e00-\u9fffA-Za-z0-9]/g, '');
+    }
     add(q);
+    add(bare(q));
     add(String(q).replace(/[（(【\[].*?[）)】\]]/g, ''));
-    add(String(q).split(/[／\/·・\-–—]/)[0]);
-    return out.slice(0, 3);
+    add(String(q).split(/[／\/·・\-–—〜～]/)[0]);
+    return out.slice(0, 4);
   }
 
   function renderShinnku(q, box, variant) {
     if (!box || !q) return;
-    var vars = siteQueryVariants(q);
+    var orig = q;
+    var vars = siteQueryVariants(orig);
     var use = variant == null ? 0 : variant;
-    q = vars[use] || q;
+    q = vars[use] || orig;
     box.innerHTML = '<p class="hint">正在查真红小站…</p>';
     fetch(RELAY_BASE + '/api/shinnku?q=' + encodeURIComponent(q))
-      
+      .then(function (r) { return r.json(); })
       .then(function (j) {
         if (j && j.error) throw new Error(j.error);
         var items = (j && j.items) || [];
@@ -1514,9 +1565,7 @@
           }
         }
         if (!pick.length && !patches.length) {
-          var vars3 = siteQueryVariants(q);
-          var use2 = variant == null ? 0 : variant;
-          if (use2 + 1 < vars3.length) { renderShinnku(vars3[0], box, use2 + 1); return; }
+          if (use + 1 < vars.length) { renderShinnku(orig, box, use + 1); return; }
           box.innerHTML = '<p class="hint">真红小站里没搜到「' + esc(q) + '」(' + items.length + ' 条原始结果)。' +
             '<a href="https://www.shinnku.com/search?q=' + encodeURIComponent(q) + '" target="_blank" rel="noopener">去站里搜</a></p>';
           return;
@@ -1637,15 +1686,17 @@
   function renderInari(q, box, variant) {
     if (!box) return;
     if (variant == null) variant = 0;
-    var vars = siteQueryVariants(q);
-    q = vars[variant] || q;
+    var orig = q;
+    var vars = siteQueryVariants(orig);
+    q = vars[variant] || orig;
     box.innerHTML = '<p class="hint">正在查稻荷GAL…</p>';
     var url = RELAY_BASE + '/api/inari?q=' + encodeURIComponent(q);
     fetch(url)
+      .then(function (r) { return r.json(); })
       .then(function (j) {
         if (j && j.error) throw new Error(j.error);
         if (!j || !j.results || !j.results.length) {
-          if (variant + 1 < vars.length) { renderInari(vars[0], box, variant + 1); return; }
+          if (variant + 1 < vars.length) { renderInari(orig, box, variant + 1); return; }
           box.innerHTML = '<p class="hint">稻荷GAL 里没搜到「' + esc(q) + '」。' +
             '<a href="https://inarigal.com/?search=' + encodeURIComponent(q) + '" target="_blank" rel="noopener">去站里搜</a></p>';
           return;
@@ -1667,7 +1718,7 @@
             if (!id || !itemsBox) return;
             itemsBox.innerHTML = '<p class="hint">读取资源…</p>';
             fetch(RELAY_BASE + '/api/inari?id=' + encodeURIComponent(id))
-              
+              .then(function (r) { return r.json(); })
               .then(function (d) {
                 itemsBox.innerHTML = inariItemsHtml(d);
                 bindInariDownloads(itemsBox);
@@ -1692,6 +1743,8 @@
 
   // ---------- 渲染 ----------
   function renderList(items) {
+    // 详情页可能把列表藏起来了（openDetail），这里统一放出来，避免搜完还是一片空白
+    if (listEl) listEl.hidden = false;
     if (!items.length) {
       listEl.innerHTML = '<p class="hint">没搜到。试试日文原名、英文名，或者 VNDB ID（例如 v19073）。</p>';
       detailEl.hidden = true;
@@ -1803,9 +1856,19 @@
   }
 
   function openDetail(id) {
+    // 从「会社一览 / 类型一览 / 会社浮层」点进来时，这些面板还占着上半屏，
+    // 详情会被压到最下面。先把它们收起来、滚回顶部，再渲染详情。
+    if (brandPanel) brandPanel.hidden = true;
+    if (brandView) brandView.hidden = true;
+    if (brandOv) brandOv.hidden = true;
+    if (listEl) listEl.hidden = true;
+    try { window.scrollTo(0, 0); } catch (e) {}
     detailEl.hidden = false;
     if (window.szPushView) {
-      window.szPushView('vn', function () { detailEl.hidden = true; });
+      window.szPushView('vn', function () {
+        detailEl.hidden = true;
+        if (listEl) listEl.hidden = false;
+      });
     }
     detailEl.innerHTML = '<p class="hint">读取作品资料…</p>';
     vndbDetail(id)
@@ -2020,7 +2083,8 @@
     // 喵喵盘：直接列文件和直链（先用日文原名，不行再用去掉符号的 / 中文名 / 英文名）
     var filesBox = document.getElementById('gal-files');
     var kw = [];
-    [q, String(q).replace(/[＊*／\/]/g, ''), zh, vn.title]
+    // 关键词也用统一变体：日文原名里的 ＊／・ 在网盘里通常没有
+    siteQueryVariants(q).concat([zh, vn.title])
       .filter(Boolean)
       .forEach(function (k) {
         k = String(k).trim();

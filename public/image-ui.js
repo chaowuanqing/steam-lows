@@ -215,6 +215,8 @@
 
   fileInput.addEventListener('change', function () {
     if (fileInput.files && fileInput.files[0]) showFile(fileInput.files[0]);
+    // 关键：不把 value 清掉，第二次选「同一张图」浏览器不会触发 change，看起来就像卡死了
+    fileInput.value = '';
   });
 
   ['dragenter', 'dragover'].forEach(function (ev) {
@@ -253,6 +255,7 @@
   clearBtn.addEventListener('click', function () {
     currentBlob = null;
     sourceImage = null;
+    if (fileInput) fileInput.value = '';
     preview.hidden = true;
     preview.removeAttribute('src');
     hint.hidden = false;
@@ -745,20 +748,15 @@
         '相似度高（80%+）基本就是同一张图；点进去能看到原图页面。</p>';
     }
 
-    // 模型结果：作品 / 角色 / 特征 分开显示，一眼看出是谁、出自哪部
+    // 模型结果：只给结论（作品 / 角色），不展示模型对外貌的描述
     var vWork = vision && vision.work ? cleanName(vision.work) : '';
     var vChar = vision && vision.character ? cleanName(vision.character) : '';
-    var vLook = vision && vision.look ? String(vision.look).replace(/^\s*特征\s*[:：]\s*/, '') : '';
-    if (!vLook && vision && vision.text) {
-      vLook = String(vision.text).replace(/^\s*特征\s*[:：]\s*/, '').replace(/\n/g, ' ').trim();
-    }
-    if (vision && (vWork || vChar || vLook)) {
+    if (vision && (vWork || vChar)) {
       var badge2 = vision.model ? '<i class="img-model">' + esc(vision.model) + '</i>' : '';
-      html += '<h3 class="img-h">模型判断' + badge2 + '</h3>';
+      html += '<h3 class="img-h">识别结果' + badge2 + '</h3>';
       html += '<div class="img-vision">';
       if (vWork) html += '<div class="img-v-row"><span class="img-v-k">作品</span><b>' + esc(vWork) + '</b></div>';
       if (vChar) html += '<div class="img-v-row"><span class="img-v-k">角色</span><b>' + esc(vChar) + '</b></div>';
-      if (vLook) html += '<div class="img-v-row"><span class="img-v-k">特征</span><span>' + esc(vLook) + '</span></div>';
       html += '</div>';
     }
 

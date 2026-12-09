@@ -104,7 +104,7 @@
    * 雷达首页不该被这些淹掉（Train Sim World 一个系列能刷出 100 多张卡）。
    * 想找这些的人去「全部特惠」。
    */
-  var NOISE = /(soundtrack|artbook|art book|original score|\bost\b|add-?on|season pass|expansion pass|\bdlc\b|costume|outfit pack|livery|skin pack|starter pack|booster pack|character pack|weapon pack|route add)/i;
+  var NOISE = /(soundtrack|sound track|original score|original sound|\bost\b|artbook|art book|art pack|digital art|art collection|material book|fan ?book|setting(s)? book|visual book|add-?on|season pass|expansion pass|\bdlc\b|supporter pack|costume|outfit pack|livery|skin pack|starter pack|booster pack|character pack|weapon pack|route add|美术集|画集|设定集|原画集|资料集|原声带|\bdemo\b|playtest)/i;
 
   function isNoise(it) {
     return NOISE.test(String((it && it.name) || ''));

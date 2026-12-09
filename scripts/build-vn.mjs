@@ -22,7 +22,8 @@ const ROOT = path.resolve(new URL('..', import.meta.url).pathname.replace(/^\/([
 const DATA = path.join(ROOT, 'data');
 const OUT = path.join(DATA, 'vn.json');
 
-const TAG = '3799'; // Visual Novel
+// 视觉小说 + Anime：只按 3799 会把欧美 AVG、解谜、画集这类也当成 galgame
+const TAG = '3799,4085'; // Visual Novel + Anime
 const MAX_PAGES = Number(arg('max-pages', '40')) || 40;
 const LANGS = (arg('langs', 'japanese,english,schinese') || 'japanese,english,schinese').split(',');
 
