@@ -85,19 +85,31 @@ if (!TAG) {
   );
   if (r.errors.length) console.log('错误（前几条）：\n  ' + r.errors.slice(0, 5).join('\n  '));
 } else {
+  const MIN_ITEMS = Number(arg('min-items', '0')) || 0;
+  const FALLBACK_TAG = arg('fallback-tag', '');
   console.log(`标签模式：tag=${TAG}${SUPPORTED_LANG ? ' · 语言=' + SUPPORTED_LANG : ''} · 最多 ${MAX_PAGES} 页`);
-  const r = await fetchTagCatalog({
-    tags: TAG,
-    cc: cfg.cc,
-    lang: cfg.lang,
-    maxPages: MAX_PAGES,
-    supportedLang: SUPPORTED_LANG,
-    onProgress: (p) => {
-      if (p.done % 5 === 0) process.stdout.write(`  ${p.done}/${p.total} 页（${p.found} 个）\r`);
-    },
-  });
-  writeFile(r.items, { mode: 'tag:' + TAG, total: r.total });
-  console.log(`\n完成：${written} 条 · 用时 ${((Date.now() - t0) / 1000).toFixed(0)}s`);
+  async function grab(tag) {
+    const r = await fetchTagCatalog({
+      tags: tag,
+      cc: cfg.cc,
+      lang: cfg.lang,
+      maxPages: MAX_PAGES,
+      supportedLang: SUPPORTED_LANG,
+      onProgress: (p) => {
+        if (p.done % 5 === 0) process.stdout.write(`  ${p.done}/${p.total} 页（${p.found} 个）\r`);
+      },
+    });
+    writeFile(r.items, { mode: 'tag:' + tag, total: r.total });
+    return written;
+  }
+  let n = await grab(TAG);
+  console.log(`\n完成：${n} 条 · 用时 ${((Date.now() - t0) / 1000).toFixed(0)}s`);
+  // 组合标签（3799,4085）万一被 Steam 改了语义，条数会断崖式下跌 → 退回只用一个标签
+  if (MIN_ITEMS && n < MIN_ITEMS && FALLBACK_TAG) {
+    console.log(`⚠️ 只有 ${n} 条（少于 ${MIN_ITEMS}），退回 tag=${FALLBACK_TAG} 再抓一遍`);
+    const m = await grab(FALLBACK_TAG);
+    console.log(`完成（退回）：${m} 条`);
+  }
 }
 
 if (!written) {

@@ -1,9 +1,12 @@
 /**
  * 抓「视觉小说全库」（含没打折的），给 Galgame 页签用。
  *
- * 坑：Steam 的 search 接口在不带 supportedlang 时，会按界面语言（l=schinese）过滤，
- * 结果只剩「支持中文的视觉小说」（实测只有 399 条），远小于真实数量。
- * 所以这里按多个语言各抓一遍取并集。
+ * 坑 1：Steam 的 search 接口在不带 supportedlang 时，会按界面语言（l=schinese）过滤，
+ *       结果只剩「支持中文的视觉小说」（实测只有 399 条），远小于真实数量。
+ *       所以这里按多个语言各抓一遍取并集。
+ * 坑 2：只用 Visual Novel(3799) 标签会把欧美 AVG / 解谜 / 拼图 / 画集都收进来，
+ *       所以要求「视觉小说 + Anime(4085)」同时命中。
+ *       万一这个组合被 Steam 改了语义（抓到的条数断崖式下跌），自动退回只用 3799。
  *
  * 产物 data/vn.json：{ mode, updatedAt, total, items: ["appid|名字|价格", ...] }
  * 用法：node scripts/build-vn.mjs [--max-pages 40]
@@ -23,37 +26,49 @@ const DATA = path.join(ROOT, 'data');
 const OUT = path.join(DATA, 'vn.json');
 
 // 视觉小说 + Anime：只按 3799 会把欧美 AVG、解谜、画集这类也当成 galgame
-const TAG = '3799,4085'; // Visual Novel + Anime
+const TAG = arg('tag', '3799,4085');
+const FALLBACK = arg('fallback-tag', '3799');
+const MIN_ITEMS = Number(arg('min-items', '300')) || 300;
 const MAX_PAGES = Number(arg('max-pages', '40')) || 40;
 const LANGS = (arg('langs', 'japanese,english,schinese') || 'japanese,english,schinese').split(',');
 
-const byId = new Map();
 let totalSeen = 0;
 
-for (const lang of LANGS) {
-  console.log(`抓 tag=${TAG} supportedlang=${lang}`);
-  try {
-    const r = await fetchTagCatalog({
-      tags: TAG,
-      supportedLang: lang,
-      maxPages: MAX_PAGES,
-      onProgress: (p) => {
-        if (p.done % 5 === 0) process.stdout.write(`  ${p.done}/${p.total} 页（${p.found} 个）\r`);
-      },
-    });
-    totalSeen = Math.max(totalSeen, r.total || 0);
-    let added = 0;
-    for (const it of r.items) {
-      if (!byId.has(it.appid)) {
-        byId.set(it.appid, it);
-        added++;
+async function collect(tag) {
+  const byId = new Map();
+  for (const lang of LANGS) {
+    console.log(`抓 tag=${tag} supportedlang=${lang}`);
+    try {
+      const r = await fetchTagCatalog({
+        tags: tag,
+        supportedLang: lang,
+        maxPages: MAX_PAGES,
+        onProgress: (p) => {
+          if (p.done % 5 === 0) process.stdout.write(`  ${p.done}/${p.total} 页（${p.found} 个）\r`);
+        },
+      });
+      totalSeen = Math.max(totalSeen, r.total || 0);
+      let added = 0;
+      for (const it of r.items) {
+        if (!byId.has(it.appid)) {
+          byId.set(it.appid, it);
+          added++;
+        }
       }
+      console.log(`  这一轮 ${r.items.length} 条，新增 ${added}，累计 ${byId.size}`);
+    } catch (e) {
+      console.log(`  失败：${e.message}`);
     }
-    console.log(`  这一轮 ${r.items.length} 条，新增 ${added}，累计 ${byId.size}`);
-  } catch (e) {
-    console.log(`  失败：${e.message}`);
+    await new Promise((r) => setTimeout(r, 1500));
   }
-  await new Promise((r) => setTimeout(r, 1500));
+  return byId;
+}
+
+let byId = await collect(TAG);
+if (byId.size < MIN_ITEMS) {
+  console.log(`⚠️ 只抓到 ${byId.size} 条（少于 ${MIN_ITEMS}），标签组合可能有问题 → 退回只用 ${FALLBACK} 再抓一遍`);
+  const again = await collect(FALLBACK);
+  if (again.size > byId.size) byId = again;
 }
 
 if (!byId.size) {
