@@ -601,8 +601,7 @@
 
   // ---------- 启动 ----------
   function boot() {
-    var btn = document.getElementById('dl-open');
-    if (btn) btn.addEventListener('click', openCenter);
+    // 顶部那个「⬇下载」入口已经去掉：下载中心现在从 Galgame 页签的子导航进
     // 关闭按钮 + 遮罩都要绑（之前只绑了第一个，正好是遮罩，所以 × 没反应）
     Array.prototype.forEach.call(document.querySelectorAll('[data-close-dl]'), function (el) {
       el.addEventListener('click', closeCenter);
