@@ -863,6 +863,8 @@
   // 中文类型 → VNDB 标签 id（多个 id = 同时满足）。
   // 以前是按英文名去搜标签，VNDB 根本没有「Moe」这个标签，所以「废萌」必然报错；这里改成写死 id。
   var GENRE_TAGS = {
+    '恋爱': ['g96'],            // Romance（详情页的类型 chip 就叫「恋爱」）
+    '萌': ['g96', 'g104', 'g454'], // 萌 = 废萌那套（详情页 chip 叫「萌」）
     '纯爱': ['g96'],            // Romance
     '废萌': ['g96', 'g104', 'g454'], // 恋爱 + 喜剧 + 日常（VNDB 没有 Moe 标签，这是最接近废萌的组合）
     '拔作': ['g214'],           // Nukige
@@ -883,8 +885,10 @@
   // 每个类型可以额外「排除」的标签：废萌要的是轻松日常，恐怖/悬疑/剧情/拔作/猎奇/泣系/NTR 都不算
   var GENRE_NOT = {
     '废萌': ['g7', 'g19', 'g147', 'g214', 'g162', 'g596', 'g513'],
+    '萌': ['g7', 'g19', 'g147', 'g214', 'g162', 'g596', 'g513'],
   };
   var GENRE_EN = {
+    '恋爱': 'Romance', '萌': 'Romance',
     '纯爱': 'Romance', '废萌': 'Romance', '拔作': 'Nukige', '泣系': 'Nakige', '百合': 'Yuri',
     '后宫': 'Harem', 'NTR': 'Netorare', '猎奇': 'Guro', '日常': 'Slice of Life',
     '学园': 'School', '奇幻': 'Fantasy', '科幻': 'Science Fiction', '悬疑': 'Mystery',
@@ -1995,7 +1999,9 @@
     var genres = genreTags(vn);
     if (genres.length) {
       html += '<div class="gal-section"><h4>类型</h4><div class="gal-tags gal-genres">' +
-        genres.map(function (g) { return '<span class="gal-tag gal-genre">' + esc(g) + '</span>'; }).join('') + '</div></div>';
+        genres.map(function (g) {
+          return '<button class="gal-tag gal-genre" type="button" data-genre="' + esc(g) + '">' + esc(g) + '</button>';
+        }).join('') + '</div></div>';
     }
 
     // 标签（中文优先）
@@ -2038,6 +2044,14 @@
     html += '<div class="gal-section"><h4>链接</h4><div class="tr-actions">' + links + '</div></div>';
 
     detailEl.innerHTML = html;
+
+    // 类型标签：点一下按这个类型列作品（走「类型一览」那套标签 id）
+    Array.prototype.forEach.call(detailEl.querySelectorAll('[data-genre]'), function (b) {
+      b.addEventListener('click', function () {
+        var g = b.getAttribute('data-genre');
+        if (g) openGenre(g);
+      });
+    });
 
     // 会社标签：打开独立的「会社页」（不回到搜索、不开浏览器）
     Array.prototype.forEach.call(detailEl.querySelectorAll('[data-dev]'), function (b) {

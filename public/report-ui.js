@@ -129,8 +129,9 @@
     var d = item.startDate || {};
     var meta = [];
     if (d.year) meta.push(d.year + (d.month ? '-' + pad(d.month) : '') + (d.day ? '-' + pad(d.day) : ''));
-    if (item.season && item.seasonYear) meta.push(item.season + ' ' + item.seasonYear);
-    meta.push('动画化');
+    else meta.push('未定档');
+    var studio = (item.studios && item.studios.nodes && item.studios.nodes[0] && item.studios.nodes[0].name) || '';
+    if (studio) meta.push(studio);
     return '<a class="brand-card" href="' + esc(item.siteUrl || '#') + '" target="_blank" rel="noopener">' +
       cover(item.coverImage && item.coverImage.large) +
       '<span class="brand-card-body"><b>' + esc(name) + '</b><small>' + esc(meta.join(' · ')) + '</small></span></a>';
@@ -212,6 +213,10 @@
     html += section('本周新作', (data.freshNote ? data.freshNote + ' · ' : '') + shortDate(ymd(ws)) + '–' + shortDate(ymd(we)), grid(fresh.map(vnCard)));
 
     html += section('本周汉化', '日系作品的中文版 / 中文补丁', grid(cn.map(releaseCard)));
+
+    if ((data.cnMore || []).length) {
+      html += section('近期汉化', '近半年出的中文版（本周那几条不重复）', grid((data.cnMore || []).map(releaseCard)));
+    }
 
     var anime = data.anime || [];
     if (anime.length) {
@@ -320,6 +325,27 @@
       return out;
     }).catch(function (e) { errors.push('本周汉化：' + (e.message || e)); return []; });
 
+    // 近半年汉化（用户说「全部汉化」，只列本周太少）
+    var back180 = new Date(today.getTime() - 180 * 86400000);
+    var pCNMore = Promise.all([
+      releases(['and', ['released', '>=', ymd(back180)], ['released', '<=', ymd(today)], ['lang', '=', 'zh-Hans']], 60).catch(function () { return { results: [] }; }),
+      releases(['and', ['released', '>=', ymd(back180)], ['released', '<=', ymd(today)], ['lang', '=', 'zh-Hant']], 60).catch(function () { return { results: [] }; }),
+    ]).then(function (r) {
+      var seen = {};
+      var out = [];
+      r[0].results.concat(r[1].results).forEach(function (rel) {
+        if (!rel) return;
+        var vns = rel.vns || [];
+        var ja = null;
+        for (var i = 0; i < vns.length; i++) if (vns[i].olang === 'ja') { ja = vns[i]; break; }
+        if (!ja || seen[ja.id]) return;
+        seen[ja.id] = 1;
+        rel._vn = ja;
+        out.push(rel);
+      });
+      return out.sort(function (a, b) { return String(b.released).localeCompare(String(a.released)); });
+    }).catch(function () { return []; });
+
     var pUp = vndb(['and', ['released', '>=', ymd(new Date(today.getTime() + 86400000))], ['released', '<=', ymd(in30)], ['olang', '=', 'ja']], 'released', false, 12)
       .then(function (j) { return j.results || []; })
       .catch(function (e) { errors.push('即将发售：' + (e.message || e)); return []; });
@@ -339,15 +365,23 @@
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         // isAdult:false + 只留 TV/剧场/网络放送：不然按热度排会全是里番 OVA
-        query: 'query { Page(perPage: 12) { media(type: ANIME, source: VISUAL_NOVEL, isAdult: false, ' +
+        query: 'query { Page(perPage: 20) { media(type: ANIME, source: VISUAL_NOVEL, isAdult: false, ' +
           'format_in: [TV, TV_SHORT, MOVIE, ONA], status_in: [RELEASING, NOT_YET_RELEASED], sort: POPULARITY_DESC) { ' +
-          'id title { romaji native } coverImage { large } startDate { year month day } siteUrl season seasonYear } } }',
+          'id title { romaji native } coverImage { large } startDate { year month day } siteUrl season seasonYear ' +
+          'studios { nodes { name } } popularity } } }',
       }),
     })
       .then(function (r) { return r.json(); })
       .then(function (j) {
         var p = (j && j.data && j.data.Page) || {};
-        return p.media || [];
+        var list = p.media || [];
+        // AniList 上有「占位条目」：没定档、没制作公司、挂了好几年（野良猫2 就是这种），
+        // 只认「有开播日期」或「已经有制作公司」的
+        return list.filter(function (m) {
+          var y = m.startDate && m.startDate.year;
+          var hasStudio = !!(m.studios && m.studios.nodes && m.studios.nodes.length);
+          return !!y || hasStudio;
+        });
       })
       .catch(function () { return []; });
 
@@ -362,11 +396,16 @@
       .then(function (j) { return (j && j.events) || []; })
       .catch(function () { return []; });
 
-    Promise.all([pFresh, pCN, pUp, pHot, pDeals, pEvents, pAnime, pWeekly]).then(function (r) {
+    Promise.all([pFresh, pCN, pUp, pHot, pDeals, pEvents, pAnime, pWeekly, pCNMore]).then(function (r) {
       var data = {
         at: Date.now(), freshNote: freshNote,
         fresh: r[0], cn: r[1], upcoming: r[2], hot: r[3], deals: r[4], events: r[5],
         anime: r[6] || [], weekly: r[7] || null,
+        cnMore: (function () {
+          var weekIds = {};
+          (r[1] || []).forEach(function (x) { if (x && x._vn) weekIds[x._vn.id] = 1; });
+          return (r[8] || []).filter(function (x) { return !(x && x._vn && weekIds[x._vn.id]); }).slice(0, 24);
+        })(),
         errors: errors,
       };
       cachePut(data);
