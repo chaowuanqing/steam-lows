@@ -418,6 +418,8 @@
         if (ov0 && !ov0.hidden) { ov0.hidden = true; return; }
         var dv = document.getElementById('gal-detail');
         if (dv && !dv.hidden) {
+          // 走正规 popView：它会复位作品库里的 detailPushed，不然下次点书返回键又失灵
+          try { window.szPopView(); } catch (err) {}
           dv.hidden = true;
           var lst = document.getElementById('gal-list');
           if (lst) lst.hidden = false;
@@ -438,6 +440,7 @@
     if (ov && !ov.hidden) { ov.hidden = true; return; }
     var dv2 = document.getElementById('gal-detail');
     if (dv2 && !dv2.hidden) {
+      try { window.szPopView(); } catch (err) {}
       dv2.hidden = true;
       var lst2 = document.getElementById('gal-list');
       if (lst2) lst2.hidden = false;
