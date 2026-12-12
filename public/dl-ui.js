@@ -261,14 +261,12 @@
   function closeCenter() {
     var m = document.getElementById('dl-modal');
     if (!m || m.hidden) return;
-    // 弹窗是压进历史的，关的时候也回退一格，保证栈一致
-    try {
-      if (history.state && history.state.szView === 'dl') {
-        history.back();
-        return;
-      }
-    } catch (e) {}
+    // 直接关掉 + 把返回栈/历史各退一格。
+    // 不用 history.back()：它会落到「Galgame 页签」那条历史状态上，
+    // popstate 一处理就变成切页签，看起来像「点 × 回到首页」。
     m.hidden = true;
+    try { if (window.szPopView) window.szPopView(); } catch (e) {}
+    try { if (window.szSyncHistory) window.szSyncHistory(); } catch (e) {}
   }
 
   // ---------- 对外：下载入口 ----------
@@ -520,7 +518,17 @@
       }
       return;
     }
-    // 2) 从别的页签退回来
+    // 1.5) 还开着子视图（详情 / 会社页 / 下载中心），而历史已经退到不是它的状态 → 把最上面那层关掉
+    if (views.length > 0) {
+      popView();
+      return;
+    }
+
+    // 2) 页签：按历史里记的那个页签恢复（不能一律退回雷达，否则从 Galgame 里关弹窗会跳回首页）
+    if (st && st.szTab) {
+      if (st.szTab !== mode) switchMode(st.szTab, false);
+      return;
+    }
     if (mode !== 'deals') {
       switchMode('deals', false);
       return;
