@@ -1803,7 +1803,7 @@
     }
     var html = '<div class="gal-cards">';
     items.forEach(function (it) {
-      var dev = (it.developers && it.developers.length ? it.developers[0].name : '') || '';
+      var dev = (it.developers && it.developers.length ? zhBrand(it.developers[0].name) : '') || '';
       html +=
         '<button class="gal-card" type="button" data-vn="' + esc(it.id) +
         '" data-title="' + esc(it.alttitle || it.title || '') + '" data-title2="' + esc(it.title || '') + '">' +
