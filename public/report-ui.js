@@ -125,7 +125,7 @@
 
   function releaseCard(item) {
     // 一条 release 可能挂多个 VN，取第一个
-    var vn = (item.vns && item.vns[0]) || {};
+    var vn = item._vn || (item.vns && item.vns[0]) || {};
     var langs = (item.languages || []).map(function (l) { return l.lang; });
     var tag = langs.indexOf('zh-Hans') >= 0 ? '简中' : (langs.indexOf('zh-Hant') >= 0 ? '繁中' : '中文');
     var meta = [shortDate(item.released), tag];
