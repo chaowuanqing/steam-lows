@@ -557,6 +557,20 @@ public class ScreenLingoPlugin extends Plugin {
                         view.loadUrl(u2);
                         return true;
                     }
+
+                    @Override
+                    public void onPageFinished(android.webkit.WebView view, String u3) {
+                        // 稻荷GAL / 真红小站这类站点在窄屏下会把侧栏挤成一列竖排字，
+                        // 强制用 device-width 视口 + 1 倍初始缩放，排版才正常
+                        try {
+                            view.evaluateJavascript(
+                                "(function(){try{var m=document.querySelector('meta[name=viewport]');" +
+                                "if(!m){m=document.createElement('meta');m.setAttribute('name','viewport');" +
+                                "document.head.appendChild(m);}" +
+                                "m.setAttribute('content','width=device-width, initial-scale=1, maximum-scale=5, user-scalable=yes');" +
+                                "}catch(e){}})()", null);
+                        } catch (Throwable ignored) {}
+                    }
                 });
 
                 root.addView(bar);
