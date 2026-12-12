@@ -2270,6 +2270,14 @@
     });
   }
 
+  // 周报里点会社 → 回到作品库并打开会社页
+  window.szOpenReportBrand = function (name) {
+    name = String(name || '').trim();
+    if (!name) return;
+    try { if (window.szGalsub) window.szGalsub('lib'); } catch (e) {}
+    if (window.szOpenBrand) window.szOpenBrand(name);
+  };
+
   // 周报里点作品卡片 → 回到作品库并打开详情
   window.szOpenReportVn = function (id) {
     id = String(id || '').trim();

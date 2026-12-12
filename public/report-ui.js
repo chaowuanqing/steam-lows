@@ -1,6 +1,7 @@
 /* Galgame 周报
- * 每周一刷新一次：日系新作 / 即将发售 / 近 30 天热门 / Steam 这周的 galgame 折扣。
- * 数据源：VNDB 公共 API（olang=ja 过滤掉欧美 AVN）+ 本站 /api/list（雷达的全量数据）。
+ * 每周一刷新一次：
+ *   本周新作 / 本周汉化 / 即将发售 / 本周活跃会社 / 近 30 天热门 / Steam 本周折扣 / 正在进行的特卖
+ * 数据源：VNDB 公共 API（vn + release，一律 olang=ja 只留日系）+ 本站 /api/list、/api/events。
  * 缓存：localStorage 按「周一日期」存一份，12 小时内不重复请求。
  */
 (function () {
@@ -12,19 +13,19 @@
   var body = document.getElementById('report-body');
   var buildEl = document.getElementById('report-build');
   var RELAY = 'https://suizhi-relay.pages.dev';
-  var VNDB = 'https://api.vndb.org/kana/vn';
-  var CACHE_PREFIX = 'steam-lows.weekly:';
+  var VN_URL = 'https://api.vndb.org/kana/vn';
+  var REL_URL = 'https://api.vndb.org/kana/release';
   var CACHE_MS = 12 * 60 * 60 * 1000;
   var LOADED = false;
 
-  var FIELDS = 'id,title,alttitle,released,rating,votecount,image.url,developers{name},titles{lang,title}';
+  var VN_FIELDS = 'id,title,alttitle,released,rating,votecount,image.url,developers{name},titles{lang,title}';
+  var REL_FIELDS = 'id,title,released,languages{lang,title},vns{id,title,alttitle,olang,image.url},producers{id,name}';
 
   function esc(s) {
     return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
       return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
     });
   }
-
   function pad(n) { return (n < 10 ? '0' : '') + n; }
   function ymd(d) { return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); }
   function shortDate(s) {
@@ -32,21 +33,14 @@
     var m = /^(\d{4})-(\d{2})-(\d{2})/.exec(s);
     return m ? m[2] + '/' + m[3] : s;
   }
-
-  /** 本周一 00:00 */
   function weekStart(now) {
     var d = new Date(now || Date.now());
     d.setHours(0, 0, 0, 0);
-    var wd = (d.getDay() + 6) % 7;   // 周一=0
+    var wd = (d.getDay() + 6) % 7;
     d.setDate(d.getDate() - wd);
     return d;
   }
-
-  function weekKey() {
-    var d = weekStart();
-    return 'steam-lows.weekly:' + ymd(d);
-  }
-
+  function weekKey() { return 'steam-lows.weekly:' + ymd(weekStart()); }
   function cacheGet() {
     try {
       var raw = localStorage.getItem(weekKey());
@@ -56,25 +50,37 @@
       return j.data;
     } catch (e) { return null; }
   }
-
   function cachePut(data) {
-    try {
-      localStorage.setItem(weekKey(), JSON.stringify({ at: Date.now(), data: data }));
-    } catch (e) {}
+    try { localStorage.setItem(weekKey(), JSON.stringify({ at: Date.now(), data: data })); } catch (e) {}
+  }
+
+  function postJson(url, body) {
+    return fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    }).then(function (r) {
+      return r.text().then(function (txt) {
+        if (r.status === 429) throw new Error('VNDB 限流');
+        var j;
+        try { j = JSON.parse(txt); } catch (e) { throw new Error('VNDB 返回异常'); }
+        if (j && j.error) throw new Error(j.error);
+        return j;
+      });
+    });
   }
 
   function vndb(filters, sort, reverse, results) {
-    var t0 = Date.now();
-    return fetch(VNDB, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ filters: filters, fields: FIELDS, sort: sort, reverse: !!reverse, results: results || 12 }),
-    })
-      .then(function (r) { return r.text().then(function (txt) {
-        if (r.status === 429) throw new Error('VNDB 限流');
-        try { return JSON.parse(txt); } catch (e) { throw new Error('VNDB 返回异常'); }
-      }); })
-      .then(function (j) { j._ms = Date.now() - t0; return j; });
+    return postJson(VN_URL, { filters: filters, fields: VN_FIELDS, sort: sort, reverse: !!reverse, results: results || 12 });
+  }
+  function releases(filters, results) {
+    return postJson(REL_URL, {
+      filters: filters,
+      fields: REL_FIELDS,
+      sort: 'released',
+      reverse: true,
+      results: results || 20,
+    });
   }
 
   function zhTitle(vn) {
@@ -86,11 +92,14 @@
     });
     return zh || ja || vn.title || '';
   }
-
   function imgUrl(u) {
     if (!u) return '';
     if (!/vndb\.org/.test(u)) return u;
     return RELAY + '/api/img?u=' + encodeURIComponent(u);
+  }
+  function cover(u) {
+    return u ? '<img loading="lazy" decoding="async" src="' + esc(imgUrl(u)) + '" alt="">'
+      : '<span class="brand-noimg">?</span>';
   }
 
   function vnCard(vn) {
@@ -100,12 +109,8 @@
     else if (vn.votecount) meta.push(vn.votecount + ' 人评');
     var dev = (vn.developers && vn.developers[0] && vn.developers[0].name) || '';
     if (dev) meta.push(dev);
-    var img = vn.image && vn.image.url
-      ? '<img loading="lazy" decoding="async" src="' + esc(imgUrl(vn.image.url)) + '" alt="">'
-      : '<span class="brand-noimg">?</span>';
-    return '<button class="brand-card" type="button" data-vn="' + esc(vn.id) + '">' + img +
-      '<span class="brand-card-body"><b>' + esc(zhTitle(vn)) + '</b><small>' + esc(meta.join(' · ')) + '</small></span>' +
-      '</button>';
+    return '<button class="brand-card" type="button" data-vn="' + esc(vn.id) + '">' + cover(vn.image && vn.image.url) +
+      '<span class="brand-card-body"><b>' + esc(zhTitle(vn)) + '</b><small>' + esc(meta.join(' · ')) + '</small></span></button>';
   }
 
   function steamCard(it) {
@@ -114,47 +119,110 @@
     if (it.discount) meta.push('-' + it.discount + '%');
     if (it.reviewCount) meta.push(it.reviewCount + ' 评');
     return '<a class="brand-card" href="https://store.steampowered.com/app/' + esc(it.appid) + '/" target="_blank" rel="noopener">' +
-      '<img loading="lazy" decoding="async" src="' + esc(it.capsule || '') + '" alt="">' +
-      '<span class="brand-card-body"><b>' + esc(it.name) + '</b><small>' + esc(meta.join(' · ')) + ' · ' + esc(price) + '</small></span>' +
-      '</a>';
+      cover(it.capsule) + '<span class="brand-card-body"><b>' + esc(it.name) + '</b><small>' +
+      esc(meta.join(' · ') + ' · ' + price) + '</small></span></a>';
   }
 
-  function section(title, note, innerHtml) {
+  function releaseCard(item) {
+    // 一条 release 可能挂多个 VN，取第一个
+    var vn = (item.vns && item.vns[0]) || {};
+    var langs = (item.languages || []).map(function (l) { return l.lang; });
+    var tag = langs.indexOf('zh-Hans') >= 0 ? '简中' : (langs.indexOf('zh-Hant') >= 0 ? '繁中' : '中文');
+    var meta = [shortDate(item.released), tag];
+    var prod = (item.producers && item.producers[0] && item.producers[0].name) || '';
+    if (prod) meta.push(prod);
+    return '<button class="brand-card" type="button" data-vn="' + esc(vn.id || '') + '">' + cover(vn.image && vn.image.url) +
+      '<span class="brand-card-body"><b>' + esc(vn.title || item.title) + '</b><small>' + esc(meta.join(' · ')) + '</small></span></button>';
+  }
+
+  function section(title, note, inner) {
     return '<div class="report-sec"><h3>' + esc(title) + (note ? ' <span class="hint">' + esc(note) + '</span>' : '') + '</h3>' +
-      (innerHtml || '<p class="hint">这一栏目暂时没有内容。</p>') + '</div>';
+      (inner || '<p class="hint">这一栏目暂时没有内容。</p>') + '</div>';
   }
-
   function grid(list) {
     if (!list || !list.length) return '';
     return '<div class="brand-grid">' + list.join('') + '</div>';
   }
 
+  function companyChips(list) {
+    var map = {};
+    for (var i = 0; i < list.length; i++) {
+      var devs = (list[i] && list[i].developers) || [];
+      for (var k = 0; k < devs.length; k++) {
+        if (!devs[k] || !devs[k].name) continue;
+        map[devs[k].name] = (map[devs[k].name] || 0) + 1;
+      }
+    }
+    var arr = Object.keys(map).map(function (n) { return { name: n, n: map[n] }; })
+      .sort(function (a, b) { return b.n - a.n; })
+      .slice(0, 12);
+    if (!arr.length) return '';
+    return '<div class="gal-tags">' + arr.map(function (c) {
+      return '<button class="gal-tag" type="button" data-brand-name="' + esc(c.name) + '">' +
+        esc(c.name) + (c.n > 1 ? ' ×' + c.n : '') + '</button>';
+    }).join('') + '</div>';
+  }
+
+  function eventsHtml(events) {
+    if (!events || !events.length) return '';
+    return '<div class="gal-tags">' + events.slice(0, 8).map(function (ev) {
+      var n = (ev.appids || []).length;
+      return '<span class="gal-tag gal-genre">' + esc(ev.name || '特卖') + (n ? ' · ' + n + ' 款' : '') + '</span>';
+    }).join('') + '</div>';
+  }
+
   function render(data) {
     var ws = weekStart();
     var we = new Date(ws.getTime() + 6 * 86400000);
-    var today = new Date();
+    var fresh = data.fresh || [];
+    var cn = data.cn || [];
     var html = '';
 
-    html += section('本周新作', (data.freshNote ? data.freshNote + ' · ' : '') + shortDate(ymd(ws)) + '–' + shortDate(ymd(we)), grid((data.fresh || []).map(vnCard)));
+    // 概览
+    var stat = [];
+    stat.push('新作 <b>' + fresh.length + '</b>');
+    stat.push('汉化 <b>' + cn.length + '</b>');
+    stat.push('即将发售 <b>' + (data.upcoming || []).length + '</b>');
+    stat.push('折扣 <b>' + (data.deals || []).length + '</b>');
+    html += '<p class="report-stats">' + stat.join(' · ') + '</p>';
+
+    html += section('本周新作', (data.freshNote ? data.freshNote + ' · ' : '') + shortDate(ymd(ws)) + '–' + shortDate(ymd(we)), grid(fresh.map(vnCard)));
+
+    html += section('本周汉化', '日系作品的中文版 / 中文补丁', grid(cn.map(releaseCard)));
+
     html += section('即将发售', '未来 30 天', grid((data.upcoming || []).map(vnCard)));
+
+    var chips = companyChips(fresh.concat(data.upcoming || []));
+    if (chips) html += section('本周活跃会社', '点会社名看全部作品', chips);
+
     html += section('近期热门', '近 30 天，按评分人数', grid((data.hot || []).map(vnCard)));
+
     html += section('Steam 这周的 galgame 折扣', '史低雷达里的 galgame', grid((data.deals || []).map(steamCard)));
+
+    var evHtml = eventsHtml(data.events);
+    if (evHtml) html += section('正在进行的特卖', 'Steam 活动', evHtml);
 
     if (data.errors && data.errors.length) {
       html += '<p class="hint warn">部分数据没取到：' + esc(data.errors.join('；')) + '</p>';
     }
-    html += '<p class="hint">周报每周一自动刷新；数据来自 VNDB（只取日系作品）和本站的史低雷达。' +
-      '点作品卡片可以直接看简介、标签和下载。</p>';
+    html += '<p class="hint">周报每周一自动刷新；数据来自 VNDB（只取日系作品）和本站的史低雷达。点卡片可以直接看简介、标签和下载。</p>';
 
     body.innerHTML = html;
     if (buildEl) {
-      buildEl.textContent = '本周 ' + ymd(ws) + ' 起 · 生成于 ' + new Date(data.at || Date.now()).toLocaleString('zh-CN', { hour12: false });
+      buildEl.textContent = '本周 ' + ymd(ws) + ' 起 · 生成于 ' +
+        new Date(data.at || Date.now()).toLocaleString('zh-CN', { hour12: false });
     }
 
     Array.prototype.forEach.call(body.querySelectorAll('[data-vn]'), function (btn) {
       btn.addEventListener('click', function () {
         var id = btn.getAttribute('data-vn');
         if (id && window.szOpenReportVn) window.szOpenReportVn(id);
+      });
+    });
+    Array.prototype.forEach.call(body.querySelectorAll('[data-brand-name]'), function (btn) {
+      btn.addEventListener('click', function () {
+        var nm = btn.getAttribute('data-brand-name');
+        if (nm && window.szOpenReportBrand) window.szOpenReportBrand(nm);
       });
     });
   }
@@ -172,9 +240,9 @@
     var in30 = new Date(today.getTime() + 30 * 86400000);
     var back30 = new Date(today.getTime() - 30 * 86400000);
     var errors = [];
-
-    // 本周日系新作常常只有个位数，太少就放宽到近两周，免得周报第一栏空着
     var freshNote = '';
+
+    // 本周新作（日系）；不足 3 条放宽到近两周
     var pFresh = vndb(['and', ['released', '>=', ymd(ws)], ['released', '<=', ymd(we)], ['olang', '=', 'ja']], 'released', true, 12)
       .then(function (j) {
         var list = j.results || [];
@@ -183,11 +251,38 @@
         return vndb(['and', ['released', '>=', ymd(back)], ['released', '<=', ymd(we)], ['olang', '=', 'ja']], 'released', true, 12)
           .then(function (j2) {
             freshNote = '近两周';
-            return (j2.results || []).concat(list.filter(function (v) { return !(j2.results || []).some(function (x) { return x.id === v.id; }); }));
+            var seen = {};
+            var out = [];
+            (j2.results || []).concat(list).forEach(function (v) {
+              if (!seen[v.id]) { seen[v.id] = 1; out.push(v); }
+            });
+            return out;
           })
           .catch(function () { return list; });
       })
       .catch(function (e) { errors.push('本周新作：' + (e.message || e)); return []; });
+
+    // 本周汉化：中文发行（含补丁），只要 VN 原作是日文
+    var cnRange = ['and', ['released', '>=', ymd(ws)], ['released', '<=', ymd(we)]];
+    var pCN = Promise.all([
+      releases(cnRange.concat([['lang', '=', 'zh-Hans']]), 20).catch(function () { return { results: [] }; }),
+      releases(cnRange.concat([['lang', '=', 'zh-Hant']]), 20).catch(function () { return { results: [] }; }),
+    ]).then(function (r) {
+      var seen = {};
+      var out = [];
+      r[0].results.concat(r[1].results).forEach(function (rel) {
+        if (!rel) return;
+        var vns = rel.vns || [];
+        var ja = null;
+        for (var i = 0; i < vns.length; i++) if (vns[i].olang === 'ja') { ja = vns[i]; break; }
+        if (!ja) return;            // 只要日系原作
+        if (seen[ja.id]) return;    // 同一作品常有「本体 / 去码版 / 补丁」好几条，按作品去重
+        seen[ja.id] = 1;
+        rel._vn = ja;
+        out.push(rel);
+      });
+      return out;
+    }).catch(function (e) { errors.push('本周汉化：' + (e.message || e)); return []; });
 
     var pUp = vndb(['and', ['released', '>=', ymd(new Date(today.getTime() + 86400000))], ['released', '<=', ymd(in30)], ['olang', '=', 'ja']], 'released', false, 12)
       .then(function (j) { return j.results || []; })
@@ -202,21 +297,28 @@
       .then(function (j) { return (j && j.items) || []; })
       .catch(function (e) { errors.push('Steam 折扣：' + (e.message || e)); return []; });
 
-    Promise.all([pFresh, pUp, pHot, pDeals]).then(function (r) {
-      var data = { at: Date.now(), fresh: r[0], upcoming: r[1], hot: r[2], deals: r[3], errors: errors, freshNote: freshNote };
+    var pEvents = fetch('/api/events')
+      .then(function (r) { return r.json(); })
+      .then(function (j) { return (j && j.events) || []; })
+      .catch(function () { return []; });
+
+    Promise.all([pFresh, pCN, pUp, pHot, pDeals, pEvents]).then(function (r) {
+      var data = {
+        at: Date.now(), freshNote: freshNote,
+        fresh: r[0], cn: r[1], upcoming: r[2], hot: r[3], deals: r[4], events: r[5],
+        errors: errors,
+      };
       cachePut(data);
       render(data);
     });
   }
 
-  // 子导航切到「报告」时再加载（省流量）
   document.addEventListener('click', function (e) {
     var b = e.target.closest('[data-galsub="report"]');
     if (!b) return;
     setTimeout(load, 60);
   });
 
-  // 直接打开报告页（比如刷新后停在这个子页）时也加载
   if (page && !page.hidden) load();
   window.szLoadReport = load;
 })();

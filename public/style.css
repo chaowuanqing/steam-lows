@@ -1963,3 +1963,16 @@ select#sort {
 .report-sec .brand-grid { margin-top: 2px; }
 .report-sec .brand-card { text-align: left; }
 .report-sec a.brand-card { text-decoration: none; }
+
+
+/* 周报顶部概览 */
+.report-stats {
+  margin: 2px 0 14px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: rgba(255, 210, 120, 0.08);
+  border: 1px solid rgba(255, 210, 120, 0.18);
+  font-size: 13px;
+  color: #d9c9a8;
+}
+.report-stats b { color: #ffd479; }
