@@ -15,7 +15,7 @@
    */
   var REMOTE_BASE = 'https://chaowuanqing.github.io/steam-lows/';
   var IN_APP = /^(localhost|127\.0\.0\.1)$/.test(location.hostname) && location.protocol === 'https:';
-  var DATA_BASE = IN_APP ? REMOTE_BASE : './';
+  var DATA_BASE = (IN_APP || location.hostname === 'app.local') ? REMOTE_BASE : './';
   // 周报要用绝对地址去 Pages 拉 data/weekly.json（GitHub Pages 带 CORS *）
   try { window.szDataBase = DATA_BASE; } catch (e) {}
   var RANK = { newLow: 0, tieLow: 1, nearLow: 2, first: 3, normal: 4 };
