@@ -1976,3 +1976,12 @@ select#sort {
   color: #d9c9a8;
 }
 .report-stats b { color: #ffd479; }
+
+/* 类型标签改成按钮后，去掉浏览器默认的按钮样式差异 */
+button.gal-tag {
+  font: inherit;
+  cursor: pointer;
+  line-height: 1.5;
+}
+button.gal-tag:hover { background: rgba(120, 180, 255, 0.22); }
+button.gal-genre:active { background: rgba(255, 210, 120, 0.22); }
