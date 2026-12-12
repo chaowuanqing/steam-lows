@@ -59,8 +59,7 @@
 <nav class="mode-switch" id="mode-switch">
   <button class="mode-btn active" data-mode="deals">史低雷达</button>
   <button class="mode-btn" data-mode="translate">屏幕翻译</button>
-  <button class="mode-btn" data-mode="image">识图</button>
-  <button class="mode-btn" data-mode="galgame">作品库</button>
+  <button class="mode-btn" data-mode="galgame">Galgame</button>
       <button class="dl-open-btn" id="dl-open" type="button" title="下载中心">⬇ 下载</button>
 </nav>
 
@@ -214,6 +213,11 @@
   <div class="sentinel" id="sentinel"></div>
   <button class="btn more" id="btn-more" hidden>加载更多</button>
   <section class="tr-page" id="img-page" hidden>
+    <nav class="gal-subnav">
+      <button class="gsub" type="button" data-galsub="lib">作品库</button>
+      <button class="gsub active" type="button" data-galsub="img">识图</button>
+      <button class="gsub" type="button" data-galsub="dl">下载</button>
+    </nav>
     <h2 class="tr-title">识图找作品</h2>
     <p class="tr-sub">上传一张 galgame 截图、同人图、二创或 P 图，认一认它出自哪部作品。
       选图后会自动裁掉黑边/白边；第一次没命中会自动换个框再查一次。</p>
@@ -254,6 +258,11 @@
     </details>
   </section>
   <section class="tr-page" id="gal-page" hidden>
+    <nav class="gal-subnav">
+      <button class="gsub active" type="button" data-galsub="lib">作品库</button>
+      <button class="gsub" type="button" data-galsub="img">识图</button>
+      <button class="gsub" type="button" data-galsub="dl">下载</button>
+    </nav>
     <h2 class="tr-title">Galgame 作品库</h2>
     <p class="tr-sub">搜作品名 → 作品信息（VNDB）+ Steam 价格 + 下载入口。识图认出作品后也能直接跳过来。<span class="hint" id="sz-build" style="display:block;opacity:.55;font-size:11px">__SZ_BUILD__</span></p>
 
@@ -376,13 +385,13 @@
 
 
 <script src="/splash.js?v=2"></script>
-<script src="/query.js?v=1"></script>
-<script src="/app.js?v=19"></script>
+<script src="/query.js?v=2"></script>
+<script src="/app.js?v=20"></script>
 <script src="/translate-ui.js?v=1"></script>
-<script src="/image-ui.js?v=2"></script>
-<script src="/galgame-ui.js?v=1"></script>
+<script src="/image-ui.js?v=3"></script>
+<script src="/galgame-ui.js?v=2"></script>
 <script src="/selftest.js?v=1"></script>
-  <script src="/dl-ui.js?v=1"></script>
+  <script src="/dl-ui.js?v=2"></script>
 <script src="/update-check.js?v=1"></script>
 </body>
 </html>

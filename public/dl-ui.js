@@ -177,13 +177,19 @@
     if (!getPlug() || !getPlug().listDownloads) return;
     try {
       var r = await getPlug().listDownloads();
+      var items = mergeDlLog((r && r.items) || []);
       renderBar((r && r.items) || []);
       var modal = document.getElementById('dl-modal-body');
-      if (modal && !document.getElementById('dl-modal').hidden) renderList(modal, (r && r.items) || []);
+      if (modal && !document.getElementById('dl-modal').hidden) renderList(modal, items);
     } catch (e) {}
   }
 
   async function removeDownload(id) {
+    // 本地记录的条目（log::名字）只删记录，不碰系统下载
+    if (String(id).indexOf('log::') === 0) {
+      dropFromDlLog(String(id).slice(5));
+      return;
+    }
     var p = getPlug();
     try {
       if (p && p.removeDownload) await p.removeDownload({ id: String(id) });
@@ -317,10 +323,94 @@
     szOpenUrl(href, a.textContent || '');
   }, true);
 
+  // ---------- Galgame 子导航（作品库 / 识图 / 下载） ----------
+  function setGalsub(which) {
+    var gal = document.getElementById('gal-page');
+    var img = document.getElementById('img-page');
+    if (!gal || !img) return;
+    if (which === 'dl') {
+      try { openCenter(); } catch (e) {}
+    } else {
+      gal.hidden = which !== 'lib';
+      img.hidden = which !== 'img';
+      if (which === 'img') {
+        // 和作品库页一样，把雷达这边的列表块藏起来（直接从子导航进来的情况）
+        ['\.tabs', '\.toolbar', '\.stats', '#grid', '#empty', '\.sentinel', '#btn-more', '#notice', '\.foot']
+          .forEach(function (sel) {
+            var el = document.querySelector(sel);
+            if (el) el.style.display = 'none';
+          });
+        try { window.scrollTo(0, 0); } catch (e) {}
+      }
+    }
+    var btns = document.querySelectorAll('[data-galsub]');
+    for (var i = 0; i < btns.length; i++) {
+      btns[i].classList.toggle('active', btns[i].getAttribute('data-galsub') === which);
+    }
+  }
+  window.szGalsub = setGalsub;
+
+  document.addEventListener('click', function (e) {
+    var sub = e.target.closest('[data-galsub]');
+    if (sub) {
+      e.preventDefault();
+      setGalsub(sub.getAttribute('data-galsub'));
+      return;
+    }
+    // 切到别的页签时，把 Galgame 的两个子页一起收起来（否则会残留在屏幕上）
+    var b = e.target.closest('.mode-btn');
+    if (!b) return;
+    var gal = document.getElementById('gal-page');
+    var img = document.getElementById('img-page');
+    if (b.dataset.mode !== 'galgame') {
+      if (gal) gal.hidden = true;
+      if (img) img.hidden = true;
+    } else {
+      // 从别的页签回到 Galgame：默认落在作品库（子导航也跟着高亮）
+      setGalsub('lib');
+    }
+  });
+
+  // ---------- 下载记录（下载中心自己记一份，系统记录丢了也能看到） ----------
+  var DL_LOG_KEY = 'steam-lows.dlLog';
+  function readDlLog() {
+    try {
+      var a = JSON.parse(localStorage.getItem(DL_LOG_KEY) || '[]');
+      return Array.isArray(a) ? a : [];
+    } catch (e) { return []; }
+  }
+  function writeDlLog(a) {
+    try { localStorage.setItem(DL_LOG_KEY, JSON.stringify(a.slice(0, 60))); } catch (e) {}
+  }
+  window.szRecordDownload = function (name, url) {
+    name = String(name || '').trim();
+    if (!name) return;
+    var a = readDlLog().filter(function (x) { return x && x.name !== name; });
+    a.unshift({ name: name, url: String(url || ''), at: Date.now() });
+    writeDlLog(a);
+    setTimeout(refresh, 400);
+  };
+
+  // 系统记录 + 本地记录合并（同名的以系统记录为准）
+  function mergeDlLog(items) {
+    var log = readDlLog();
+    var have = {};
+    (items || []).forEach(function (x) { have[String(x.title || '')] = 1; });
+    var extra = [];
+    log.forEach(function (x) {
+      if (!x || !x.name || have[x.name]) return;
+      extra.push({ id: 'log::' + x.name, title: x.name, status: 8, bytes: 0, total: 0, logged: 1, at: x.at });
+    });
+    return (items || []).concat(extra);
+  }
+  function dropFromDlLog(name) {
+    writeDlLog(readDlLog().filter(function (x) { return x && x.name !== name; }));
+  }
+
   // ---------- 返回键 + 滑动切换 ----------
   // 规则：不再压「根状态」。没有可退的东西时，返回键交给系统（= 退出 App）。
   //   打开子页 / 切页签 → pushState；返回键 / 滑动右滑 → history.back() → popstate 统一处理
-  var MODES = ['deals', 'translate', 'image', 'galgame'];
+  var MODES = ['deals', 'translate', 'galgame'];
   var mode = 'deals';
   window.__szMode = mode;
 

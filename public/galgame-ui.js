@@ -1534,10 +1534,27 @@
   function nativeDownload(url, name) {
     var C = window.Capacitor;
     if (C && C.Plugins && C.Plugins.ScreenLingo && C.Plugins.ScreenLingo.download) {
-      return C.Plugins.ScreenLingo.download({ url: url, name: name || '' });
+      return C.Plugins.ScreenLingo.download({ url: url, name: name || '' }).then(function (r) {
+        // 自己记一份：系统下载记录有时查不到（换文件夹 / 重启 / 系统清记录），
+        // 记在本地，下载中心至少能看到「下过什么」
+        try { if (window.szRecordDownload) window.szRecordDownload(name, url); } catch (e) {}
+        return r;
+      });
     }
     window.open(url, '_blank');
+    try { if (window.szRecordDownload) window.szRecordDownload(name, url); } catch (e) {}
     return Promise.resolve({ ok: true, fallback: true });
+  }
+
+  /** 把一组标题（中文名/日文名/英文名/别名）展开成站点能搜的关键词，去重后最多 10 个 */
+  function siteQueries(list) {
+    var out = [];
+    (list || []).forEach(function (q) {
+      siteQueryVariants(q).forEach(function (v) {
+        if (v && out.indexOf(v) < 0) out.push(v);
+      });
+    });
+    return out.slice(0, 10);
   }
 
   /** 站点搜索用的标题变体：千恋＊万花 → 千恋万花 / 千恋万花 Senren */
@@ -1562,12 +1579,13 @@
     return out.slice(0, 4);
   }
 
-  function renderShinnku(q, box, variant) {
-    if (!box || !q) return;
-    var orig = q;
-    var vars = siteQueryVariants(orig);
-    var use = variant == null ? 0 : variant;
-    q = vars[use] || orig;
+  function renderShinnku(list, box, idx) {
+    if (!box) return;
+    // list 可以是「已经展开好的关键词数组」，也可以是单个标题
+    var queries = Array.isArray(list) ? list : siteQueryVariants(String(list || ''));
+    var use = idx == null ? 0 : idx;
+    var q = queries[use] || '';
+    if (!q) return;
     box.innerHTML = '<p class="hint">正在查真红小站…</p>';
     fetch(RELAY_BASE + '/api/shinnku?q=' + encodeURIComponent(q))
       .then(function (r) { return r.json(); })
@@ -1593,7 +1611,7 @@
           }
         }
         if (!pick.length && !patches.length) {
-          if (use + 1 < vars.length) { renderShinnku(orig, box, use + 1); return; }
+          if (use + 1 < queries.length) { renderShinnku(queries, box, use + 1); return; }
           box.innerHTML = '<p class="hint">真红小站里没搜到「' + esc(q) + '」(' + items.length + ' 条原始结果)。' +
             '<a href="https://www.shinnku.com/search?q=' + encodeURIComponent(q) + '" target="_blank" rel="noopener">去站里搜</a></p>';
           return;
@@ -1711,12 +1729,12 @@
     });
   }
 
-  function renderInari(q, box, variant) {
+  function renderInari(list, box, idx) {
     if (!box) return;
-    if (variant == null) variant = 0;
-    var orig = q;
-    var vars = siteQueryVariants(orig);
-    q = vars[variant] || orig;
+    var queries = Array.isArray(list) ? list : siteQueryVariants(String(list || ''));
+    var use = idx == null ? 0 : idx;
+    var q = queries[use] || '';
+    if (!q) return;
     box.innerHTML = '<p class="hint">正在查稻荷GAL…</p>';
     var url = RELAY_BASE + '/api/inari?q=' + encodeURIComponent(q);
     fetch(url)
@@ -1724,7 +1742,7 @@
       .then(function (j) {
         if (j && j.error) throw new Error(j.error);
         if (!j || !j.results || !j.results.length) {
-          if (variant + 1 < vars.length) { renderInari(orig, box, variant + 1); return; }
+          if (use + 1 < queries.length) { renderInari(queries, box, use + 1); return; }
           box.innerHTML = '<p class="hint">稻荷GAL 里没搜到「' + esc(q) + '」。' +
             '<a href="https://inarigal.com/?search=' + encodeURIComponent(q) + '" target="_blank" rel="noopener">去站里搜</a></p>';
           return;
@@ -2117,14 +2135,16 @@
     dl += '<h4 class="gal-sub">真红小站</h4><div id="gal-shinnku" class="gal-files"><p class="hint">正在查真红小站…</p></div>';
     dl += '<h4 class="gal-sub">稻荷GAL</h4><div id="gal-inari" class="gal-files"><p class="hint">正在查稻荷GAL…</p></div>';
     dlBox.innerHTML = dl;
-    renderShinnku(q, document.getElementById('gal-shinnku'));
-    renderInari(q, document.getElementById('gal-inari'));
+    // 中文名 / 日文名 / 英文名 / 别名 都拿去试：像「变态监狱」这种只在日文名收录的站才搜得到
+    var queries = siteQueries([mainTitle, ja, vn.title, zh, vn.alttitle]);
+    renderShinnku(queries, document.getElementById('gal-shinnku'));
+    renderInari(queries, document.getElementById('gal-inari'));
 
     // 喵喵盘：直接列文件和直链（先用日文原名，不行再用去掉符号的 / 中文名 / 英文名）
     var filesBox = document.getElementById('gal-files');
     var kw = [];
     // 关键词也用统一变体：日文原名里的 ＊／・ 在网盘里通常没有
-    siteQueryVariants(q).concat([zh, vn.title])
+    queries.concat([zh, vn.title])
       .filter(Boolean)
       .forEach(function (k) {
         k = String(k).trim();
