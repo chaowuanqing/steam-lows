@@ -123,6 +123,29 @@
       esc(meta.join(' · ') + ' · ' + price) + '</small></span></a>';
   }
 
+  function animCard(item) {
+    var t = item.title || {};
+    var name = t.native || t.romaji || '';
+    var d = item.startDate || {};
+    var meta = [];
+    if (d.year) meta.push(d.year + (d.month ? '-' + pad(d.month) : '') + (d.day ? '-' + pad(d.day) : ''));
+    if (item.season && item.seasonYear) meta.push(item.season + ' ' + item.seasonYear);
+    meta.push('动画化');
+    return '<a class="brand-card" href="' + esc(item.siteUrl || '#') + '" target="_blank" rel="noopener">' +
+      cover(item.coverImage && item.coverImage.large) +
+      '<span class="brand-card-body"><b>' + esc(name) + '</b><small>' + esc(meta.join(' · ')) + '</small></span></a>';
+  }
+
+  function rankCard(it) {
+    var price = it.finalPrice == null ? '' : (it.finalPrice === 0 ? '免费' : '¥' + (it.finalPrice / 100).toFixed(2).replace(/\.00$/, ''));
+    var meta = [];
+    if (it.rank) meta.push('#' + it.rank);
+    if (it.discount) meta.push('-' + it.discount + '%');
+    if (price) meta.push(price);
+    return '<a class="brand-card" href="https://store.steampowered.com/app/' + esc(it.appid) + '/" target="_blank" rel="noopener">' +
+      '<span class="brand-card-body"><b>' + esc(it.name) + '</b><small>' + esc(meta.join(' · ')) + '</small></span></a>';
+  }
+
   function releaseCard(item) {
     // 一条 release 可能挂多个 VN，取第一个
     var vn = item._vn || (item.vns && item.vns[0]) || {};
@@ -190,6 +213,11 @@
 
     html += section('本周汉化', '日系作品的中文版 / 中文补丁', grid(cn.map(releaseCard)));
 
+    var anime = data.anime || [];
+    if (anime.length) {
+      html += section('Galgame 改编动画', '正在播 / 待播，按热度', grid(anime.map(animCard)));
+    }
+
     html += section('即将发售', '未来 30 天', grid((data.upcoming || []).map(vnCard)));
 
     var chips = companyChips(fresh.concat(data.upcoming || []));
@@ -198,6 +226,14 @@
     html += section('近期热门', '近 30 天，按评分人数', grid((data.hot || []).map(vnCard)));
 
     html += section('Steam 这周的 galgame 折扣', '史低雷达里的 galgame', grid((data.deals || []).map(steamCard)));
+
+    var wk = data.weekly || {};
+    if (wk.sales && wk.sales.length) {
+      html += section('Steam galgame 榜单', '这周 Steam 上卖得动的 galgame', grid(wk.sales.map(rankCard)));
+    }
+    if (wk.newReleases && wk.newReleases.length) {
+      html += section('Steam 新上架 galgame', '这周在 Steam 上架/开卖的', grid(wk.newReleases.map(rankCard)));
+    }
 
     var evHtml = eventsHtml(data.events);
     if (evHtml) html += section('正在进行的特卖', 'Steam 活动', evHtml);
@@ -297,15 +333,40 @@
       .then(function (j) { return (j && j.items) || []; })
       .catch(function (e) { errors.push('Steam 折扣：' + (e.message || e)); return []; });
 
+    // galgame 改编动画：AniList 支持 CORS，直接查（source=VISUAL_NOVEL）
+    var pAnime = fetch('https://graphql.anilist.co', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        // isAdult:false + 只留 TV/剧场/网络放送：不然按热度排会全是里番 OVA
+        query: 'query { Page(perPage: 12) { media(type: ANIME, source: VISUAL_NOVEL, isAdult: false, ' +
+          'format_in: [TV, TV_SHORT, MOVIE, ONA], status_in: [RELEASING, NOT_YET_RELEASED], sort: POPULARITY_DESC) { ' +
+          'id title { romaji native } coverImage { large } startDate { year month day } siteUrl season seasonYear } } }',
+      }),
+    })
+      .then(function (r) { return r.json(); })
+      .then(function (j) {
+        var p = (j && j.data && j.data.Page) || {};
+        return p.media || [];
+      })
+      .catch(function () { return []; });
+
+    // Steam galgame 榜单（CI 里生成，随 Pages 发出来）
+    var dBASE = window.szDataBase || 'https://chaowuanqing.github.io/steam-lows/';
+    var pWeekly = fetch(dBASE + 'data/weekly.json')
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .catch(function () { return null; });
+
     var pEvents = fetch('/api/events')
       .then(function (r) { return r.json(); })
       .then(function (j) { return (j && j.events) || []; })
       .catch(function () { return []; });
 
-    Promise.all([pFresh, pCN, pUp, pHot, pDeals, pEvents]).then(function (r) {
+    Promise.all([pFresh, pCN, pUp, pHot, pDeals, pEvents, pAnime, pWeekly]).then(function (r) {
       var data = {
         at: Date.now(), freshNote: freshNote,
         fresh: r[0], cn: r[1], upcoming: r[2], hot: r[3], deals: r[4], events: r[5],
+        anime: r[6] || [], weekly: r[7] || null,
         errors: errors,
       };
       cachePut(data);

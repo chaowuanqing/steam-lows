@@ -77,6 +77,7 @@ let catalogCount = 0;
 let vnCount = 0;
 let jpCount = 0;
 let evCount = 0;
+let weeklyCount = 0;
 let dealsCount = 0;
 
 /** 在 Node 里加载 public/query.js（和页面同一套筛选/排序逻辑，避免两边不一致） */
@@ -243,6 +244,16 @@ if (!NO_DATA) {
     }
   }
 
+  // Steam 每周榜单（CI 里由 scripts/build-weekly.mjs 生成）
+  const weeklySrc = path.join(DATA, 'weekly.json');
+  if (fs.existsSync(weeklySrc)) {
+    const raw = readJson(weeklySrc, null);
+    if (raw && (Array.isArray(raw.sales) || Array.isArray(raw.newReleases))) {
+      fs.writeFileSync(path.join(DIST, 'data', 'weekly.json'), JSON.stringify(raw));
+      weeklyCount = (raw.sales || []).length;
+    }
+  }
+
   const catalogSrc = path.join(DATA, 'catalog.json');
   if (fs.existsSync(catalogSrc)) {
     const raw = readJson(catalogSrc, null);
@@ -343,6 +354,7 @@ console.log('  其他资源          已复制');
 if (vnCount) console.log('  data/vn.json     ' + vnCount + ' 条（galgame 全库，含未打折）');
 if (jpCount) console.log('  data/vn-jp.json  ' + jpCount + ' 条（支持日语的视觉小说，用于「日本作品」筛选）');
 if (evCount) console.log('  data/events.json ' + evCount + ' 个正在进行的特卖活动');
+if (weeklyCount) console.log('  data/weekly.json ' + weeklyCount + ' 条 Steam 榜单');
 if (catalogCount) console.log('  数据/目录       ' + catalogCount + ' 条（未打折也能搜到）');
 if (NO_DATA) console.log('用途：Capacitor 的 webDir（npx cap sync android）');
 else console.log('部署：把 dist/ 整目录推到仓库（或用 Actions 发 Pages）即可');
