@@ -864,7 +864,7 @@
   // 以前是按英文名去搜标签，VNDB 根本没有「Moe」这个标签，所以「废萌」必然报错；这里改成写死 id。
   var GENRE_TAGS = {
     '纯爱': ['g96'],            // Romance
-    '废萌': ['g96'],            // VNDB 没有 Moe 标签：用 Romance（恋爱）兜底，保证一定出结果
+    '废萌': ['g96', 'g104', 'g454'], // 恋爱 + 喜剧 + 日常（VNDB 没有 Moe 标签，这是最接近废萌的组合）
     '拔作': ['g214'],           // Nukige
     '泣系': ['g596'],           // Nakige
     '百合': ['g97'],            // Girl x Girl Romance
@@ -880,6 +880,10 @@
     '喜剧': ['g104'],           // Comedy
     '剧情': ['g147'],           // Drama
   };
+  // 每个类型可以额外「排除」的标签：废萌要的是轻松日常，恐怖/悬疑/剧情/拔作/猎奇/泣系/NTR 都不算
+  var GENRE_NOT = {
+    '废萌': ['g7', 'g19', 'g147', 'g214', 'g162', 'g596', 'g513'],
+  };
   var GENRE_EN = {
     '纯爱': 'Romance', '废萌': 'Romance', '拔作': 'Nukige', '泣系': 'Nakige', '百合': 'Yuri',
     '后宫': 'Harem', 'NTR': 'Netorare', '猎奇': 'Guro', '日常': 'Slice of Life',
@@ -887,12 +891,13 @@
     '恐怖': 'Horror', '喜剧': 'Comedy', '剧情': 'Drama',
   };
 
-  /** 把标签 id 列表拼成 VNDB 过滤条件（多个就是 AND） */
-  function genreFilter(ids) {
-    var list = (ids || []).filter(Boolean);
-    if (!list.length) return null;
-    if (list.length === 1) return ['tag', '=', list[0]];
-    return ['and'].concat(list.map(function (id) { return ['tag', '=', id]; }));
+  /** 把标签 id 列表拼成 VNDB 过滤条件（多个 AND；notIds 用 != 排除） */
+  function genreFilter(ids, notIds) {
+    var parts = [];
+    (ids || []).forEach(function (id) { if (id) parts.push(['tag', '=', id]); });
+    (notIds || []).forEach(function (id) { if (id) parts.push(['tag', '!=', id]); });
+    if (!parts.length) return null;
+    return parts.length === 1 ? parts[0] : ['and'].concat(parts);
   }
 
   /** 按类型列作品：先把中文类型换成 VNDB 标签 id，再查作品 */
@@ -902,6 +907,7 @@
   function openGenre(zh) {
     var en = GENRE_EN[zh] || zh;
     var fixed = GENRE_TAGS[zh] || null;
+    var notFixed = GENRE_NOT[zh] || null;
     var seq = ++GENRE_OVERLAY_SEQ;
     snapshotList();
     if (!brandOv) { return openGenreInline(zh); }
@@ -913,7 +919,7 @@
 
     // 有写死的标签 id 就直接用；没有才按名字去 VNDB 搜（兜底）
     function resolveFilter() {
-      var f = genreFilter(fixed);
+      var f = genreFilter(fixed, notFixed);
       if (f) return Promise.resolve(f);
       function findTag(attempt) {
         var name = attempt === 0 ? en : (attempt === 1 ? String(en).split(' ')[0] : zh);
@@ -969,7 +975,7 @@
   /** 没有浮层时的退路：仍然写进作品库列表 */
   function openGenreInline(zh) {
     var en = GENRE_EN[zh] || zh;
-    var fixedFilter = genreFilter(GENRE_TAGS[zh]);
+    var fixedFilter = genreFilter(GENRE_TAGS[zh], GENRE_NOT[zh]);
     listEl.hidden = false;
     listEl.innerHTML = '<p class="hint">正在找「' + esc(zh) + '」类作品…</p>';
     setStatus('类型：' + zh);
