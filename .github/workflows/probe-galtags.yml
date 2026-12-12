@@ -1,0 +1,56 @@
+name: 探针（galgame 标签组合）
+
+# 只手动触发：验证 Steam 搜索接口对「负标签 / excludedtags」的支持，
+# 以及「视觉小说+Anime+Cute(4726)」「+Dating Sim(9551)」能不能把格斗/解谜类筛掉。
+on:
+  workflow_dispatch: {}
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: 探针
+        run: |
+          node - <<'EOF'
+          const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0';
+          const sleep = (ms) => new Promise(r => setTimeout(r, ms));
+          const OFFENDERS = ['Ghost Trick', 'BlazBlue', 'UNDER NIGHT', 'Disco Elysium', 'Walking Dead'];
+
+          async function page(tags, extra, start) {
+            const url = 'https://store.steampowered.com/search/results/?query&start=' + start +
+              '&count=100&infinite=1&cc=cn&l=schinese&category1=998&tags=' + encodeURIComponent(tags) +
+              (extra ? '&' + extra : '');
+            const r = await fetch(url, { headers: { 'User-Agent': UA, 'Accept-Language': 'zh-CN,zh;q=0.9' } });
+            const t = await r.text();
+            if (!t.trim().startsWith('{')) return { total: 0, names: [] };
+            const j = JSON.parse(t);
+            const names = [...(j.results_html || '').matchAll(/<span class="title">([\s\S]*?)<\/span>/g)].map(m => m[1]);
+            return { total: Number(j.total_count || 0), names };
+          }
+
+          async function probe(label, tags, extra) {
+            let total = 0; const all = [];
+            for (let p = 0; p < 3; p++) {
+              try {
+                const r = await page(tags, extra, p * 100);
+                if (p === 0) total = r.total;
+                all.push(...r.names);
+              } catch (e) { console.log(`[${label}] 第 ${p} 页失败 ${e.message}`); }
+              await sleep(1200);
+            }
+            const hits = OFFENDERS.filter(o => all.some(n => n.includes(o)));
+            console.log(`[${label}] tags=${tags}${extra ? ' &' + extra : ''} total=${total} 前300条里命中排除项: ${hits.join(',') || '无'}`);
+            console.log(`   前 6 个: ${all.slice(0, 6).join(' | ')}`);
+          }
+
+          await probe('基准 VN+Anime', '3799,4085');
+          await probe('负标签(VN+Anime-动作-格斗-解谜)', '3799,4085,-19,-1743,-1664');
+          await probe('excludedtags 参数', '3799,4085', 'excludedtags=19,1743,1664');
+          await probe('VN+Anime+Cute', '3799,4085,4726');
+          await probe('VN+Anime+DatingSim', '3799,4085,9551');
+          EOF
