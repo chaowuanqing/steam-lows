@@ -1550,6 +1550,43 @@
     return Promise.resolve({ ok: true, fallback: true });
   }
 
+  /** 归一化：去掉符号空白，只留文字/数字，用来比文件名和标题 */
+  function normText(s) {
+    return String(s || '').toLowerCase()
+      .replace(/[\s\u3000·・:：\-–—_'"“”‘’()（）\[\]【】!！?？,，.。~～]/g, '');
+  }
+
+  /** 二元组相似度（0~1） */
+  function diceScore(a, b) {
+    if (!a || !b) return 0;
+    if (a === b) return 1;
+    if (a.length < 2 || b.length < 2) return a.indexOf(b) >= 0 || b.indexOf(a) >= 0 ? 0.9 : 0;
+    var bag = {}, hit = 0;
+    for (var i = 0; i < b.length - 1; i++) {
+      var k = b.substr(i, 2);
+      bag[k] = (bag[k] || 0) + 1;
+    }
+    for (var j = 0; j < a.length - 1; j++) {
+      var t = a.substr(j, 2);
+      if (bag[t]) { bag[t]--; hit++; }
+    }
+    return (2 * hit) / ((a.length - 1) + (b.length - 1));
+  }
+
+  /** 站内搜索是模糊的：真红小站搜「千恋万花」能返回 40 条别的作品。按文件名和作品名做相关性过滤 */
+  function titleRelevant(name, queries) {
+    var n = normText(name);
+    if (!n) return false;
+    for (var i = 0; i < queries.length; i++) {
+      var q = normText(queries[i]);
+      if (!q) continue;
+      if (n.indexOf(q) >= 0) return true;
+      // 太短的关键词（<4 字）容易误判，只认包含
+      if (q.length >= 4 && diceScore(n, q) >= 0.5) return true;
+    }
+    return false;
+  }
+
   /** 把一组标题（中文名/日文名/英文名/别名）展开成站点能搜的关键词，去重后最多 10 个 */
   function siteQueries(list) {
     var out = [];
@@ -1595,7 +1632,15 @@
       .then(function (r) { return r.json(); })
       .then(function (j) {
         if (j && j.error) throw new Error(j.error);
-        var items = (j && j.items) || [];
+        var raw = (j && j.items) || [];
+        // 只要文件名里真的含作品名（或高度相似）的，别把站里模糊搜出来的别的作品当结果
+        var items = raw.filter(function (it) { return titleRelevant(it.name, queries); });
+        if (!items.length && raw.length) {
+          if (use + 1 < queries.length) { renderShinnku(queries, box, use + 1); return; }
+          box.innerHTML = '<p class="hint">真红小站里搜到 ' + raw.length + ' 条，但没有一条是「' + esc(q) + '」。' +
+            '<a href="https://www.shinnku.com/search?q=' + encodeURIComponent(q) + '" target="_blank" rel="noopener">去站里搜</a></p>';
+          return;
+        }
         // 一个站只显示 2~3 个文件：PC / 模拟器 / 直装 各取一个，补丁最多 2 个
         var pick = [];
         ['pc', 'krkr', 'apk'].forEach(function (c) {
@@ -1671,9 +1716,15 @@
   var RELAY_BASE = 'https://suizhi-relay.pages.dev';
   var RELAY_FALLBACK = 'https://suizhi-image-fn.netlify.app';
 
-  function inariItemsHtml(detail) {
+  function inariItemsHtml(detail, queries) {
     if (!detail || !detail.items || !detail.items.length) {
       return '<p class="hint">这个作品在稻荷GAL 上没解析到可下载的资源（可能资源是登录/积分才能看）。</p>';
+    }
+    // 稻荷GAL 偶尔也会把别的作品的文件带出来：能匹配上作品名的优先；
+    // 一条都匹配不上就原样列出（总比什么都看不到好）
+    if (queries && queries.length) {
+      var rel = detail.items.filter(function (it) { return titleRelevant(it.title, queries); });
+      if (rel.length) detail = Object.assign({}, detail, { items: rel });
     }
     var html = '';
     var topInari = pickTopFiles(detail.items, function (it) {
@@ -1757,7 +1808,7 @@
             esc(r.name || ('#' + r.id)) + '</button>';
         });
         html += '</div>';
-        html += '<div id="gal-inari-items">' + inariItemsHtml(j.detail) + '</div>';
+        html += '<div id="gal-inari-items">' + inariItemsHtml(j.detail, queries) + '</div>';
         box.innerHTML = html;
 
         bindInariDownloads(box);
@@ -1770,7 +1821,7 @@
             fetch(RELAY_BASE + '/api/inari?id=' + encodeURIComponent(id))
               .then(function (r) { return r.json(); })
               .then(function (d) {
-                itemsBox.innerHTML = inariItemsHtml(d);
+                itemsBox.innerHTML = inariItemsHtml(d, queries);
                 bindInariDownloads(itemsBox);
               })
               .catch(function (e) {

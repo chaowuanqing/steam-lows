@@ -27,7 +27,8 @@ const OUT = path.join(DATA, 'vn.json');
 
 // 视觉小说 + Anime：只按 3799 会把欧美 AVG、解谜、画集这类也当成 galgame
 // 视觉小说 + Anime，排掉动作/格斗/解谜/角色扮演（这些也常被视觉小说标签误收）
-const TAG = arg('tag', '3799,4085,-19,-122,-1743,-1664');
+// 视觉小说 + Anime + 恋爱模拟（负标签 Steam 不认，实测无效）
+const TAG = arg('tag', '3799,4085,9551');
 const FALLBACKS = (arg('fallback-tag', '3799,4085;3799') || '').split(';').filter(Boolean);
 const MIN_ITEMS = Number(arg('min-items', '300')) || 300;
 const MAX_PAGES = Number(arg('max-pages', '40')) || 40;

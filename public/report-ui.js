@@ -140,7 +140,9 @@
     else meta.push('未定档');
     var studio = (item.studios && item.studios.nodes && item.studios.nodes[0] && item.studios.nodes[0].name) || '';
     if (studio) meta.push(studio);
-    return '<a class="brand-card" href="' + esc(item.siteUrl || '#') + '" target="_blank" rel="noopener">' +
+    // 跳 Bangumi（有中文条目和中文简介），AniList 那个页面是纯英文的
+    var href = 'https://bgm.tv/subject_search/' + encodeURIComponent(name);
+    return '<a class="brand-card" href="' + esc(href) + '" target="_blank" rel="noopener">' +
       cover(item.coverImage && item.coverImage.large) +
       '<span class="brand-card-body"><b>' + esc(name) + '</b><small>' + esc(meta.join(' · ')) + '</small></span></a>';
   }
@@ -234,6 +236,10 @@
     }
 
     html += section('即将发售', '未来 30 天', grid((data.upcoming || []).map(vnCard)));
+
+    if ((data.tba || []).length) {
+      html += section('新作预告', '还没定档，按关注人数', grid((data.tba || []).map(vnCard)));
+    }
 
     var chips = companyChips(fresh.concat(data.upcoming || []));
     if (chips) html += section('本周活跃会社', '点会社名看全部作品', chips);
@@ -360,6 +366,11 @@
       .then(function (j) { return j.results || []; })
       .catch(function (e) { errors.push('即将发售：' + (e.message || e)); return []; });
 
+    // 新作预告：还没定发售日的日系作品（VNDB 里 released 为空），按关注人数排
+    var pTba = vndb(['and', ['released', '=', null], ['olang', '=', 'ja']], 'votecount', true, 12)
+      .then(function (j) { return j.results || []; })
+      .catch(function () { return []; });
+
     var pHot = vndb(['and', ['released', '>=', ymd(back30)], ['olang', '=', 'ja']], 'votecount', true, 12)
       .then(function (j) { return j.results || []; })
       .catch(function (e) { errors.push('近期热门：' + (e.message || e)); return []; });
@@ -406,11 +417,11 @@
       .then(function (j) { return (j && j.events) || []; })
       .catch(function () { return []; });
 
-    Promise.all([pFresh, pCN, pUp, pHot, pDeals, pEvents, pAnime, pWeekly, pCNMore]).then(function (r) {
+    Promise.all([pFresh, pCN, pUp, pHot, pDeals, pEvents, pAnime, pWeekly, pCNMore, pTba]).then(function (r) {
       var data = {
         at: Date.now(), freshNote: freshNote,
         fresh: r[0], cn: r[1], upcoming: r[2], hot: r[3], deals: r[4], events: r[5],
-        anime: r[6] || [], weekly: r[7] || null,
+        anime: r[6] || [], weekly: r[7] || null, tba: r[9] || [],
         cnMore: (function () {
           var weekIds = {};
           (r[1] || []).forEach(function (x) { if (x && x._vn) weekIds[x._vn.id] = 1; });

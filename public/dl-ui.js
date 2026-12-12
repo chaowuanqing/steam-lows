@@ -146,13 +146,35 @@
     return bar;
   }
 
+  // 速度：每 2 秒采样一次，用增量算，比系统给的不可靠字段稳
+  var SPEED = {};
+  function annotateSpeed(items) {
+    var now = Date.now();
+    (items || []).forEach(function (it) {
+      var prev = SPEED[it.id];
+      if (prev && now > prev.at && it.bytes >= prev.bytes) {
+        var dt = (now - prev.at) / 1000;
+        if (dt >= 0.5) it.speed = (it.bytes - prev.bytes) / dt;
+      }
+      SPEED[it.id] = { bytes: it.bytes, at: now };
+    });
+    return items;
+  }
+  function fmtSpeed(bps) {
+    if (!bps || bps <= 0) return '';
+    if (bps >= 1048576) return (bps / 1048576).toFixed(1) + ' MB/s';
+    if (bps >= 1024) return Math.round(bps / 1024) + ' KB/s';
+    return Math.round(bps) + ' B/s';
+  }
+
   function statusText(it) {
     if (it.status === 8) return '已完成';
     if (it.status === 16) return '失败';
     if (it.status === 4) return '已暂停';
     if (it.status === 2) return '等待中';
-    if (it.total > 0) return Math.floor((it.bytes / it.total) * 100) + '%';
-    return '下载中';
+    var sp = fmtSpeed(it.speed);
+    if (it.total > 0) return Math.floor((it.bytes / it.total) * 100) + '%' + (sp ? ' · ' + sp : '');
+    return sp || '下载中';
   }
 
   function renderBar(items) {
@@ -177,8 +199,9 @@
     if (!getPlug() || !getPlug().listDownloads) return;
     try {
       var r = await getPlug().listDownloads();
-      var items = mergeDlLog((r && r.items) || []);
-      renderBar((r && r.items) || []);
+      var raw = annotateSpeed((r && r.items) || []);
+      var items = mergeDlLog(raw);
+      renderBar(raw);
       var modal = document.getElementById('dl-modal-body');
       if (modal && !document.getElementById('dl-modal').hidden) renderList(modal, items);
     } catch (e) {}
@@ -226,7 +249,8 @@
     }
     box.innerHTML = items.map(function (it) {
       var pct = it.total > 0 ? Math.min(100, Math.round((it.bytes / it.total) * 100)) : 0;
-      var label = it.status === 8 ? '已完成' : it.status === 16 ? '失败' : it.status === 4 ? '已暂停' : (pct + '%');
+      var label = it.status === 8 ? '已完成' : it.status === 16 ? '失败' : it.status === 4 ? '已暂停'
+        : (pct + '%' + (fmtSpeed(it.speed) ? ' · ' + fmtSpeed(it.speed) : ''));
       return '<div class="dl-row" data-row="' + esc(it.id) + '">' +
         '<div class="dl-row-top"><b>' + esc(it.title || '文件') + '</b><span>' + esc(label) + '</span>' +
         '<button class="dl-x" type="button" data-del="' + esc(it.id) + '" title="删除">×</button></div>' +
