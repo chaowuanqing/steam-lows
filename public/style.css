@@ -1949,3 +1949,17 @@ select#sort {
   opacity: 1;
   font-weight: 600;
 }
+
+
+/* Galgame 周报 */
+.report-sec { margin: 0 0 22px; }
+.report-sec h3 {
+  margin: 0 0 8px;
+  font-size: 15px;
+  color: #ffd479;
+  letter-spacing: .3px;
+}
+.report-sec h3 .hint { font-weight: 400; margin-left: 6px; }
+.report-sec .brand-grid { margin-top: 2px; }
+.report-sec .brand-card { text-align: left; }
+.report-sec a.brand-card { text-decoration: none; }

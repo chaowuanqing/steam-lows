@@ -212,9 +212,10 @@
   <div class="sentinel" id="sentinel"></div>
   <button class="btn more" id="btn-more" hidden>加载更多</button>
   <section class="tr-page" id="img-page" hidden>
-    <nav class="gal-subnav">
+<nav class="gal-subnav">
       <button class="gsub" type="button" data-galsub="lib">作品库</button>
       <button class="gsub active" type="button" data-galsub="img">识图</button>
+      <button class="gsub" type="button" data-galsub="report">报告</button>
       <button class="gsub" type="button" data-galsub="dl">下载</button>
     </nav>
     <h2 class="tr-title">识图找作品</h2>
@@ -256,10 +257,23 @@
         部署方法写在仓库 <code>worker/image-search.js</code> 开头的注释里，免费，5 分钟。</p>
     </details>
   </section>
-  <section class="tr-page" id="gal-page" hidden>
+  <section class="tr-page" id="report-page" hidden>
     <nav class="gal-subnav">
+      <button class="gsub" type="button" data-galsub="lib">作品库</button>
+      <button class="gsub" type="button" data-galsub="img">识图</button>
+      <button class="gsub active" type="button" data-galsub="report">报告</button>
+      <button class="gsub" type="button" data-galsub="dl">下载</button>
+    </nav>
+    <h2 class="tr-title">Galgame 周报</h2>
+    <p class="tr-sub">每周一自动刷新：日系新作 / 即将发售 / 近期热门 / Steam 这周的 galgame 折扣。
+      <span class="hint" id="report-build" style="display:block;opacity:.55;font-size:11px"></span></p>
+    <div id="report-body"><p class="hint">读取本周情报…</p></div>
+  </section>
+  <section class="tr-page" id="gal-page" hidden>
+<nav class="gal-subnav">
       <button class="gsub active" type="button" data-galsub="lib">作品库</button>
       <button class="gsub" type="button" data-galsub="img">识图</button>
+      <button class="gsub" type="button" data-galsub="report">报告</button>
       <button class="gsub" type="button" data-galsub="dl">下载</button>
     </nav>
     <h2 class="tr-title">Galgame 作品库</h2>
@@ -388,9 +402,10 @@
 <script src="/app.js?v=20"></script>
 <script src="/translate-ui.js?v=1"></script>
 <script src="/image-ui.js?v=3"></script>
-<script src="/galgame-ui.js?v=2"></script>
+<script src="/galgame-ui.js?v=3"></script>
 <script src="/selftest.js?v=1"></script>
-  <script src="/dl-ui.js?v=3"></script>
+  <script src="/report-ui.js?v=1"></script>
+  <script src="/dl-ui.js?v=4"></script>
 <script src="/update-check.js?v=1"></script>
 </body>
 </html>

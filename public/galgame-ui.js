@@ -2270,6 +2270,14 @@
     });
   }
 
+  // 周报里点作品卡片 → 回到作品库并打开详情
+  window.szOpenReportVn = function (id) {
+    id = String(id || '').trim();
+    if (!id) return;
+    try { if (window.szGalsub) window.szGalsub('lib'); } catch (e) {}
+    openDetail(id);
+  };
+
   // 识图那边认出作品名后跳过来
   window.szGotoGalgame = function (name) {
     name = String(name || '').trim();

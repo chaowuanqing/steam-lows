@@ -325,13 +325,15 @@
   function setGalsub(which) {
     var gal = document.getElementById('gal-page');
     var img = document.getElementById('img-page');
+    var rep = document.getElementById('report-page');
     if (!gal || !img) return;
     if (which === 'dl') {
       try { openCenter(); } catch (e) {}
     } else {
       gal.hidden = which !== 'lib';
       img.hidden = which !== 'img';
-      if (which === 'img') {
+      if (rep) rep.hidden = which !== 'report';
+      if (which === 'img' || which === 'report') {
         // 和作品库页一样，把雷达这边的列表块藏起来（直接从子导航进来的情况）
         ['\.tabs', '\.toolbar', '\.stats', '#grid', '#empty', '\.sentinel', '#btn-more', '#notice', '\.foot']
           .forEach(function (sel) {
@@ -363,6 +365,8 @@
     if (b.dataset.mode !== 'galgame') {
       if (gal) gal.hidden = true;
       if (img) img.hidden = true;
+      var rep = document.getElementById('report-page');
+      if (rep) rep.hidden = true;
     } else {
       // 从别的页签回到 Galgame：默认落在作品库（子导航也跟着高亮）
       setGalsub('lib');
