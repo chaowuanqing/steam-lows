@@ -19,7 +19,7 @@
   var LOADED = false;
 
   var VN_FIELDS = 'id,title,alttitle,released,rating,votecount,image.url,developers{name},titles{lang,title}';
-  var REL_FIELDS = 'id,title,released,languages{lang,title},vns{id,title,alttitle,olang,image.url},producers{id,name}';
+  var REL_FIELDS = 'id,title,released,languages{lang,title},vns{id,title,alttitle,olang,image.url,titles{lang,title}},producers{id,name}';
 
   function esc(s) {
     return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
@@ -92,6 +92,14 @@
     });
     return zh || ja || vn.title || '';
   }
+  /** 会社名中文化：作品库那边有 ZH_BRANDS 词典，能借就借 */
+  function zhBrandOf(name) {
+    try {
+      if (window.szZhBrand) return window.szZhBrand(name);
+    } catch (e) {}
+    return name;
+  }
+
   function imgUrl(u) {
     if (!u) return '';
     if (!/vndb\.org/.test(u)) return u;
@@ -108,7 +116,7 @@
     if (vn.rating) meta.push('评分 ' + Number(vn.rating).toFixed(1));
     else if (vn.votecount) meta.push(vn.votecount + ' 人评');
     var dev = (vn.developers && vn.developers[0] && vn.developers[0].name) || '';
-    if (dev) meta.push(dev);
+    if (dev) meta.push(zhBrandOf(dev));
     return '<button class="brand-card" type="button" data-vn="' + esc(vn.id) + '">' + cover(vn.image && vn.image.url) +
       '<span class="brand-card-body"><b>' + esc(zhTitle(vn)) + '</b><small>' + esc(meta.join(' · ')) + '</small></span></button>';
   }
@@ -154,9 +162,11 @@
     var tag = langs.indexOf('zh-Hans') >= 0 ? '简中' : (langs.indexOf('zh-Hant') >= 0 ? '繁中' : '中文');
     var meta = [shortDate(item.released), tag];
     var prod = (item.producers && item.producers[0] && item.producers[0].name) || '';
-    if (prod) meta.push(prod);
+    if (prod) meta.push(zhBrandOf(prod));
+    // 作品名优先官中，其次日文原名，最后才是 VNDB 的英文标题
+    var title = zhTitle(vn) || item.title;
     return '<button class="brand-card" type="button" data-vn="' + esc(vn.id || '') + '">' + cover(vn.image && vn.image.url) +
-      '<span class="brand-card-body"><b>' + esc(vn.title || item.title) + '</b><small>' + esc(meta.join(' · ')) + '</small></span></button>';
+      '<span class="brand-card-body"><b>' + esc(title) + '</b><small>' + esc(meta.join(' · ')) + '</small></span></button>';
   }
 
   function section(title, note, inner) {
@@ -183,7 +193,7 @@
     if (!arr.length) return '';
     return '<div class="gal-tags">' + arr.map(function (c) {
       return '<button class="gal-tag" type="button" data-brand-name="' + esc(c.name) + '">' +
-        esc(c.name) + (c.n > 1 ? ' ×' + c.n : '') + '</button>';
+        esc(zhBrandOf(c.name)) + (c.n > 1 ? ' ×' + c.n : '') + '</button>';
     }).join('') + '</div>';
   }
 
