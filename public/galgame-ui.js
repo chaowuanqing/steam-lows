@@ -1538,7 +1538,12 @@
   function nativeDownload(url, name) {
     var C = window.Capacitor;
     if (C && C.Plugins && C.Plugins.ScreenLingo && C.Plugins.ScreenLingo.download) {
-      return C.Plugins.ScreenLingo.download({ url: url, name: name || '' }).then(function (r) {
+      // 先确保选了保存文件夹（SAF）：这样下载走 App 自己的线程，
+      // 取消不会弹系统「下载管理器」的 DRM 报错，也能显示真实速度
+      var prep = (window.szEnsureSaf ? window.szEnsureSaf() : Promise.resolve(false));
+      return prep.then(function () {
+        return C.Plugins.ScreenLingo.download({ url: url, name: name || '' });
+      }).then(function (r) {
         // 自己记一份：系统下载记录有时查不到（换文件夹 / 重启 / 系统清记录），
         // 记在本地，下载中心至少能看到「下过什么」
         try { if (window.szRecordDownload) window.szRecordDownload(name, url); } catch (e) {}

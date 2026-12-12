@@ -102,6 +102,24 @@
     }
   }
 
+  /** 确保用户已经选了保存文件夹（SAF）。没选就弹系统选择器。
+   *  为什么需要：选了文件夹之后下载走 App 自己的线程（可以取消、带进度），
+   *  不会经过华为/系统「下载管理器」——那边取消任务会弹「文件受 DRM 保护」。 */
+  async function ensureSaf() {
+    var p = getPlug();
+    if (!p || !p.getDownloadDir) return false;
+    try {
+      var r = await p.getDownloadDir();
+      if (r && r.custom) return true;
+    } catch (e) {}
+    try { await p.pickFolder(); } catch (e) { return false; }
+    try {
+      var r2 = await p.getDownloadDir();
+      return !!(r2 && r2.custom);
+    } catch (e) { return false; }
+  }
+  window.szEnsureSaf = ensureSaf;
+
   function updateDirLabels() {
     var txt = '…/' + (folderName || '穗织工坊') + '/';
     var a = document.getElementById('dl-modal-dir');
@@ -301,6 +319,7 @@
       return { ok: true, fallback: true };
     }
     await ensureDirAsked();
+    await ensureSaf();   // 能选 SAF 就别走系统下载管理器（那边取消会弹 DRM 报错）
     var r = await getPlug().download({ url: url, name: name || '' });
     startPolling();
     refresh();

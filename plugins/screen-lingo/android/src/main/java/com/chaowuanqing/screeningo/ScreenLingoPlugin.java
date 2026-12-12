@@ -472,8 +472,23 @@ public class ScreenLingoPlugin extends Plugin {
                 persistSaf();
                 notifyProgress(fileName, done, total);
             } catch (Throwable e) {
-                SAF_STATE.put(id, new long[]{0, -1, 2});
-                persistSaf();
+                if (SAF_CANCEL.remove(id)) {
+                    // 用户主动取消：删掉半截文件，别把任务重新标成「失败」再冒出来
+                    try {
+                        androidx.documentfile.provider.DocumentFile dir2 =
+                                androidx.documentfile.provider.DocumentFile.fromTreeUri(getContext(), android.net.Uri.parse(tree));
+                        if (dir2 != null) {
+                            androidx.documentfile.provider.DocumentFile f3 = dir2.findFile(fileName);
+                            if (f3 != null) f3.delete();
+                        }
+                    } catch (Throwable ignored) {}
+                    SAF_STATE.remove(id);
+                    SAF_NAME.remove(id);
+                    persistSaf();
+                } else {
+                    SAF_STATE.put(id, new long[]{0, -1, 2});
+                    persistSaf();
+                }
             } finally {
                 try { if (out != null) out.close(); } catch (Throwable ignored) {}
                 try { if (in != null) in.close(); } catch (Throwable ignored) {}
