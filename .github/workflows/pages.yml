@@ -66,7 +66,7 @@ jobs:
       - name: 抓「支持日语」的视觉小说
         continue-on-error: true
         timeout-minutes: 20
-        run: node scripts/build-catalog.mjs --tag 3799,4085 --supported-lang japanese --max-pages 60 --min-items 200 --fallback-tag 3799 --out vn-jp.json
+        run: node scripts/build-catalog.mjs --tag '3799,4085,-19,-122,-1743,-1664' --supported-lang japanese --max-pages 60 --min-items 200 --fallback-tag '3799,4085;3799' --out vn-jp.json
 
       # 当前正在进行的特卖活动（活动名 + 参与游戏的 appid）→ data/events.json
       - name: 抓当前特卖活动

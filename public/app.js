@@ -247,7 +247,7 @@
           ${offSale ? '' : `<span class="price-old">${money(it.originalPrice)}</span>`}
         </div>
         <div class="low-hint"><span>${hint}</span>${dupNote}</div>
-        <div class="brand-line"><button class="brand-chip" type="button" data-brand="${esc(it.name)}">会社</button><span class="brand-text"></span></div>
+        <div class="brand-line"><button class="brand-chip" type="button" data-brand="${esc(it.name)}">会社</button>${S.tab === 'gal' ? `<button class="gal-jump" type="button" data-galname="${esc(it.name)}">作品库</button>` : ''}<span class="brand-text"></span></div>
       </div>
     </article>`;
   }
@@ -758,6 +758,7 @@ let brandJobs = 0;
       history.replaceState(null, '', location.pathname + location.search);
     } catch {}
   }
+  window.szCloseDetail = closeDetail;
 
   function toggleStar(it) {
     if (watch[it.appid]) delete watch[it.appid];
@@ -974,6 +975,13 @@ let brandJobs = 0;
     }
 
     $('#grid').addEventListener('click', (e) => {
+      const galBtn = e.target.closest('[data-galname]');
+      if (galBtn) {
+        e.stopPropagation();
+        const nm = galBtn.getAttribute('data-galname') || '';
+        if (nm && window.szGotoGalgame) window.szGotoGalgame(nm);
+        return;
+      }
       const star = e.target.closest('[data-star]');
       if (star) {
         e.stopPropagation();

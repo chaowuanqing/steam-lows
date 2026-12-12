@@ -400,9 +400,32 @@
   window.addEventListener('popstate', function (e) {
     if (suppressPop > 0) { suppressPop--; return; }
     var st = e && e.state ? e.state : null;
+
+    // 0) 雷达的详情弹窗 / 设置弹窗：先关掉（它们用 replaceState，不进返回栈）
+    var modal = document.getElementById('modal');
+    if (modal && !modal.hidden) {
+      if (window.szCloseDetail) window.szCloseDetail(); else modal.hidden = true;
+      return;
+    }
+    var stEl = document.getElementById('settings');
+    if (stEl && !stEl.hidden) { stEl.hidden = true; return; }
+
     // 1) 子页面（详情 / 会社页 / 下载中心）
     if (st && st.szView) {
-      popView();
+      if (!popView()) {
+        // 栈和历史不同步（手动关过一层）→ 兜底把还开着的那层关掉，别让返回键空跑
+        var ov0 = document.getElementById('brand-overlay');
+        if (ov0 && !ov0.hidden) { ov0.hidden = true; return; }
+        var dv = document.getElementById('gal-detail');
+        if (dv && !dv.hidden) {
+          dv.hidden = true;
+          var lst = document.getElementById('gal-list');
+          if (lst) lst.hidden = false;
+          return;
+        }
+        var bv = document.getElementById('brand-view');
+        if (bv && !bv.hidden) { bv.hidden = true; return; }
+      }
       return;
     }
     // 2) 从别的页签退回来
@@ -413,6 +436,13 @@
     // 3) 浮层还开着（历史里没有对应状态）→ 直接关掉
     var ov = document.getElementById('brand-overlay');
     if (ov && !ov.hidden) { ov.hidden = true; return; }
+    var dv2 = document.getElementById('gal-detail');
+    if (dv2 && !dv2.hidden) {
+      dv2.hidden = true;
+      var lst2 = document.getElementById('gal-list');
+      if (lst2) lst2.hidden = false;
+      return;
+    }
     // 4) 已经在根上：什么都不做，让系统处理（Capacitor 会退出 App）
   });
 

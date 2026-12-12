@@ -218,7 +218,7 @@
     'reader protagonist': '读者视角', 'group of friends': '群像',
     'japanese voice': '日配', 'chinese translation': '中文化', 'english translation': '英化',
     'built-in walkthrough': '内置攻略', 'unlockable epilogue': '可解锁尾声', 'curse': '诅咒',
-    'multiple route mystery': '多路线谜团', 'sex with protagonist only': '仅主角性描写',
+    'multiple route mystery': '多路线谜团', 'sex with protagonist only': '仅主角有性描写',
     'multiple ending songs': '多结局歌曲', 'kinetic novel': '线性小说', 'otome game': '乙女游戏',
     'love triangle': '三角恋', 'educational': '教育', 'gamer protagonist': '玩家主角',
     'nakige': '泣系', 'utsuge': '郁系', 'denpa': '电波', 'chuunibyou': '中二',
@@ -279,7 +279,12 @@
       })
         .then(function (r) { return r.json(); })
         .then(function (j) { tagZhPut(j && j.map); })
-        .catch(function () {});
+        .catch(function () {
+          // 翻译失败不静默：把这一批再排一次队，下次打开详情还能补上
+          batch.forEach(function (en) {
+            if (tagZhQueue.indexOf(en) < 0) tagZhQueue.push(en);
+          });
+        });
     }, 200);
   }
 
@@ -613,17 +618,34 @@
               .replace(/[^a-z0-9\u4e00-\u9fff]/g, '');
           };
           var target = norm(q);
-          var best = null;
+          // 字符二元组相似度：和搜索词差太远的条目一律不认，
+          // 否则「千恋＊万花」会被兜底到某款不相干的游戏（价格、简介全错）
+          function dice(a, b) {
+            if (!a || !b) return 0;
+            if (a === b) return 1;
+            var bag = {}, hit = 0, total = 0;
+            for (var x = 0; x < b.length - 1; x++) bag[b.substr(x, 2)] = (bag[b.substr(x, 2)] || 0) + 1;
+            for (var y = 0; y < a.length - 1; y++) {
+              var bg = a.substr(y, 2);
+              total++;
+              if (bag[bg]) { bag[bg]--; hit++; }
+            }
+            var t2 = Math.max(1, b.length - 1);
+            return (2 * hit) / (total + t2);
+          }
+          var best = null, bestScore = 0;
           for (var k = 0; k < items.length; k++) {
             var n = norm(items[k].name);
-            if (n === target || n.indexOf(target) >= 0 || target.indexOf(n) >= 0) {
-              best = items[k];
-              break;
-            }
+            var sc;
+            if (n === target) sc = 1;
+            else if (n.indexOf(target) >= 0 || target.indexOf(n) >= 0) sc = 0.92;
+            else sc = dice(n, target);
+            if (sc > bestScore) { bestScore = sc; best = items[k]; }
           }
-          if (!best && items.length) best = items[0];
-          if (best && best.appid) {
+          // 0.6 以上才认（同名前缀/翻译差一点都能过，完全不沾边的直接放掉）
+          if (best && best.appid && bestScore >= 0.6) {
             best._query = q;
+            best._match = Math.round(bestScore * 100);
             return best;
           }
           return attempt(i + 1);
@@ -842,7 +864,7 @@
   // 以前是按英文名去搜标签，VNDB 根本没有「Moe」这个标签，所以「废萌」必然报错；这里改成写死 id。
   var GENRE_TAGS = {
     '纯爱': ['g96'],            // Romance
-    '废萌': ['g96', 'g104'],    // Romance + Comedy（VNDB 没有 Moe 标签，用恋爱喜剧近似）
+    '废萌': ['g96'],            // VNDB 没有 Moe 标签：用 Romance（恋爱）兜底，保证一定出结果
     '拔作': ['g214'],           // Nukige
     '泣系': ['g596'],           // Nakige
     '百合': ['g97'],            // Girl x Girl Romance
@@ -940,7 +962,7 @@
         if (seq !== GENRE_OVERLAY_SEQ) return;
         if (brandOvMeta) brandOvMeta.textContent = '';
         if (brandOvList) brandOvList.innerHTML = '<p class="hint warn">读类型失败：' + esc(e.message || e) +
-          '<br><span class="hint">换个类型试试；如果是网络问题，过一会儿再点一次。</span></p>';
+          '<br><span class="hint">过几秒再点一次；还是不行就换个类型看看（VNDB 偶尔限流）。</span></p>';
       });
   }
 
@@ -1745,6 +1767,7 @@
   function renderList(items) {
     // 详情页可能把列表藏起来了（openDetail），这里统一放出来，避免搜完还是一片空白
     if (listEl) listEl.hidden = false;
+    detailPushed = false;
     if (!items.length) {
       listEl.innerHTML = '<p class="hint">没搜到。试试日文原名、英文名，或者 VNDB ID（例如 v19073）。</p>';
       detailEl.hidden = true;
@@ -1855,19 +1878,29 @@
     return s.trim();
   }
 
+  var detailPushed = false;
   function openDetail(id) {
     // 从「会社一览 / 类型一览 / 会社浮层」点进来时，这些面板还占着上半屏，
     // 详情会被压到最下面。先把它们收起来、滚回顶部，再渲染详情。
+    var fromOverlay = !!(brandOv && !brandOv.hidden);
     if (brandPanel) brandPanel.hidden = true;
     if (brandView) brandView.hidden = true;
     if (brandOv) brandOv.hidden = true;
     if (listEl) listEl.hidden = true;
     try { window.scrollTo(0, 0); } catch (e) {}
+    // 浮层那一层要从返回栈里摘掉，否则回到作品库要按两次返回
+    if (fromOverlay) {
+      try { if (window.szPopView) window.szPopView(); } catch (e) {}
+      try { if (window.szSyncHistory) window.szSyncHistory(); } catch (e) {}
+    }
     detailEl.hidden = false;
-    if (window.szPushView) {
+    // 详情只压一层：连续点两本书不该让栈越堆越深
+    if (!detailPushed && window.szPushView) {
+      detailPushed = true;
       window.szPushView('vn', function () {
         detailEl.hidden = true;
         if (listEl) listEl.hidden = false;
+        detailPushed = false;
       });
     }
     detailEl.innerHTML = '<p class="hint">读取作品资料…</p>';
@@ -1999,7 +2032,8 @@
           .then(function (zhText) {
             if (!zhText) return;
             if (descEl.getAttribute('data-official') === '1') return;   // 已经有 Steam 官中，别覆盖
-            descEl.innerHTML = esc(zhText).replace(/\n/g, '<br>');
+            descEl.innerHTML = esc(zhText).replace(/\n/g, '<br>') +
+              '<span class="hint">（VNDB 简介机翻；有 Steam 官中简介时自动用官中）</span>';
             descEl.removeAttribute('data-zh');
           })
           .catch(function () {
@@ -2023,7 +2057,7 @@
       var price = money(hit.finalPrice);
       box.innerHTML =
         '<p class="gal-price">' + esc(price) +
-        (hit._query ? ' <span class="hint">（按「' + esc(hit._query) + '」匹配到）</span>' : '') + '</p>' +
+        (hit._match && hit._match < 100 ? ' <span class="hint">（按「' + esc(hit._query) + '」匹配，名称相似 ' + hit._match + '%）</span>' : '') + '</p>' +
         '<p class="hint">' + esc(hit.name) + '</p>' +
         '<div class="tr-actions">' +
         '<a class="btn ghost" href="https://store.steampowered.com/app/' + esc(hit.appid) + '" target="_blank" rel="noopener">Steam 商店</a>' +

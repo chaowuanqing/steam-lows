@@ -26,8 +26,9 @@ const DATA = path.join(ROOT, 'data');
 const OUT = path.join(DATA, 'vn.json');
 
 // 视觉小说 + Anime：只按 3799 会把欧美 AVG、解谜、画集这类也当成 galgame
-const TAG = arg('tag', '3799,4085');
-const FALLBACK = arg('fallback-tag', '3799');
+// 视觉小说 + Anime，排掉动作/格斗/解谜/角色扮演（这些也常被视觉小说标签误收）
+const TAG = arg('tag', '3799,4085,-19,-122,-1743,-1664');
+const FALLBACKS = (arg('fallback-tag', '3799,4085;3799') || '').split(';').filter(Boolean);
 const MIN_ITEMS = Number(arg('min-items', '300')) || 300;
 const MAX_PAGES = Number(arg('max-pages', '40')) || 40;
 const LANGS = (arg('langs', 'japanese,english,schinese') || 'japanese,english,schinese').split(',');
@@ -65,9 +66,10 @@ async function collect(tag) {
 }
 
 let byId = await collect(TAG);
-if (byId.size < MIN_ITEMS) {
-  console.log(`⚠️ 只抓到 ${byId.size} 条（少于 ${MIN_ITEMS}），标签组合可能有问题 → 退回只用 ${FALLBACK} 再抓一遍`);
-  const again = await collect(FALLBACK);
+for (const fb of FALLBACKS) {
+  if (byId.size >= MIN_ITEMS) break;
+  console.log(`⚠️ 只抓到 ${byId.size} 条（少于 ${MIN_ITEMS}），标签组合可能有问题 → 退回 ${fb} 再抓一遍`);
+  const again = await collect(fb);
   if (again.size > byId.size) byId = again;
 }
 
