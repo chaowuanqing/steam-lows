@@ -270,8 +270,18 @@
     return state.path && state.parent && state.path !== '/';
   }
 
+  /** 当前是不是某个存储根目录（到这儿就不许再往上走到 /） */
+  function atStorageRoot(p) {
+    var list = (roots && roots.roots) || [];
+    for (var i = 0; i < list.length; i++) {
+      if (list[i].path === p) return true;
+    }
+    return false;
+  }
+
   function goUp() {
     if (state.mode === 'archive') { exitArchive(); return; }
+    if (atStorageRoot(state.path)) { setStatus('已经是存储根目录了'); return; }
     if (state.parent && state.path !== state.parent) {
       openAt(state.parent);
     } else {
@@ -634,7 +644,7 @@
       if (window.szTopScreen && window.szTopScreen() !== 'files') return false;
     } catch (e) {}
     if (state.mode === 'archive') { exitArchive(); return true; }
-    if (state.path && state.parent && state.path !== state.parent) { goUp(); return true; }
+    if (state.path && !atStorageRoot(state.path) && state.parent && state.path !== state.parent) { goUp(); return true; }
     if (window.szCloseScreen) { window.szCloseScreen('files'); return true; }
     return false;
   };
