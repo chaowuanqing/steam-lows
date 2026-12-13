@@ -31,13 +31,16 @@
   var refreshBtn = document.getElementById('fs-refresh');
   var newBtn = document.getElementById('fs-newdir');
   var renameBtn = document.getElementById('fs-rename');
+  var batchBtn = document.getElementById('fs-batchrename');
   var copyBtn = document.getElementById('fs-copyto');
   var moveBtn = document.getElementById('fs-moveto');
   var zipBtn = document.getElementById('fs-zip');
   var delBtn = document.getElementById('fs-del');
   var selAllBtn = document.getElementById('fs-selall');
+  var searchEl = document.getElementById('fs-search');
   var arcAllBtn = document.getElementById('fs-arc-all');
   var arcSelBtn = document.getElementById('fs-arc-sel');
+  var arcToBtn = document.getElementById('fs-arc-to');
   var arcBackBtn = document.getElementById('fs-arc-back');
 
   var LS_PATH = 'steam-lows.fsPath';
@@ -48,7 +51,9 @@
     path: '',
     parent: '',
     items: [],
+    visible: [],
     sel: {},
+    query: '',
     sort: 'name',
     mode: 'dir',       // dir | archive
     arc: null,         // { path, pw, items }
@@ -200,6 +205,8 @@
     state.mode = 'dir';
     state.arc = null;
     state.sel = {};
+    state.query = '';
+    if (searchEl) searchEl.value = '';
     setStatus('读取中…');
     try {
       var r = await p.fsList({ path: path });
@@ -218,11 +225,28 @@
     }
   }
 
+  /** 按搜索词过滤后的列表（文件夹模式会先排序） */
+  function visibleItems() {
+    var items = state.mode === 'archive'
+      ? (state.arc ? state.arc.items : [])
+      : sortItems(state.items);
+    var q = state.query;
+    if (q) {
+      items = items.filter(function (it) {
+        return String(it.name || '').toLowerCase().indexOf(q) >= 0;
+      });
+    }
+    return items;
+  }
+
   function paint() {
     updateButtons();
-    var items = sortItems(state.items);
+    var items = visibleItems();
+    state.visible = items;
     if (!items.length) {
-      listEl.innerHTML = '<p class="hint">这里什么都没有。</p>';
+      listEl.innerHTML = state.query
+        ? '<p class="hint">没有匹配「' + esc(state.query) + '」的文件。</p>'
+        : '<p class="hint">这里什么都没有。</p>';
       if (pathEl) pathEl.textContent = state.path || '/';
       return;
     }
@@ -245,7 +269,8 @@
 
   function paintArchive() {
     updateButtons();
-    var items = state.arc ? state.arc.items : [];
+    var items = visibleItems();
+    state.visible = items;
     var html = '';
     for (var i = 0; i < items.length; i++) {
       var it = items[i];
@@ -257,7 +282,9 @@
         '<span class="fs-meta">' + esc(it.dir ? '文件夹' : fmtSize(it.size)) + '</span>' +
         '</button>';
     }
-    listEl.innerHTML = html || '<p class="hint">这个压缩包是空的。</p>';
+    listEl.innerHTML = html || (state.query
+      ? '<p class="hint">压缩包里没有匹配「' + esc(state.query) + '」的条目。</p>'
+      : '<p class="hint">这个压缩包是空的。</p>');
     if (pathEl) pathEl.textContent = (state.arc ? state.arc.path : '') + '（压缩包）';
     if (arcName) arcName.textContent = state.arc ? state.arc.path.split('/').pop() : '';
   }
@@ -340,6 +367,8 @@
     state.mode = 'dir';
     state.arc = null;
     state.sel = {};
+    state.query = '';
+    if (searchEl) searchEl.value = '';
     openAt(state.path);
   }
 
@@ -356,7 +385,7 @@
   }
 
   function toggleAll() {
-    var items = state.mode === 'archive' ? (state.arc ? state.arc.items : []) : state.items;
+    var items = visibleItems();
     var allOn = items.length > 0;
     for (var i = 0; i < items.length; i++) {
       if (!state.sel[currentKey(items[i])]) { allOn = false; break; }
@@ -376,7 +405,7 @@
     if (!row) return;
     if (state.mode === 'archive') {
       var ai = Number(row.getAttribute('data-a'));
-      var a = state.arc && state.arc.items[ai];
+      var a = state.visible[ai];
       if (!a) return;
       if (hasSel()) toggleSel(a.name);
       else if (!a.dir) toggleSel(a.name);
@@ -384,7 +413,7 @@
       return;
     }
     var i = Number(row.getAttribute('data-i'));
-    var it = sortItems(state.items)[i];
+    var it = state.visible[i];
     if (!it) return;
     if (hasSel()) { toggleSel(it.path); paint(); return; }
     if (it.dir) enterDir(it.path);
@@ -400,11 +429,11 @@
       ignoreClickUntil = Date.now() + 700;
       if (state.mode === 'archive') {
         var ai = Number(row.getAttribute('data-a'));
-        var a = state.arc && state.arc.items[ai];
+        var a = state.visible[ai];
         if (a) { toggleSel(a.name); paintArchive(); }
       } else {
         var i = Number(row.getAttribute('data-i'));
-        var it = sortItems(state.items)[i];
+        var it = state.visible[i];
         if (it) { toggleSel(it.path); paint(); }
       }
     }, 450);
@@ -477,10 +506,10 @@
     return joinPath(dir, baseName(name) || '解压');
   }
 
-  async function doExtract(names) {
+  async function doExtract(names, destOverride) {
     var p = plug();
     if (!p || !state.arc) return;
-    var dest = destForArchive(state.arc.path);
+    var dest = destOverride || destForArchive(state.arc.path);
     setStatus('解压到 ' + dest);
     try {
       var r = await p.fsExtract({
@@ -501,6 +530,14 @@
       var names = selectedPaths();
       if (!names.length) { setStatus('先长按选几个文件', true); return; }
       doExtract(names);
+    });
+  }
+  if (arcToBtn) {
+    arcToBtn.addEventListener('click', async function () {
+      if (!state.arc) return;
+      var dest = await pickDir('解压到哪个文件夹');
+      if (!dest) return;
+      doExtract(selectedPaths(), dest);
     });
   }
   if (arcBackBtn) arcBackBtn.addEventListener('click', function () { exitArchive(); });
@@ -620,6 +657,13 @@
   if (refreshBtn) refreshBtn.addEventListener('click', function () { if (state.mode === 'archive') paintArchive(); else openAt(state.path); });
   if (selAllBtn) selAllBtn.addEventListener('click', toggleAll);
 
+  if (searchEl) {
+    searchEl.addEventListener('input', function () {
+      state.query = String(searchEl.value || '').trim().toLowerCase();
+      if (state.mode === 'archive') paintArchive(); else paint();
+    });
+  }
+
   if (sortBtn) {
     sortBtn.addEventListener('click', function () {
       state.sort = state.sort === 'name' ? 'size' : (state.sort === 'size' ? 'time' : 'name');
@@ -636,9 +680,11 @@
       var name = await dialog({ title: '新建文件夹', input: true, value: '新建文件夹', okText: '创建' });
       if (!name) return;
       try {
-        await p.fsMkdir({ path: joinPath(state.path, name) });
+        var np = joinPath(state.path, name);
+        await p.fsMkdir({ path: np });
         setStatus('已创建：' + name);
-        openAt(state.path);
+        // 建完直接进去，省一步
+        openAt(np);
       } catch (e) {
         setStatus('创建失败：' + String((e && e.message) || e), true);
       }
@@ -664,6 +710,40 @@
       } catch (e) {
         setStatus('重命名失败：' + String((e && e.message) || e), true);
       }
+    });
+  }
+
+  if (batchBtn) {
+    batchBtn.addEventListener('click', async function () {
+      if (state.mode === 'archive') { setStatus('压缩包里不能批量重命名', true); return; }
+      var paths = selectedPaths();
+      if (paths.length < 2) { setStatus('先长按选至少 2 个文件（或点全选）', true); return; }
+      var base = await dialog({
+        title: '批量重命名 ' + paths.length + ' 项',
+        text: '会命名成「名字 (1)、名字 (2)…」，扩展名不变',
+        input: true,
+        value: '新名字',
+        okText: '开始',
+      });
+      if (!base) return;
+      var p = plug();
+      if (!p) return;
+      var okN = 0, failN = 0;
+      for (var i = 0; i < paths.length; i++) {
+        var oldName = paths[i].split('/').pop();
+        var dot = oldName.lastIndexOf('.');
+        var ext = dot > 0 ? oldName.slice(dot) : '';
+        var nm = base + ' (' + (i + 1) + ')' + ext;
+        try {
+          await p.fsRename({ path: paths[i], name: nm });
+          okN++;
+        } catch (e) {
+          failN++;
+        }
+      }
+      state.sel = {};
+      setStatus('批量重命名：' + okN + ' 成功' + (failN ? '，' + failN + ' 失败' : ''));
+      openAt(state.path);
     });
   }
 

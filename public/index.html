@@ -18,8 +18,31 @@
 <link rel="apple-touch-icon" href="/icons/icon-192.png">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<link rel="stylesheet" href="/style.css?v=22">
-</head>
+<link rel="stylesheet" href="/style.css?v=23">
+<script>
+/* 最早加载：把 JS 报错记下来，自检面板能直接看到（排查白屏/点了没反应用） */
+(function () {
+  window.__szErrors = [];
+  function push(kind, msg) {
+    try {
+      window.__szErrors.push({ t: Date.now(), kind: kind, msg: String(msg == null ? '' : msg).slice(0, 600) });
+      if (window.__szErrors.length > 20) window.__szErrors.shift();
+    } catch (e) {}
+  }
+  window.addEventListener('error', function (e) {
+    push('error', (e.message || '') + ' @ ' + (e.filename || '').split('/').pop() + ':' + (e.lineno || ''));
+  });
+  window.addEventListener('unhandledrejection', function (e) {
+    var r = e && e.reason;
+    push('reject', (r && (r.message || r)) || 'promise rejected');
+  });
+  var ce = console.error;
+  console.error = function () {
+    try { push('console', Array.prototype.join.call(arguments, ' ')); } catch (e) {}
+    return ce.apply(console, arguments);
+  };
+})();
+</script></head>
 <body>
 <div class="splash" id="splash" hidden>
   <div class="splash-inner">
@@ -228,6 +251,7 @@
     <div class="fs-toolbar" id="fs-tools2">
       <button class="btn ghost" type="button" id="fs-newdir">新建文件夹</button>
       <button class="btn ghost" type="button" id="fs-rename">重命名</button>
+      <button class="btn ghost" type="button" id="fs-batchrename">批量重命名</button>
       <button class="btn ghost" type="button" id="fs-copyto">复制到…</button>
       <button class="btn ghost" type="button" id="fs-moveto">移动到…</button>
       <button class="btn ghost" type="button" id="fs-zip">压缩成 zip</button>
@@ -236,10 +260,12 @@
     </div>
 
     <p class="hint" id="fs-path">/</p>
+    <input class="fs-search" type="search" id="fs-search" placeholder="在当前文件夹 / 压缩包里搜索（也可以搜 .7z 这种后缀）" autocomplete="off" spellcheck="false">
     <div class="fs-arc-bar" id="fs-arc-bar" hidden>
       <b id="fs-arc-name"></b>
       <button class="btn primary" type="button" id="fs-arc-all">解压全部</button>
       <button class="btn ghost" type="button" id="fs-arc-sel">解压选中</button>
+      <button class="btn ghost" type="button" id="fs-arc-to">解压到…</button>
       <button class="btn ghost" type="button" id="fs-arc-back">返回目录</button>
     </div>
     <p class="hint" id="fs-status"></p>
@@ -455,10 +481,10 @@
 <script src="/app.js?v=21"></script>
 <script src="/translate-ui.js?v=1"></script>
 <script src="/image-ui.js?v=4"></script>
-<script src="/galgame-ui.js?v=6"></script>
-<script src="/selftest.js?v=1"></script>
-  <script src="/report-ui.js?v=4"></script>
-  <script src="/file-ui.js?v=3"></script>
+<script src="/galgame-ui.js?v=7"></script>
+<script src="/selftest.js?v=2"></script>
+  <script src="/report-ui.js?v=5"></script>
+  <script src="/file-ui.js?v=4"></script>
   <script src="/dl-ui.js?v=9"></script>
 <script src="/update-check.js?v=1"></script>
 </body>

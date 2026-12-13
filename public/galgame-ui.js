@@ -197,6 +197,7 @@
     "akatsukiworks": "晓社",
     "novectacle": "NOVECT",
     "夜のひつじ": "夜羊社",
+    "脳内彼女": "脑内彼女",
   });
 
   /** 会社中文名：有官方/俗称就用，没有就原名称 */
@@ -230,7 +231,7 @@
     'swimsuit': '泳装', 'glasses': '眼镜', 'bloomers': '运动短裤', 'gothic': '哥特',
     'detective': '侦探', 'food': '美食', 'sports': '运动', 'politics': '政治',
     'tokusatsu': '特摄', 'sci-fi': '科幻', 'game': '游戏题材', 'miko': '巫女',
-    'sexual content': '成人向', 'adv': 'ADV', 'high school': '高中', 'middle school': '初中',
+    'sexual content': '成人向', 'adv': '文字冒险', 'nvl': '视觉小说', 'visual novel': '视觉小说', 'high school': '高中', 'middle school': '初中',
     'fighting heroine': '战斗女主', 'sword combat': '剑戟', 'imouto-type heroine': '妹系女主',
     'modern day japan': '现代日本', 'japanese-style setting': '和风', 'female heroine': '女主',
     'male protagonist only': '纯男主', 'protagonist with a face': '有脸主角',

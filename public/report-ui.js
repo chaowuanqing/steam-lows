@@ -171,6 +171,15 @@
   function collabCachePut(title, items) {
     try { localStorage.setItem(collabCacheKey(title), JSON.stringify({ at: Date.now(), items: items })); } catch (e) {}
   }
+  /** 过期也拿来用：百度抽风时至少还有上一次的结果 */
+  function collabCacheGetAny(title) {
+    try {
+      var raw = localStorage.getItem(collabCacheKey(title));
+      if (!raw) return null;
+      var j = JSON.parse(raw);
+      return (j && j.items) || null;
+    } catch (e) { return null; }
+  }
 
   /** 只查联动：搜「作品名 联动 コラボ」，留标题像联动的 */
   function fetchCollab(title) {
@@ -193,7 +202,7 @@
         collabCachePut(title, res);
         return res;
       })
-      .catch(function () { return []; });
+      .catch(function () { return collabCacheGetAny(title) || []; });
   }
 
   /** 抓「周边」和「联动」两组结果，合并去重后按官方/二创分开 */
@@ -203,7 +212,7 @@
     function grab(u) {
       return nativeGet(u)
         .then(function (r) { return parseBaidu(r && r.body ? r.body : ''); })
-        .catch(function () { return []; });
+        .catch(function () { return collabCacheGetAny(title) || []; });
     }
     return Promise.all([grab(u1), grab(u2)]).then(function (rs) {
       var seen = {};
@@ -430,7 +439,7 @@
           active++;
           fetchCollab(q).then(function (b, qq, r) {
             return function (items) {
-              if (!items.length) { b.innerHTML = '<span class="hint">没搜到</span>'; }
+              if (!items.length) { b.innerHTML = '<span class="hint">没搜到（百度限流时可能抓不到）</span>'; }
               else {
                 b.innerHTML = items.map(function (it) {
                   return '<a class="collab-item" href="' + esc(it.url) + '" target="_blank" rel="noopener">' + esc(it.title) + '</a>';

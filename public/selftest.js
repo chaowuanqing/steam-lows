@@ -43,6 +43,12 @@
       add('插件方法 ' + m, !!(p && typeof p[m] === 'function'), p ? (typeof p[m]) : '无插件');
     });
 
+    // 文件页 / 统一导航栈
+    add('文件页脚本', typeof window.szFilesOpen === 'function' && typeof window.szFilesBack === 'function', '打开 / 返回钩子');
+    add('统一导航栈', typeof window.szOpenScreen === 'function' && typeof window.szCloseScreen === 'function' && typeof window.szTopScreen === 'function', 'szOpenScreen / szCloseScreen / szTopScreen');
+    add('文件页插件方法', !!(p && typeof p.fsList === 'function' && typeof p.fsArchiveList === 'function' && typeof p.fsExtract === 'function' && typeof p.fsCopy === 'function'),
+      p ? ['fsList', 'fsArchiveList', 'fsExtract', 'fsCopy'].filter(function (m) { return typeof p[m] === 'function'; }).join(', ') : '无插件');
+
     // 3. 下载目录
     if (p && p.getDownloadDir) {
       try {
@@ -139,6 +145,17 @@
         '<b>' + esc(r.name) + '</b><small>' + esc(r.detail) + '</small></div>';
     });
     html += '</div>';
+
+    // 最近 JS 报错（index.html 最前面有捕获器）
+    var errs = (window.__szErrors || []).slice(-8);
+    if (errs.length) {
+      html += '<h4 style="margin:14px 0 6px">最近 JS 报错（' + errs.length + '）</h4>' +
+        '<div class="hint" style="font-size:11.5px;line-height:1.6">' +
+        errs.map(function (e) {
+          return esc(new Date(e.t).toLocaleTimeString() + ' · ' + e.kind + ' · ' + e.msg);
+        }).join('<br>') +
+        '</div>';
+    }
     box.innerHTML = html;
   }
 
