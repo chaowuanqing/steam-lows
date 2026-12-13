@@ -332,23 +332,13 @@
     // 所以给一排「按作品名去搜」的入口，用户点进去自己看
     var goodsList = (fresh.length ? fresh : (data.hot || [])).slice(0, 6);
     if (goodsList.length) {
-      var rows = goodsList.map(function (v, i) {
-        var jp = jpTitle(v);
-        var cn = zhTitle(v);
-        var links = [
-          ['駿河屋', 'https://www.suruga-ya.jp/search?search_word=' + encodeURIComponent(jp)],
-          ['AmiAmi', 'https://www.amiami.jp/top/search/list?s_keywords=' + encodeURIComponent(jp)],
-          ['淘宝', 'https://s.taobao.com/search?q=' + encodeURIComponent(cn)],
-        ];
-        var news = i < 3
-          ? '<div class="goods-news" data-goods="' + esc(cn) + '"><span class="hint">找周边资讯…</span></div>'
-          : '';
-        return '<div class="goods-row"><b>' + esc(cn) + '</b>' +
-          links.map(function (l) {
-            return '<a href="' + esc(l[1]) + '" target="_blank" rel="noopener">' + esc(l[0]) + '</a>';
-          }).join('') + news + '</div>';
+      var cards = goodsList.map(function (v) {
+        return '<div class="brand-card goods-card" data-goods="' + esc(zhTitle(v)) + '" data-jp="' + esc(jpTitle(v)) + '">' +
+          cover(v.image && v.image.url) +
+          '<span class="brand-card-body"><b>' + esc(zhTitle(v)) + '</b>' +
+          '<small class="goods-lines">找周边 / 联动…</small></span></div>';
       }).join('');
-      html += section('周边', '手办 / 挂画 / CD：点一下去对应站搜', '<div class="goods-rows">' + rows + '</div>');
+      html += section('周边 · 联动', '本周作品的官方周边与联动情报', '<div class="brand-grid">' + cards + '</div>');
     }
 
     var wk = data.weekly || {};
@@ -379,24 +369,30 @@
         if (id && window.szOpenReportVn) window.szOpenReportVn(id);
       });
     });
-    // 周边资讯：前 3 部作品去百度搜一下（用原生请求，CORS 拦不住）
-    Array.prototype.forEach.call(body.querySelectorAll('[data-goods]'), function (box) {
-      var q = box.getAttribute('data-goods') || '';
-      if (!q) return;
+    // 周边/联动：每张卡去百度搜两组（周边 + 联动），填 1~3 条情报
+    Array.prototype.forEach.call(body.querySelectorAll('.goods-card'), function (card) {
+      var q = card.getAttribute('data-goods') || '';
+      var jp = card.getAttribute('data-jp') || q;
+      var lines = card.querySelector('.goods-lines');
+      if (!q || !lines) return;
       fetchGoods(q).then(function (res) {
         var off = (res && res.official) || [];
         var fan = (res && res.fan) || [];
-        if (!off.length && !fan.length) { box.innerHTML = ''; return; }
-        function rows(list) {
-          return list.map(function (it) {
-            var tag = KIND_LABEL[it.kind] ? '<span class="goods-tag goods-tag-' + it.kind + '">' + KIND_LABEL[it.kind] + '</span>' : '';
-            return '<a class="goods-news-item" href="' + esc(it.url) + '" target="_blank" rel="noopener">' + tag + esc(it.title) + '</a>';
-          }).join('');
+        var searchUrl = 'https://www.suruga-ya.jp/search?search_word=' + encodeURIComponent(jp);
+        if (!off.length && !fan.length) {
+          lines.innerHTML = '<a class="goods-line" href="' + esc(searchUrl) + '" target="_blank" rel="noopener">去駿河屋搜周边</a>';
+          return;
         }
-        var html = '';
-        if (off.length) html += '<div class="goods-group"><span class="goods-glabel">官方</span>' + rows(off) + '</div>';
-        if (fan.length) html += '<div class="goods-group"><span class="goods-glabel fan">二创</span>' + rows(fan) + '</div>';
-        box.innerHTML = html;
+        var html = off.map(function (it) {
+          var tag = KIND_LABEL[it.kind] || '';
+          return '<a class="goods-line" href="' + esc(it.url) + '" target="_blank" rel="noopener">' +
+            (tag ? '<i class="goods-mini goods-mini-' + it.kind + '">' + tag + '</i>' : '') + esc(it.title) + '</a>';
+        }).join('');
+        if (fan.length) {
+          html += '<a class="goods-line goods-line-fan" href="' + esc(fan[0].url) + '" target="_blank" rel="noopener">' +
+            '<i class="goods-mini goods-mini-fan">二创</i>' + esc(fan[0].title) + '</a>';
+        }
+        lines.innerHTML = html;
       });
     });
 
