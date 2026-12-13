@@ -673,9 +673,34 @@ let brandJobs = 0;
     ctx.fillText(money(pts[lowIdx][1], sym), lx + (lx > w - 60 ? -8 : 8), Math.max(12, ly - 8));
   }
 
+  // 雷达详情弹窗：自己是一屏（返回键 / × 都回到特惠列表原来那一屏）
+  let detailScreenOpen = false;
+
+  function hideRadarDetail() {
+    const m = $('#modal');
+    if (m) m.hidden = true;
+    document.body.style.overflow = '';
+    detailScreenOpen = false;
+    try {
+      history.replaceState(null, '', location.pathname + location.search);
+    } catch {}
+  }
+
   async function openDetail(appid) {
     const modal = $('#modal');
     const body = $('#modal-body');
+    if (!detailScreenOpen && window.szOpenScreen) {
+      detailScreenOpen = true;
+      window.szOpenScreen(
+        'radarGame',
+        function () {
+          const m = $('#modal');
+          if (m) m.hidden = false;
+          document.body.style.overflow = 'hidden';
+        },
+        hideRadarDetail
+      );
+    }
     body.innerHTML = '<div style="padding:40px;text-align:center;color:#8b9bb0">读取中…</div>';
     modal.hidden = false;
     document.body.style.overflow = 'hidden';
@@ -752,11 +777,8 @@ let brandJobs = 0;
   }
 
   function closeDetail() {
-    $('#modal').hidden = true;
-    document.body.style.overflow = '';
-    try {
-      history.replaceState(null, '', location.pathname + location.search);
-    } catch {}
+    if (window.szCloseScreen && window.szCloseScreen('radarGame')) return;
+    hideRadarDetail();
   }
   window.szCloseDetail = closeDetail;
 
@@ -831,8 +853,28 @@ let brandJobs = 0;
   }
 
   // ---------- 设置 ----------
+  let settingsScreenOpen = false;
+
+  function hideSettings() {
+    $('#settings').hidden = true;
+    document.body.style.overflow = '';
+    settingsScreenOpen = false;
+  }
+
   async function openSettings() {
     const m = $('#settings');
+    if (!settingsScreenOpen && window.szOpenScreen) {
+      settingsScreenOpen = true;
+      window.szOpenScreen(
+        'settings',
+        function () {
+          const el = $('#settings');
+          if (el) el.hidden = false;
+          document.body.style.overflow = 'hidden';
+        },
+        hideSettings
+      );
+    }
     m.hidden = false;
     document.body.style.overflow = 'hidden';
     try {
@@ -849,8 +891,8 @@ let brandJobs = 0;
   }
 
   function closeSettings() {
-    $('#settings').hidden = true;
-    document.body.style.overflow = '';
+    if (window.szCloseScreen && window.szCloseScreen('settings')) return;
+    hideSettings();
   }
 
   async function saveSettings() {

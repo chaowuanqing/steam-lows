@@ -32,6 +32,8 @@
     add('下载中心脚本', typeof window.szDownload === 'function', 'window.szDownload');
     add('内置浏览器', typeof window.szOpenUrl === 'function', 'window.szOpenUrl');
     add('返回栈', typeof window.szBack === 'function', 'window.szBack');
+    add('统一界面栈', typeof window.szOpenScreen === 'function' && typeof window.szCloseScreen === 'function', 'szOpenScreen / szCloseScreen');
+    add('会社浮层 ×', !!document.getElementById('brand-ov-x'), '#brand-ov-x');
 
     // 2. 原生插件
     var p = plug();

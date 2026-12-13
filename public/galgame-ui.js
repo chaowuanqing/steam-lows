@@ -995,13 +995,16 @@
     var fixed = GENRE_TAGS[zh] || null;
     var notFixed = GENRE_NOT[zh] || null;
     var seq = ++GENRE_OVERLAY_SEQ;
-    snapshotList();
     if (!brandOv) { return openGenreInline(zh); }
+    if (window.szOpenScreen) {
+      window.szOpenScreen('brandOv',
+        function () { var el = document.getElementById('brand-overlay'); if (el) el.hidden = false; },
+        function () { var el = document.getElementById('brand-overlay'); if (el) el.hidden = true; });
+    }
     brandOv.hidden = false;
     if (brandOvTitle) brandOvTitle.textContent = '类型 · ' + zh;
     if (brandOvMeta) brandOvMeta.textContent = '读取中…';
     if (brandOvList) brandOvList.innerHTML = '<p class="hint">正在找「' + esc(zh) + '」类作品…</p>';
-    if (window.szPushView) window.szPushView('genreOv', function () { brandOv.hidden = true; restoreList(); });
 
     // 有写死的标签 id 就直接用；没有才按名字去 VNDB 搜（兜底）
     function resolveFilter() {
@@ -1240,36 +1243,8 @@
     name = latinBrand(String(name || '').trim());
     if (!name) return;
     pushRecentBrand(name);
+    // 会社页就是那个全屏浮层；不再额外压一层（原来多压的一层会让返回键第一次「没反应」）
     openBrandOverlay(name);
-    if (window.szPushView) {
-      window.szPushView('brand', function () { showBrandView(false); if (listEl) listEl.hidden = false; });
-    }
-    if (brandTitleEl) brandTitleEl.textContent = name;
-    if (brandMetaEl) brandMetaEl.textContent = '读取中…';
-    if (brandListEl) brandListEl.innerHTML = '<p class="hint">正在读「' + esc(name) + '」的作品…</p>';
-    producerIdOf(name)
-      .then(function (pid) {
-        if (!pid) throw new Error('VNDB 里没找到这家会社');
-        return vndbByDeveloper(pid, 60);
-      })
-      .then(function (list) {
-        list = list || [];
-        if (brandMetaEl) brandMetaEl.textContent = '共 ' + list.length + ' 部' + (list.length >= 60 ? '（显示前 60 部，按评分排序）' : '（按评分排序）');
-        if (!brandListEl) return;
-        brandListEl.innerHTML = list.length
-          ? '<div class="brand-grid">' + list.map(brandWorkHTML).join('') + '</div>'
-          : '<p class="hint">这家会社在 VNDB 上没有作品。</p>';
-        Array.prototype.forEach.call(brandListEl.querySelectorAll('[data-vn]'), function (b) {
-          b.addEventListener('click', function () {
-            showBrandView(false);
-            openDetail(b.getAttribute('data-vn'));
-          });
-        });
-      })
-      .catch(function (e) {
-        if (brandMetaEl) brandMetaEl.textContent = '';
-        if (brandListEl) brandListEl.innerHTML = '<p class="hint warn">读取失败：' + esc(e.message || e) + '</p>';
-      });
   }
 
   // ---------- 会社浮层（独立一屏，不依赖作品库页签） ----------
@@ -1316,13 +1291,16 @@
   }
 
   function openBrandOverlay(name) {
-    snapshotList();
     if (!brandOv) { showBrandView(true); return; }
+    if (window.szOpenScreen) {
+      window.szOpenScreen('brandOv',
+        function () { var el = document.getElementById('brand-overlay'); if (el) el.hidden = false; },
+        function () { var el = document.getElementById('brand-overlay'); if (el) el.hidden = true; });
+    }
     brandOv.hidden = false;
     if (brandOvTitle) brandOvTitle.textContent = zhBrand(name);
     if (brandOvMeta) brandOvMeta.textContent = '读取中…';
     if (brandOvList) brandOvList.innerHTML = '<p class="hint">正在读「' + esc(zhBrand(name)) + '」的作品…</p>';
-    if (window.szPushView) window.szPushView('brandOv', function () { brandOv.hidden = true; restoreList(); });
 
     producerIdOf(name)
       .then(function (pid) {
@@ -1362,13 +1340,16 @@
 
   if (brandOvBack) {
     brandOvBack.addEventListener('click', function () {
-      // 先直接关（最可靠）；再让历史栈对齐，防止下次返回多退一层
+      // 统一走返回栈：关掉这一屏，回到点进会社之前那一屏（作品库 / 详情 / 周报…）
+      if (window.szCloseScreen && window.szCloseScreen('brandOv')) return;
       if (brandOv) brandOv.hidden = true;
-      restoreList();
-      try {
-        if (window.szPopView) window.szPopView();
-        if (window.szSyncHistory) window.szSyncHistory();
-      } catch (e) {}
+    });
+  }
+  var brandOvX = document.getElementById('brand-ov-x');
+  if (brandOvX) {
+    brandOvX.addEventListener('click', function () {
+      if (window.szCloseScreen && window.szCloseScreen('brandOv')) return;
+      if (brandOv) brandOv.hidden = true;
     });
   }
 
@@ -1376,7 +1357,15 @@
 
   if (brandBackBtn) {
     brandBackBtn.addEventListener('click', function () {
-      if (window.szGoBack) { window.szGoBack(); return; }
+      if (window.szCloseScreen && window.szCloseScreen('brand')) return;
+      showBrandView(false);
+      if (listEl) listEl.hidden = false;
+    });
+  }
+  var brandViewX = document.getElementById('brand-view-x');
+  if (brandViewX) {
+    brandViewX.addEventListener('click', function () {
+      if (window.szCloseScreen && window.szCloseScreen('brand')) return;
       showBrandView(false);
       if (listEl) listEl.hidden = false;
     });
@@ -1932,8 +1921,12 @@
   // ---------- 渲染 ----------
   function renderList(items) {
     // 详情页可能把列表藏起来了（openDetail），这里统一放出来，避免搜完还是一片空白
+    // 详情那一屏要一起从返回栈里摘掉，否则按返回会退到一个看不见的详情
+    if (detailOpen && window.szCloseScreen) {
+      try { window.szCloseScreen('vn'); } catch (e) {}
+    }
+    detailOpen = false;
     if (listEl) listEl.hidden = false;
-    detailPushed = false;
     if (!items.length) {
       listEl.innerHTML = '<p class="hint">没搜到。试试日文原名、英文名，或者 VNDB ID（例如 v19073）。</p>';
       detailEl.hidden = true;
@@ -2044,39 +2037,64 @@
     return s.trim();
   }
 
-  var detailPushed = false;
-  function openDetail(id) {
-    // 从「会社一览 / 类型一览 / 会社浮层」点进来时，这些面板还占着上半屏，
-    // 详情会被压到最下面。先把它们收起来、滚回顶部，再渲染详情。
-    var fromOverlay = !!(brandOv && !brandOv.hidden);
+  // ---------- 详情页：自己是一屏，返回 / × 都回到「点进来之前那一屏」 ----------
+  var detailOpen = false;
+
+  function detailBarHTML() {
+    return '<div class="view-bar">' +
+      '<button class="btn ghost view-back" type="button" data-galback="vn">← 返回</button>' +
+      '<button class="view-x" type="button" data-galback="vn" title="关闭" aria-label="关闭">×</button>' +
+      '</div>';
+  }
+
+  function showDetailScreen() {
+    var gal = document.getElementById('gal-page');
+    var rep = document.getElementById('report-page');
+    var img = document.getElementById('img-page');
+    if (gal) gal.hidden = false;
+    if (rep) rep.hidden = true;
+    if (img) img.hidden = true;
     if (brandPanel) brandPanel.hidden = true;
     if (brandView) brandView.hidden = true;
     if (brandOv) brandOv.hidden = true;
     if (listEl) listEl.hidden = true;
-    try { window.scrollTo(0, 0); } catch (e) {}
-    // 浮层那一层要从返回栈里摘掉，否则回到作品库要按两次返回
-    if (fromOverlay) {
-      try { if (window.szPopView) window.szPopView(); } catch (e) {}
-      try { if (window.szSyncHistory) window.szSyncHistory(); } catch (e) {}
-    }
     detailEl.hidden = false;
-    // 详情只压一层：连续点两本书不该让栈越堆越深
-    if (!detailPushed && window.szPushView) {
-      detailPushed = true;
-      window.szPushView('vn', function () {
-        detailEl.hidden = true;
-        if (listEl) listEl.hidden = false;
-        detailPushed = false;
-      });
+    try { window.scrollTo(0, 0); } catch (e) {}
+  }
+
+  function hideDetailScreen() {
+    // 只是被上一层盖住：内容留着，回来还是原样
+    detailEl.hidden = true;
+  }
+
+  function destroyDetailScreen() {
+    detailEl.hidden = true;
+    detailEl.innerHTML = '';
+    detailOpen = false;
+    detailSeq++;   // 关掉后，还在路上的旧响应不要往空壳里写
+  }
+
+  var detailSeq = 0;
+
+  function openDetail(id) {
+    var seq = ++detailSeq;
+    // 详情是返回栈里的一层：从会社浮层进来，返回就回会社浮层；从周报进来就回周报。
+    if (!detailOpen && window.szOpenScreen) {
+      detailOpen = true;
+      window.szOpenScreen('vn', showDetailScreen, hideDetailScreen, destroyDetailScreen);
+    } else {
+      showDetailScreen();
     }
-    detailEl.innerHTML = '<p class="hint">读取作品资料…</p>';
+    detailEl.innerHTML = detailBarHTML() + '<p class="hint">读取作品资料…</p>';
     vndbDetail(id)
       .then(function (vn) {
+        if (seq !== detailSeq) return;   // 已经点了别的作品，丢掉这次的旧响应
         if (!vn) throw new Error('没读到作品资料');
         return renderDetail(vn);
       })
       .catch(function (e) {
-        detailEl.innerHTML = '<p class="hint warn">读取失败：' + esc(e.message || e) + '</p>';
+        if (seq !== detailSeq) return;
+        detailEl.innerHTML = detailBarHTML() + '<p class="hint warn">读取失败：' + esc(e.message || e) + '</p>';
       });
   }
 
@@ -2197,7 +2215,7 @@
     });
     html += '<div class="gal-section"><h4>链接</h4><div class="tr-actions">' + links + '</div></div>';
 
-    detailEl.innerHTML = html;
+    detailEl.innerHTML = detailBarHTML() + html;
 
     // 类型标签：点一下按这个类型列作品（走「类型一览」那套标签 id）
     Array.prototype.forEach.call(detailEl.querySelectorAll('[data-genre]'), function (b) {
@@ -2386,6 +2404,9 @@
     lastQuery = q;
     goBtn.disabled = true;
     setStatus('搜索中…');
+    if (detailOpen && window.szCloseScreen) {
+      try { window.szCloseScreen('vn'); } catch (e) {}
+    }
     detailEl.hidden = true;
     listEl.innerHTML = '';
 
@@ -2438,29 +2459,29 @@
     });
   }
 
-  // 周报里点会社 → 回到作品库并打开会社页
+  // 周报里点会社 → 打开会社浮层；关掉后回到周报
   window.szOpenReportBrand = function (name) {
     name = String(name || '').trim();
     if (!name) return;
-    try { if (window.szGalsub) window.szGalsub('lib'); } catch (e) {}
     if (window.szOpenBrand) window.szOpenBrand(name);
   };
 
-  // 周报里点作品卡片 → 回到作品库并打开详情
+  // 周报里点作品卡片 → 打开作品详情；关掉后回到周报（不再跳到作品库）
   window.szOpenReportVn = function (id) {
     id = String(id || '').trim();
     if (!id) return;
-    try { if (window.szGalsub) window.szGalsub('lib'); } catch (e) {}
     openDetail(id);
   };
 
-  // 识图那边认出作品名后跳过来
+  // 识图那边认出作品名后跳过来：当成「进入作品库」这一屏，返回能退回识图
   window.szGotoGalgame = function (name) {
     name = String(name || '').trim();
     if (!name) return;
     var btn = switcher.querySelector('.mode-btn[data-mode="galgame"]');
-    if (btn) btn.click();
+    if (btn && window.__szMode !== 'galgame') btn.click();
     if (input) input.value = name;
+    // 子页切到作品库（记进返回栈，返回键能回识图）
+    if (window.szGalsub) window.szGalsub('lib', true);
     search(name);
   };
 
@@ -2485,6 +2506,19 @@
     });
   }
   renderSiteForm();
+
+  // 详情页顶部的「← 返回」和右上角「×」：关掉这一屏，回到点进来之前那一屏
+  if (detailEl) {
+    detailEl.addEventListener('click', function (e) {
+      var b = e.target.closest('[data-galback]');
+      if (!b) return;
+      e.preventDefault();
+      e.stopPropagation();
+      if (window.szCloseScreen && window.szCloseScreen(b.getAttribute('data-galback'))) return;
+      detailEl.hidden = true;
+      if (listEl) listEl.hidden = false;
+    });
+  }
 
   // 支持直接用链接打开：?galq=千恋万花（可加 &galopen=1 自动打开第一个结果）
   var params = null;

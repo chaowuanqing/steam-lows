@@ -282,33 +282,43 @@
     var m = document.getElementById('dl-modal');
     if (!m) return;
     if (!m.hidden) return;
+    // 进返回栈：关掉时回到「点下载之前那一屏」
+    openScreen('dl',
+      function () {
+        var el = document.getElementById('dl-modal');
+        if (el) el.hidden = false;
+      },
+      function () {
+        var el = document.getElementById('dl-modal');
+        if (el) el.hidden = true;
+      });
     m.hidden = false;
-    if (typeof pushView === 'function') pushView('dl', function () { m.hidden = true; });
     var box = document.getElementById('dl-modal-body');
     if (box) box.innerHTML = '<p class="hint">读取中…</p>';
-    await currentDir();
+    var dir = await currentDir();
     updateDirLabels();
     var body = document.getElementById('dl-modal-body');
-    if (body && !document.getElementById('dl-page-head')) {
-      var head = document.createElement('div');
+    var head = document.getElementById('dl-page-head');
+    if (body && !head) {
+      head = document.createElement('div');
       head.className = 'dl-page-head';
       head.id = 'dl-page-head';
-      head.innerHTML = '<b>下载中心</b><span class="hint" id="dl-modal-dir2">下载/' + dir + '/</span>';
+      head.innerHTML = '<b>下载中心</b><span class="hint" id="dl-modal-dir2">下载/' + esc(dir) + '/</span>';
       var card = m.querySelector('.modal-card');
       if (card) card.insertBefore(head, card.firstChild);
+    } else if (head) {
+      var sub = head.querySelector('#dl-modal-dir2');
+      if (sub) sub.textContent = '下载/' + dir + '/';
     }
     refresh();
   }
 
   function closeCenter() {
     var m = document.getElementById('dl-modal');
+    // 统一走返回栈：关掉这一层，下面那屏（作品库 / 报告 / 识图…）原样回来
+    if (window.szCloseScreen && window.szCloseScreen('dl')) return;
     if (!m || m.hidden) return;
-    // 直接关掉 + 把返回栈/历史各退一格。
-    // 不用 history.back()：它会落到「Galgame 页签」那条历史状态上，
-    // popstate 一处理就变成切页签，看起来像「点 × 回到首页」。
     m.hidden = true;
-    try { if (window.szPopView) window.szPopView(); } catch (e) {}
-    try { if (window.szSyncHistory) window.szSyncHistory(); } catch (e) {}
   }
 
   // ---------- 对外：下载入口 ----------
@@ -364,56 +374,67 @@
     szOpenUrl(href, a.textContent || '');
   }, true);
 
-  // ---------- Galgame 子导航（作品库 / 识图 / 下载） ----------
-  function setGalsub(which) {
+  // ---------- Galgame 子导航（作品库 / 识图 / 报告 / 下载） ----------
+  // 子页只是「换一块内容」；返回栈统一在下面管理
+  var RADAR_NODES = ['.tabs', '.toolbar', '.stats', '#grid', '#empty', '.sentinel', '#btn-more', '#notice', '.foot'];
+
+  function applyGalsub() {
     var gal = document.getElementById('gal-page');
     var img = document.getElementById('img-page');
     var rep = document.getElementById('report-page');
     if (!gal || !img) return;
-    if (which === 'dl') {
-      try { openCenter(); } catch (e) {}
-    } else {
-      gal.hidden = which !== 'lib';
-      img.hidden = which !== 'img';
-      if (rep) rep.hidden = which !== 'report';
-      if (which === 'img' || which === 'report') {
-        // 和作品库页一样，把雷达这边的列表块藏起来（直接从子导航进来的情况）
-        ['\.tabs', '\.toolbar', '\.stats', '#grid', '#empty', '\.sentinel', '#btn-more', '#notice', '\.foot']
-          .forEach(function (sel) {
-            var el = document.querySelector(sel);
-            if (el) el.style.display = 'none';
-          });
-        try { window.scrollTo(0, 0); } catch (e) {}
-      }
+    var inGal = mode === 'galgame';
+    gal.hidden = !inGal || galsub !== 'lib';
+    img.hidden = !inGal || galsub !== 'img';
+    if (rep) rep.hidden = !inGal || galsub !== 'report';
+    // 雷达那套列表块和 Galgame 不是一个页面，在 Galgame 里一律收着
+    if (inGal) {
+      RADAR_NODES.forEach(function (sel) {
+        var el = document.querySelector(sel);
+        if (el) el.style.display = 'none';
+      });
     }
     var btns = document.querySelectorAll('[data-galsub]');
     for (var i = 0; i < btns.length; i++) {
-      btns[i].classList.toggle('active', btns[i].getAttribute('data-galsub') === which);
+      btns[i].classList.toggle('active', btns[i].getAttribute('data-galsub') === galsub);
+    }
+  }
+
+  /** 切子页。push=true 表示这是用户点的，要记进返回栈（返回键能退回上一子页） */
+  function setGalsub(which, push) {
+    if (which === 'dl') { try { openCenter(); } catch (e) {} return; }
+    // 点「作品库」时如果正开着作品详情，等于回到列表（详情那一层要从栈里摘掉）
+    if (which === 'lib' && window.szCloseScreen) {
+      try { window.szCloseScreen('vn'); } catch (e) {}
+    }
+    var prev = galsub;
+    galsub = which;
+    applyGalsub();
+    if (galsub === 'lib' && mode === 'galgame') {
+      var dv = document.getElementById('gal-detail');
+      var lst = document.getElementById('gal-list');
+      var bv = document.getElementById('brand-view');
+      if (dv) dv.hidden = true;
+      if (bv) bv.hidden = true;
+      if (lst) lst.hidden = false;
+      var search = document.querySelector('.gal-search');
+      if (search) search.style.display = '';
+      var bar = document.querySelector('.gal-brand-bar');
+      if (bar) bar.style.display = '';
+    }
+    if (push && prev !== which) {
+      openScreen('gsub:' + which,
+        function () { galsub = which; applyGalsub(); },
+        function () { galsub = prev; applyGalsub(); });
     }
   }
   window.szGalsub = setGalsub;
 
   document.addEventListener('click', function (e) {
     var sub = e.target.closest('[data-galsub]');
-    if (sub) {
-      e.preventDefault();
-      setGalsub(sub.getAttribute('data-galsub'));
-      return;
-    }
-    // 切到别的页签时，把 Galgame 的两个子页一起收起来（否则会残留在屏幕上）
-    var b = e.target.closest('.mode-btn');
-    if (!b) return;
-    var gal = document.getElementById('gal-page');
-    var img = document.getElementById('img-page');
-    if (b.dataset.mode !== 'galgame') {
-      if (gal) gal.hidden = true;
-      if (img) img.hidden = true;
-      var rep = document.getElementById('report-page');
-      if (rep) rep.hidden = true;
-    } else {
-      // 从别的页签回到 Galgame：默认落在作品库（子导航也跟着高亮）
-      setGalsub('lib');
-    }
+    if (!sub) return;
+    e.preventDefault();
+    setGalsub(sub.getAttribute('data-galsub'), true);
   });
 
   // ---------- 下载记录（下载中心自己记一份，系统记录丢了也能看到） ----------
@@ -452,65 +473,102 @@
     writeDlLog(readDlLog().filter(function (x) { return x && x.name !== name; }));
   }
 
-  // ---------- 返回键 + 滑动切换 ----------
-  // 规则：不再压「根状态」。没有可退的东西时，返回键交给系统（= 退出 App）。
-  //   打开子页 / 切页签 → pushState；返回键 / 滑动右滑 → history.back() → popstate 统一处理
+  // ---------- 统一导航栈：返回 / × 都回到「点进来之前那一屏」 ----------
+  // 每进入一个新界面 = 栈里压一层 + 浏览器历史压一格；
+  // 关闭（× / 返回键 / 右滑）= 弹掉最上面一层，把下面那层原样放回来。
   var MODES = ['deals', 'translate', 'galgame'];
   var mode = 'deals';
+  var galsub = 'lib';
   window.__szMode = mode;
 
-  var views = [];
+  var screens = [];      // [{ name, show, hide }]
+  var pushed = 0;        // 我们自己压过的历史格数
+  var suppressPop = 0;   // 自己调 history.back() 时，popstate 不要重复处理
+  var programmatic = false;
 
-  function pushView(name, onBack) {
-    views.push({ name: name, onBack: onBack });
-    try { history.pushState({ szView: name }, ''); } catch (e) {}
+  function topScreen() { return screens.length ? screens[screens.length - 1] : null; }
+  function call(fn) { try { if (fn) fn(); } catch (e) {} }
+
+  /** 进入一屏。
+   *  show/hide：显示自己 / 被上一层盖住时收起自己（内容保留，回来时还是原样）
+   *  destroy（可选）：这一屏被真正关掉（出栈）时再清掉内容 */
+  function openScreen(name, show, hide, destroy) {
+    var prev = topScreen();
+    if (prev) call(prev.hide);
+    var e = { name: String(name || ''), show: show, hide: hide, destroy: destroy };
+    screens.push(e);
+    call(e.show);
+    try { history.pushState({ szScreen: screens.length }, ''); pushed++; } catch (err) {}
+    return e;
   }
-  function popView() {
-    var v = views.pop();
-    if (v && v.onBack) {
-      try { v.onBack(); } catch (e) {}
-      return true;
-    }
-    return false;
-  }
-  window.szPushView = pushView;
-  window.szPopView = popView;
-  window.szGoBack = function () { try { history.back(); } catch (e) { popView(); } };
+  window.szOpenScreen = openScreen;
 
-  // 手动关掉子页后，把历史栈也退回一格（但不再触发一次 popView）
-  var suppressPop = 0;
-  window.szSyncHistory = function () {
-    try {
-      if (!history.state || !history.state.szView) return;
-      suppressPop++;
-      history.back();
-    } catch (e) { suppressPop = Math.max(0, suppressPop - 1); }
-  };
-
-  function anyModalOpen() {
-    var ids = ['dl-modal', 'settings', 'modal'];
-    for (var i = 0; i < ids.length; i++) {
-      var el = document.getElementById(ids[i]);
-      if (el && !el.hidden) return el;
-    }
-    return null;
+  function dropScreen() {
+    var e = screens.pop();
+    if (!e) return null;
+    call(e.hide);
+    call(e.destroy);
+    return e;
   }
 
-  function closeAnyModal() {
-    var el = anyModalOpen();
-    if (!el) return false;
-    el.hidden = true;
+  function goBackOneHistory() {
+    if (pushed <= 0) return;
+    suppressPop++;
+    pushed--;
+    try { history.back(); } catch (err) { suppressPop = Math.max(0, suppressPop - 1); pushed++; }
+  }
+
+  /** 关闭指定那一屏（连同它上面的层），回到点进来之前那一屏 */
+  function closeScreen(name) {
+    var idx = -1;
+    for (var i = screens.length - 1; i >= 0; i--) { if (screens[i].name === name) { idx = i; break; } }
+    if (idx < 0) return false;
+    var backs = screens.length - idx;
+    while (screens.length > idx) dropScreen();
+    var t = topScreen();
+    if (t) call(t.show); else restoreBase();
+    for (var k = 0; k < backs; k++) goBackOneHistory();
     return true;
   }
+  window.szCloseScreen = closeScreen;
 
+  /** 关掉最上面一屏（× 按钮用） */
+  window.szCloseTop = function () {
+    var t = topScreen();
+    if (!t) return false;
+    return closeScreen(t.name);
+  };
+
+  /** 还开着、却没进栈的界面（老状态 / 兜底）：关掉它 */
+  function closeLeftovers() {
+    var changed = false;
+    var ids = ['modal', 'settings', 'dl-modal', 'brand-overlay', 'gal-detail', 'brand-view'];
+    for (var i = 0; i < ids.length; i++) {
+      var el = document.getElementById(ids[i]);
+      if (el && !el.hidden) { el.hidden = true; changed = true; }
+    }
+    if (changed) {
+      document.body.style.overflow = '';
+      restoreBase();
+    }
+    return changed;
+  }
+
+  /** 切页签（程序内调用）。push=true 会记进返回栈 */
   function switchMode(name, push) {
     var b = document.querySelector('.mode-btn[data-mode="' + name + '"]');
     if (!b) return false;
-    b.click();
+    if (name === mode) return true;
+    var prev = mode;
+    programmatic = true;
+    try { b.click(); } finally { programmatic = false; }
     mode = name;
     window.__szMode = name;
+    applyGalsub();
     if (push) {
-      try { history.pushState({ szTab: name }, ''); } catch (e) {}
+      openScreen('tab:' + name,
+        function () { switchMode(name, false); },
+        function () { switchMode(prev, false); });
     }
     return true;
   }
@@ -521,92 +579,73 @@
     return false;
   }
 
-  /** 统一的「返回」：有可退的东西才回退；没有就返回 false（交给系统退出） */
+  /** 把「底下的页面」按当前状态重新摆好（页签 + Galgame 子页） */
+  function restoreBase() {
+    var b = document.querySelector('.mode-btn[data-mode="' + mode + '"]');
+    if (b) {
+      programmatic = true;
+      try { b.click(); } finally { programmatic = false; }
+    }
+    applyGalsub();
+    if (mode === 'galgame' && galsub === 'lib') {
+      var dv = document.getElementById('gal-detail');
+      var lst = document.getElementById('gal-list');
+      var bv = document.getElementById('brand-view');
+      if (dv) dv.hidden = true;
+      if (bv) bv.hidden = true;
+      if (lst) lst.hidden = false;
+      var search = document.querySelector('.gal-search');
+      if (search) search.style.display = '';
+      var bar = document.querySelector('.gal-brand-bar');
+      if (bar) bar.style.display = '';
+    }
+    document.body.style.overflow = '';
+  }
+  window.szRestoreBase = restoreBase;
+
+  /** 统一的「返回」：有东西可退就退一格；没有就返回 false（交给系统退出） */
   function back() {
     if (webOpen) { window.szCloseWeb(); return true; }
-    if (views.length > 0) { try { history.back(); } catch (e) { popView(); } return true; }
-    if (anyModalOpen()) { closeAnyModal(); return true; }
-    if (mode !== 'deals') { switchMode('deals', false); return true; }
+    if (screens.length > 0) { try { history.back(); } catch (e) {} return true; }
+    if (closeLeftovers()) return true;
     return false;
   }
   window.szBack = back;
-  window.szAtRoot = function () { return views.length === 0 && !anyModalOpen() && mode === 'deals'; };
+  window.szAtRoot = function () { return screens.length === 0 && mode === 'deals'; };
 
-  window.addEventListener('popstate', function (e) {
+  // 兼容旧接口（galgame-ui 老代码可能还在用）
+  window.szPushView = function (name, onBack) { return openScreen(name, null, onBack); };
+  window.szPopView = function () { return window.szCloseTop(); };
+  window.szSyncHistory = function () {};
+  window.szGoBack = function () { window.szBack(); };
+
+  window.addEventListener('popstate', function () {
     if (suppressPop > 0) { suppressPop--; return; }
-    var st = e && e.state ? e.state : null;
-
-    // 0) 雷达的详情弹窗 / 设置弹窗：先关掉（它们用 replaceState，不进返回栈）
-    var modal = document.getElementById('modal');
-    if (modal && !modal.hidden) {
-      if (window.szCloseDetail) window.szCloseDetail(); else modal.hidden = true;
+    if (pushed > 0) pushed--;
+    var t = topScreen();
+    if (t) {
+      dropScreen();
+      var nt = topScreen();
+      if (nt) call(nt.show); else restoreBase();
       return;
     }
-    var stEl = document.getElementById('settings');
-    if (stEl && !stEl.hidden) { stEl.hidden = true; return; }
-
-    // 1) 子页面（详情 / 会社页 / 下载中心）
-    if (st && st.szView) {
-      if (!popView()) {
-        // 栈和历史不同步（手动关过一层）→ 兜底把还开着的那层关掉，别让返回键空跑
-        var ov0 = document.getElementById('brand-overlay');
-        if (ov0 && !ov0.hidden) { ov0.hidden = true; return; }
-        var dv = document.getElementById('gal-detail');
-        if (dv && !dv.hidden) {
-          // 走正规 popView：它会复位作品库里的 detailPushed，不然下次点书返回键又失灵
-          try { window.szPopView(); } catch (err) {}
-          dv.hidden = true;
-          var lst = document.getElementById('gal-list');
-          if (lst) lst.hidden = false;
-          return;
-        }
-        var bv = document.getElementById('brand-view');
-        if (bv && !bv.hidden) { bv.hidden = true; return; }
-      }
-      return;
-    }
-    // 1.5) 还开着子视图（详情 / 会社页 / 下载中心），而历史已经退到不是它的状态 → 把最上面那层关掉
-    if (views.length > 0) {
-      popView();
-      return;
-    }
-
-    // 2) 页签：按历史里记的那个页签恢复（不能一律退回雷达，否则从 Galgame 里关弹窗会跳回首页）
-    if (st && st.szTab) {
-      if (st.szTab !== mode) switchMode(st.szTab, false);
-      return;
-    }
-    if (mode !== 'deals') {
-      switchMode('deals', false);
-      return;
-    }
-    // 3) 浮层还开着（历史里没有对应状态）→ 直接关掉
-    var ov = document.getElementById('brand-overlay');
-    if (ov && !ov.hidden) { ov.hidden = true; return; }
-    var dv2 = document.getElementById('gal-detail');
-    if (dv2 && !dv2.hidden) {
-      try { window.szPopView(); } catch (err) {}
-      dv2.hidden = true;
-      var lst2 = document.getElementById('gal-list');
-      if (lst2) lst2.hidden = false;
-      return;
-    }
-    // 4) 已经在根上：什么都不做，让系统处理（Capacitor 会退出 App）
+    if (closeLeftovers()) return;
+    // 已经在根上：什么都不做，让系统处理（Capacitor 会退出 App）
   });
 
-  // 页签点击：切到别的页签时压一格，这样返回键能退回雷达
+  // 页签点击：用户点的要记进返回栈（返回键回到上一页签）
   document.addEventListener('click', function (e) {
+    if (programmatic) return;
     var b = e.target.closest('.mode-btn');
-    if (b && b.dataset.mode) {
-      var next = b.dataset.mode;
-      if (next !== mode) {
-        if (next !== 'deals') {
-          try { history.pushState({ szTab: next }, ''); } catch (err) {}
-        }
-        mode = next;
-        window.__szMode = next;
-      }
-    }
+    if (!b || !b.dataset.mode) return;
+    if (b.dataset.mode === mode) return;
+    var prev = mode;
+    mode = b.dataset.mode;
+    window.__szMode = mode;
+    applyGalsub();
+    openScreen('tab:' + mode,
+      function () { switchMode(mode, false); },
+      function () { switchMode(prev, false); });
   });
 
   // 滑动切页：门槛 140px，且必须横向为主、期间页面没滚动
