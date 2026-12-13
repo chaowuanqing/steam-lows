@@ -153,6 +153,7 @@
   var polling = false;
   var idleRounds = 0;
   var lastActive = 0;       // 上次刷新时还在下载的数量
+  var lastActiveIds = [];   // 上次还在下载的 id（用来挑出「刚下完/刚失败」的那条）
   var barHoldUntil = 0;     // 刚下完：进度条多停 2.5 秒显示「已完成」
   var barHoldItems = null;
   var lastListRender = 0;
@@ -239,11 +240,12 @@
 
   function barRow(it) {
     var pct = pctOf(it);
-    var indet = pct < 0 && it.status !== 8;
+    var indet = pct < 0 && isActive(it);
+    var fail = it.status === 16 ? ' fail' : '';
     return '<div class="dl-bar-row">' +
       '<span class="dl-bar-name">' + esc(it.title || '文件') + '</span>' +
       '<span class="dl-bar-pct">' + esc(statusText(it)) + '</span>' +
-      '<span class="dl-bar-track' + (indet ? ' indet' : '') + '">' +
+      '<span class="dl-bar-track' + (indet ? ' indet' : '') + fail + '">' +
       '<i style="width:' + (pct < 0 ? 35 : pct) + '%"></i></span>' +
       '</div>';
   }
@@ -255,6 +257,7 @@
 
     if (active.length) {
       lastActive = active.length;
+      lastActiveIds = active.map(function (x) { return String(x.id); });
       barHoldItems = null;
       el.hidden = false;
       var more = active.length > 2
@@ -264,10 +267,15 @@
       return;
     }
 
-    // 刚结束：拿最后完成的那一两条，把进度条停 2.5 秒再收
+    // 刚结束：只挑「刚才还在下载」的那几条（完成或失败），把进度条停 2.5 秒再收
     if (lastActive) {
-      var done = (items || []).filter(function (x) { return x && x.status === 8; }).slice(0, 2);
+      var done = (items || []).filter(function (x) {
+        if (!x) return false;
+        if (x.status !== 8 && x.status !== 16) return false;
+        return lastActiveIds.indexOf(String(x.id)) >= 0;
+      }).slice(0, 2);
       lastActive = 0;
+      lastActiveIds = [];
       barHoldItems = done.length ? done : null;
       barHoldUntil = now + 2500;
       if (barHoldItems) {
@@ -377,6 +385,7 @@
     box.innerHTML = items.map(function (it) {
       var pct = pctOf(it);
       var indet = pct < 0 && isActive(it);
+      var fail = it.status === 16 ? ' fail' : '';
       var width = it.status === 8 ? 100 : (pct < 0 ? 35 : pct);
       var label = statusText(it);
       var total = Number(it.total) || 0;
@@ -387,7 +396,7 @@
       return '<div class="dl-row" data-row="' + esc(it.id) + '">' +
         '<div class="dl-row-top"><b>' + esc(it.title || '文件') + '</b><span>' + esc(label) + '</span>' +
         '<button class="dl-x" type="button" data-del="' + esc(it.id) + '" title="删除">×</button></div>' +
-        '<div class="dl-track' + (indet ? ' indet' : '') + '"><i style="width:' + width + '%"></i></div>' +
+        '<div class="dl-track' + (indet ? ' indet' : '') + fail + '"><i style="width:' + width + '%"></i></div>' +
         '<div class="dl-row-sub">' + esc(sub) + '</div>' +
         '</div>';
     }).join('');

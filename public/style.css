@@ -2312,4 +2312,7 @@ button.gal-genre:active { background: rgba(255, 210, 120, 0.22); }
   100% { transform: translateX(320%); }
 }
 .dl-bar-pct { white-space: nowrap; }
-.dl-bar-more { font-size: 11px; opacity: 0.7; margin-top: 2px; }
+.dl-bar-more { font-size: 11px; opacity: 0.7; margin-top: 2px; }.dl-bar-track.fail i,
+.dl-track.fail i {
+  background: linear-gradient(90deg, #ff6b6b, #ff9b6b);
+}
