@@ -684,7 +684,18 @@
       for (var i = 0; i < list.length; i++) if (list[i].name === '穗织工坊下载') dl = list[i].path;
       if (dl) start = dl;
     }
-    if (start) openAt(start); else setStatus('读不到存储位置', true);
+    // 存的目录/下载目录可能已经不在了（删了、SD 卡拔了）→ 退回第一个存储根
+    if (start) {
+      var exists = false;
+      try {
+        await p.fsList({ path: start });
+        exists = true;
+      } catch (e) {}
+      if (!exists) start = (list[0] && list[0].path) || start;
+      openAt(start);
+    } else {
+      setStatus('读不到存储位置', true);
+    }
   }
 
   document.addEventListener('visibilitychange', function () {
