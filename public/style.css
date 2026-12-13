@@ -2316,3 +2316,10 @@ button.gal-genre:active { background: rgba(255, 210, 120, 0.22); }
 .dl-track.fail i {
   background: linear-gradient(90deg, #ff6b6b, #ff9b6b);
 }
+/* 这些块有自己的 display，`hidden` 会被样式盖掉，必须显式关 */
+#fs-perm[hidden],
+#fs-arc-bar[hidden],
+#fs-job[hidden],
+#fs-tools2[hidden] {
+  display: none !important;
+}

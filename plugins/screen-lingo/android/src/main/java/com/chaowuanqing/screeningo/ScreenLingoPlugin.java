@@ -1007,7 +1007,12 @@ public class ScreenLingoPlugin extends Plugin {
         try {
             call.resolve(FsManager.roots(getContext()));
         } catch (Throwable e) {
-            call.reject(String.valueOf(e.getMessage()));
+            // 拿不到系统根目录也别让文件页空掉：给标准路径兜底
+            try {
+                call.resolve(FsManager.fallbackRoots());
+            } catch (Throwable e2) {
+                call.reject(String.valueOf(e.getMessage() == null ? e : e.getMessage()));
+            }
         }
     }
 

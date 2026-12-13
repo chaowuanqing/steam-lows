@@ -274,7 +274,7 @@
 
   /** 当前是不是某个存储根目录（到这儿就不许再往上走到 /） */
   function atStorageRoot(p) {
-    var list = (roots && roots.roots) || [];
+    var list = rootList();
     for (var i = 0; i < list.length; i++) {
       if (list[i].path === p) return true;
     }
@@ -708,7 +708,8 @@
       if (!roots) {
         try { roots = await p.fsRoots(); } catch (e) { roots = null; }
       }
-      var list = (roots && roots.roots) || [];
+      var list = rootList();
+      roots = { roots: list, allFiles: !!(roots && roots.allFiles) };
       if (!list.length) { setStatus('读不到存储位置', true); return; }
       var html = '<div class="fs-roots">' + list.map(function (r, i) {
         return '<button class="btn ghost fs-root-item" type="button" data-r="' + i + '">' +
@@ -769,36 +770,66 @@
   };
 
   var prepared = false;
-  async function prepare(force) {
-    if (prepared && !force) { refreshPerm(); return; }
-    prepared = true;
-    var ok = await refreshPerm();
-    var p = plug();
-    if (!p) { setStatus('文件管理只能在 App 里用', true); return; }
-    if (!roots) {
-      try { roots = await p.fsRoots(); } catch (e) {}
-    }
+  var preparing = false;
+  var DEFAULT_ROOTS = [
+    { name: '内部存储', path: '/storage/emulated/0' },
+    { name: '内部存储', path: '/sdcard' },
+  ];
+
+  function rootList() {
     var list = (roots && roots.roots) || [];
-    var saved = '';
-    try { saved = localStorage.getItem(LS_PATH) || ''; } catch (e) {}
-    var start = saved || (list[0] && list[0].path) || '';
-    // 优先落在「下载/穗织工坊」
-    if (!saved && list.length) {
-      var dl = '';
-      for (var i = 0; i < list.length; i++) if (list[i].name === '穗织工坊下载') dl = list[i].path;
-      if (dl) start = dl;
-    }
-    // 存的目录/下载目录可能已经不在了（删了、SD 卡拔了）→ 退回第一个存储根
-    if (start) {
-      var exists = false;
-      try {
-        await p.fsList({ path: start });
-        exists = true;
-      } catch (e) {}
-      if (!exists) start = (list[0] && list[0].path) || start;
-      openAt(start);
-    } else {
-      setStatus('读不到存储位置', true);
+    return list.length ? list : DEFAULT_ROOTS;
+  }
+
+  async function prepare(force) {
+    if (preparing) return;
+    if (prepared && !force) { refreshPerm(); return; }
+    preparing = true;
+    prepared = true;
+    try {
+      await refreshPerm();
+      var p = plug();
+      if (!p) { setStatus('文件管理只能在 App 里用', true); return; }
+
+      var err = '';
+      if (!roots) {
+        try {
+          roots = await p.fsRoots();
+        } catch (e) {
+          err = String((e && e.message) || e);
+        }
+      }
+      var list = rootList();
+      roots = { roots: list, allFiles: !!(roots && roots.allFiles) };
+
+      var saved = '';
+      try { saved = localStorage.getItem(LS_PATH) || ''; } catch (e) {}
+      var start = saved || (list[0] && list[0].path) || '';
+      // 优先落在「下载/穗织工坊」
+      if (!saved) {
+        var dl = '';
+        for (var i = 0; i < list.length; i++) if (list[i].name === '穗织工坊下载') dl = list[i].path;
+        if (dl) start = dl;
+      }
+      // 存的目录/下载目录可能已经不在了（删了、SD 卡拔了）→ 退回第一个存储根
+      if (start) {
+        var exists = false;
+        try {
+          await p.fsList({ path: start });
+          exists = true;
+        } catch (e) {
+          if (!err) err = String((e && e.message) || e);
+        }
+        if (!exists) start = (list[0] && list[0].path) || start;
+      }
+      if (start) {
+        if (err) setStatus('存储列表读不到（' + err + '），先用内部存储试试', true);
+        openAt(start);
+      } else {
+        setStatus('读不到存储位置' + (err ? '：' + err : ''), true);
+      }
+    } finally {
+      preparing = false;
     }
   }
 

@@ -92,7 +92,7 @@ public final class FsManager {
 
     public static JSObject roots(Context ctx) {
         JSObject ret = new JSObject();
-        List<JSObject> list = new ArrayList<>();
+        com.getcapacitor.JSArray list = new com.getcapacitor.JSArray();
         Set<String> seen = new HashSet<>();
 
         File primary = null;
@@ -103,7 +103,7 @@ public final class FsManager {
             JSObject o = new JSObject();
             o.put("name", "内部存储");
             o.put("path", primary.getAbsolutePath());
-            list.add(o);
+            list.put(o);
         }
         if (primary != null) {
             File dl = new File(primary, "Download");
@@ -111,30 +111,32 @@ public final class FsManager {
                 JSObject o = new JSObject();
                 o.put("name", "下载");
                 o.put("path", dl.getAbsolutePath());
-                list.add(o);
+                list.put(o);
             }
             File sz = new File(dl, "穗织工坊");
             if (seen.add(sz.getAbsolutePath())) {
                 JSObject o = new JSObject();
                 o.put("name", "穗织工坊下载");
                 o.put("path", sz.getAbsolutePath());
-                list.add(o);
+                list.put(o);
             }
         }
         // 外置 SD 卡（如果有）：/storage/XXXX-XXXX
         try {
             File[] dirs = ctx.getExternalFilesDirs(null);
-            for (File d : dirs) {
-                if (d == null) continue;
-                String p = d.getAbsolutePath();
-                int idx = p.indexOf("/Android/");
-                if (idx <= 0) continue;
-                String cardRoot = p.substring(0, idx);
-                if (seen.add(cardRoot)) {
-                    JSObject o = new JSObject();
-                    o.put("name", "存储卡");
-                    o.put("path", cardRoot);
-                    list.add(o);
+            if (dirs != null) {
+                for (File d : dirs) {
+                    if (d == null) continue;
+                    String p = d.getAbsolutePath();
+                    int idx = p.indexOf("/Android/");
+                    if (idx <= 0) continue;
+                    String cardRoot = p.substring(0, idx);
+                    if (seen.add(cardRoot)) {
+                        JSObject o = new JSObject();
+                        o.put("name", "存储卡");
+                        o.put("path", cardRoot);
+                        list.put(o);
+                    }
                 }
             }
         } catch (Throwable ignored) {}
@@ -142,6 +144,24 @@ public final class FsManager {
         ret.put("roots", list);
         ret.put("allFiles", hasAllFiles());
         ret.put("sdk", Build.VERSION.SDK_INT);
+        return ret;
+    }
+
+    /** 兜底：连存储根都读不到时，至少给一个标准路径，页面不至于空着 */
+    public static JSObject fallbackRoots() {
+        JSObject ret = new JSObject();
+        com.getcapacitor.JSArray list = new com.getcapacitor.JSArray();
+        String[] paths = {"/storage/emulated/0", "/sdcard", "/storage/self/primary"};
+        for (String p : paths) {
+            JSObject o = new JSObject();
+            o.put("name", "内部存储");
+            o.put("path", p);
+            list.put(o);
+        }
+        ret.put("roots", list);
+        ret.put("allFiles", hasAllFiles());
+        ret.put("sdk", Build.VERSION.SDK_INT);
+        ret.put("fallback", true);
         return ret;
     }
 
@@ -194,7 +214,7 @@ public final class FsManager {
             }
         });
 
-        List<JSObject> items = new ArrayList<>();
+        com.getcapacitor.JSArray items = new com.getcapacitor.JSArray();
         for (File f : files) {
             if (f.getName().startsWith(".")) continue;   // 隐藏文件先不显示，和 ZA 默认一致
             JSObject o = new JSObject();
@@ -204,7 +224,7 @@ public final class FsManager {
             o.put("size", f.isDirectory() ? 0 : f.length());
             o.put("time", f.lastModified());
             o.put("archive", f.isFile() && isArchive(f.getName()));
-            items.add(o);
+            items.put(o);
         }
 
         JSObject ret = new JSObject();
@@ -314,7 +334,7 @@ public final class FsManager {
     public static JSObject archiveList(String path, String password) throws Exception {
         final File file = new File(path);
         if (!file.exists()) throw new Exception("文件不存在");
-        final List<JSObject> items = new ArrayList<>();
+        final com.getcapacitor.JSArray items = new com.getcapacitor.JSArray();
         boolean encrypted = false;
         String lower = file.getName().toLowerCase(Locale.ROOT);
 
@@ -331,12 +351,12 @@ public final class FsManager {
             }
             List<net.lingala.zip4j.model.FileHeader> hs = zf.getFileHeaders();
             for (net.lingala.zip4j.model.FileHeader h : hs) {
-                if (items.size() >= 5000) break;
+                if (items.length() >= 5000) break;
                 JSObject o = new JSObject();
                 o.put("name", h.getFileName());
                 o.put("size", h.getUncompressedSize());
                 o.put("dir", h.isDirectory());
-                items.add(o);
+                items.put(o);
             }
         } else if (lower.endsWith(".7z")) {
             SevenZFile.Builder builder = SevenZFile.builder().setFile(file);
@@ -345,12 +365,12 @@ public final class FsManager {
             try {
                 SevenZArchiveEntry e;
                 while ((e = z.getNextEntry()) != null) {
-                    if (items.size() >= 5000) break;
+                    if (items.length() >= 5000) break;
                     JSObject o = new JSObject();
                     o.put("name", e.getName());
                     o.put("size", e.getSize());
                     o.put("dir", e.isDirectory());
-                    items.add(o);
+                    items.put(o);
                 }
             } finally {
                 try { z.close(); } catch (Throwable ignored) {}
@@ -365,12 +385,12 @@ public final class FsManager {
                     return ret;
                 }
                 for (com.github.junrar.rarfile.FileHeader h : ar.getFileHeaders()) {
-                    if (items.size() >= 5000) break;
+                    if (items.length() >= 5000) break;
                     JSObject o = new JSObject();
                     o.put("name", h.getFileName().replace('\\', '/'));
                     o.put("size", h.getFullUnpackSize());
                     o.put("dir", h.isDirectory());
-                    items.add(o);
+                    items.put(o);
                 }
             } finally {
                 try { ar.close(); } catch (Throwable ignored) {}
@@ -383,19 +403,19 @@ public final class FsManager {
                     TarArchiveInputStream tis = new TarArchiveInputStream(in);
                     ArchiveEntry ae;
                     while ((ae = tis.getNextEntry()) != null) {
-                        if (items.size() >= 5000) break;
+                        if (items.length() >= 5000) break;
                         JSObject o = new JSObject();
                         o.put("name", ae.getName());
                         o.put("size", ae.getSize());
                         o.put("dir", ae.isDirectory());
-                        items.add(o);
+                        items.put(o);
                     }
                 } else {
                     JSObject o = new JSObject();
                     o.put("name", singleName(file.getName()));
                     o.put("size", file.length());
                     o.put("dir", false);
-                    items.add(o);
+                    items.put(o);
                 }
             } finally {
                 try { in.close(); } catch (Throwable ignored) {}
