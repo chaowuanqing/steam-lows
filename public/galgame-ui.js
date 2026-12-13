@@ -1652,6 +1652,8 @@
         // 自己记一份：系统下载记录有时查不到（换文件夹 / 重启 / 系统清记录），
         // 记在本地，下载中心至少能看到「下过什么」
         try { if (window.szRecordDownload) window.szRecordDownload(name, url); } catch (e) {}
+        // 详情页这里的下载不经过 szDownload：手动把进度条轮询叫起来
+        try { if (window.szStartPolling) window.szStartPolling(); } catch (e) {}
         return r;
       });
     }

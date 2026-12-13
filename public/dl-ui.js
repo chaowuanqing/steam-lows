@@ -371,6 +371,7 @@
     idleRounds = 0;
     refresh().then(schedulePoll);
   }
+  window.szStartPolling = startPolling;
 
   // ---------- 下载中心弹窗 ----------
   function renderList(box, items) {
