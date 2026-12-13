@@ -703,6 +703,55 @@ public class ScreenLingoPlugin extends Plugin {
         } catch (Throwable ignored) {}
     }
 
+    /**
+     * 原生 HTTP GET：给周报抓「周边」资讯用。
+     * WebView 里 fetch 百度会被 CORS 挡，这里用原生请求就没事。
+     */
+    @PluginMethod
+    public void httpGet(PluginCall call) {
+        final String url = call.getString("url", "");
+        if (url == null || url.isEmpty()) { call.reject("缺少 url"); return; }
+        final String ua = call.getString("ua",
+                "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36");
+        new Thread(() -> {
+            java.net.HttpURLConnection conn = null;
+            try {
+                conn = (java.net.HttpURLConnection) new java.net.URL(url).openConnection();
+                conn.setRequestProperty("User-Agent", ua);
+                conn.setRequestProperty("Accept-Language", "zh-CN,zh;q=0.9,ja;q=0.8");
+                conn.setConnectTimeout(12000);
+                conn.setReadTimeout(15000);
+                conn.setInstanceFollowRedirects(true);
+                int code = conn.getResponseCode();
+                String ctype = String.valueOf(conn.getContentType());
+                java.io.InputStream in = code >= 400 ? conn.getErrorStream() : conn.getInputStream();
+                java.io.ByteArrayOutputStream bos = new java.io.ByteArrayOutputStream();
+                byte[] buf = new byte[16384];
+                int n;
+                long total = 0;
+                while (in != null && (n = in.read(buf)) > 0) {
+                    total += n;
+                    if (total > 2000000L) break;
+                    bos.write(buf, 0, n);
+                }
+                byte[] bytes = bos.toByteArray();
+                java.nio.charset.Charset cs = java.nio.charset.StandardCharsets.UTF_8;
+                String lower = ctype.toLowerCase();
+                if (lower.contains("gbk") || lower.contains("gb2312") || lower.contains("gb18030")) {
+                    cs = java.nio.charset.Charset.forName("GB18030");
+                }
+                JSObject ret = new JSObject();
+                ret.put("status", code);
+                ret.put("body", new String(bytes, cs));
+                call.resolve(ret);
+            } catch (Throwable e) {
+                call.reject("请求失败：" + e.getMessage());
+            } finally {
+                try { if (conn != null) conn.disconnect(); } catch (Throwable ignored) {}
+            }
+        }).start();
+    }
+
     /** 列出最近的下载（进度 / 状态 / 是否完成） */
     @PluginMethod
     public void listDownloads(PluginCall call) {

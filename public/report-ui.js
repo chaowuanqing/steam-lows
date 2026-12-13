@@ -106,6 +106,50 @@
     return ja || vn.alttitle || vn.title || '';
   }
 
+  /** 原生 HTTP GET（插件里新加的 httpGet）；桌面/网页退回 fetch */
+  function nativeGet(url) {
+    var C = window.Capacitor;
+    var P = C && C.Plugins && C.Plugins.ScreenLingo;
+    if (P && P.httpGet) return P.httpGet({ url: url });
+    return fetch(url, { cache: 'no-store' }).then(function (r) {
+      return r.text().then(function (t) { return { status: r.status, body: t }; });
+    });
+  }
+
+  function deHtml(s) {
+    return String(s || '')
+      .replace(/<[^>]+>/g, '')
+      .replace(/&nbsp;/g, ' ')
+      .replace(/&amp;/g, '&')
+      .replace(/&quot;/g, '"')
+      .replace(/&#39;/g, "'")
+      .replace(/&lt;/g, '<')
+      .replace(/&gt;/g, '>')
+      .replace(/\s+/g, ' ')
+      .trim();
+  }
+
+  /** 从百度结果页里抠出标题 + 链接 */
+  function parseBaidu(html) {
+    var out = [];
+    var re = /<h3[^>]*>\s*<a[^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>/g;
+    var m;
+    while ((m = re.exec(html)) && out.length < 5) {
+      var title = deHtml(m[2]);
+      if (!title || title.length < 4) continue;
+      out.push({ title: title, url: m[1] });
+    }
+    return out;
+  }
+
+  function fetchGoods(title) {
+    var url = 'https://www.baidu.com/s?wd=' + encodeURIComponent(title + ' 周边');
+    return nativeGet(url)
+      .then(function (r) { return parseBaidu(r && r.body ? r.body : ''); })
+      .then(function (items) { return items.slice(0, 2); })
+      .catch(function () { return []; });
+  }
+
   function imgUrl(u) {
     if (!u) return '';
     if (!/vndb\.org/.test(u)) return u;
@@ -258,7 +302,7 @@
     // 所以给一排「按作品名去搜」的入口，用户点进去自己看
     var goodsList = (fresh.length ? fresh : (data.hot || [])).slice(0, 6);
     if (goodsList.length) {
-      var rows = goodsList.map(function (v) {
+      var rows = goodsList.map(function (v, i) {
         var jp = jpTitle(v);
         var cn = zhTitle(v);
         var links = [
@@ -266,10 +310,13 @@
           ['AmiAmi', 'https://www.amiami.jp/top/search/list?s_keywords=' + encodeURIComponent(jp)],
           ['淘宝', 'https://s.taobao.com/search?q=' + encodeURIComponent(cn)],
         ];
+        var news = i < 3
+          ? '<div class="goods-news" data-goods="' + esc(cn) + '"><span class="hint">找周边资讯…</span></div>'
+          : '';
         return '<div class="goods-row"><b>' + esc(cn) + '</b>' +
           links.map(function (l) {
             return '<a href="' + esc(l[1]) + '" target="_blank" rel="noopener">' + esc(l[0]) + '</a>';
-          }).join('') + '</div>';
+          }).join('') + news + '</div>';
       }).join('');
       html += section('周边', '手办 / 挂画 / CD：点一下去对应站搜', '<div class="goods-rows">' + rows + '</div>');
     }
@@ -302,6 +349,18 @@
         if (id && window.szOpenReportVn) window.szOpenReportVn(id);
       });
     });
+    // 周边资讯：前 3 部作品去百度搜一下（用原生请求，CORS 拦不住）
+    Array.prototype.forEach.call(body.querySelectorAll('[data-goods]'), function (box) {
+      var q = box.getAttribute('data-goods') || '';
+      if (!q) return;
+      fetchGoods(q).then(function (items) {
+        if (!items.length) { box.innerHTML = ''; return; }
+        box.innerHTML = items.map(function (it) {
+          return '<a class="goods-news-item" href="' + esc(it.url) + '" target="_blank" rel="noopener">' + esc(it.title) + '</a>';
+        }).join('');
+      });
+    });
+
     Array.prototype.forEach.call(body.querySelectorAll('[data-brand-name]'), function (btn) {
       btn.addEventListener('click', function () {
         var nm = btn.getAttribute('data-brand-name');

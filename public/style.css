@@ -2012,3 +2012,15 @@ button.gal-genre:active { background: rgba(255, 210, 120, 0.22); }
   font-size: 11.5px;
 }
 .goods-row a:active { background: rgba(120, 180, 255, 0.24); }
+
+/* 周报周边：资讯条目 */
+.goods-news { flex: 1 1 100%; display: flex; flex-direction: column; gap: 3px; margin-top: 4px; }
+.goods-news-item {
+  color: #a9ccff;
+  font-size: 12px;
+  text-decoration: none;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.goods-news-item:active { opacity: .7; }
