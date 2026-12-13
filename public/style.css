@@ -2024,3 +2024,15 @@ button.gal-genre:active { background: rgba(255, 210, 120, 0.22); }
   white-space: nowrap;
 }
 .goods-news-item:active { opacity: .7; }
+
+.goods-tag {
+  display: inline-block;
+  padding: 0 5px;
+  margin-right: 5px;
+  border-radius: 4px;
+  font-size: 10.5px;
+  line-height: 1.6;
+}
+.goods-tag-figure { background: rgba(255, 210, 120, 0.18); color: #ffd479; }
+.goods-tag-official { background: rgba(120, 220, 160, 0.16); color: #7fdca0; }
+.goods-tag-info { background: rgba(140, 170, 210, 0.14); color: #9fb4cd; }

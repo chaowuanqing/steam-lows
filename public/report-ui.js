@@ -142,11 +142,29 @@
     return out;
   }
 
+  /** 判断一条周边结果是什么性质：同人二创 / 官方手办 / 官方通贩 / 普通资讯 */
+  function goodsKind(title) {
+    var t = String(title || '');
+    if (/同人|二创|自制|谷子|代购|二手|闲鱼|盗版|仿制|拼团/.test(t)) return 'fan';
+    if (/Hpoi|手办维基/.test(t)) return 'figure';       // 手办库 = 正规厂商商品
+    if (/公式|オフィシャル|官方|通贩|POP ?UP|予約|预约|正版|店头|特典/.test(t)) return 'official';
+    return 'info';
+  }
+
+  var KIND_LABEL = { figure: '手办', official: '官方', info: '资讯' };
+
   function fetchGoods(title) {
     var url = 'https://www.baidu.com/s?wd=' + encodeURIComponent(title + ' 周边');
     return nativeGet(url)
       .then(function (r) { return parseBaidu(r && r.body ? r.body : ''); })
-      .then(function (items) { return items.slice(0, 2); })
+      .then(function (items) {
+        var scored = items.map(function (it) { return { title: it.title, url: it.url, kind: goodsKind(it.title) }; });
+        // 同人/淘宝卖家的先剔除；官方那条优先
+        var keep = scored.filter(function (x) { return x.kind !== 'fan'; });
+        var rank = { figure: 0, official: 1, info: 2 };
+        keep.sort(function (a, b) { return (rank[a.kind] || 9) - (rank[b.kind] || 9); });
+        return keep.slice(0, 2);
+      })
       .catch(function () { return []; });
   }
 
@@ -356,7 +374,8 @@
       fetchGoods(q).then(function (items) {
         if (!items.length) { box.innerHTML = ''; return; }
         box.innerHTML = items.map(function (it) {
-          return '<a class="goods-news-item" href="' + esc(it.url) + '" target="_blank" rel="noopener">' + esc(it.title) + '</a>';
+          var tag = KIND_LABEL[it.kind] ? '<span class="goods-tag goods-tag-' + it.kind + '">' + KIND_LABEL[it.kind] + '</span>' : '';
+          return '<a class="goods-news-item" href="' + esc(it.url) + '" target="_blank" rel="noopener">' + tag + esc(it.title) + '</a>';
         }).join('');
       });
     });
