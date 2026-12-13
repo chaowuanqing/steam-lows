@@ -154,6 +154,26 @@
 
   var KIND_LABEL = { collab: '联动', figure: '手办', official: '官方', info: '资讯', fan: '二创' };
 
+  /** 只查联动：搜「作品名 联动 コラボ」，留标题像联动的 */
+  function fetchCollab(title) {
+    var url = 'https://www.baidu.com/s?wd=' + encodeURIComponent(title + ' 联动 コラボ');
+    return nativeGet(url)
+      .then(function (r) { return parseBaidu(r && r.body ? r.body : ''); })
+      .then(function (items) {
+        var out = [];
+        var seen = {};
+        items.forEach(function (it) {
+          var k = String(it.title || '').replace(/\s+/g, '');
+          if (!k || seen[k]) return;
+          if (goodsKind(it.title) !== 'collab') return;
+          seen[k] = 1;
+          out.push(it);
+        });
+        return out.slice(0, 2);
+      })
+      .catch(function () { return []; });
+  }
+
   /** 抓「周边」和「联动」两组结果，合并去重后按官方/二创分开 */
   function fetchGoods(title) {
     var u1 = 'https://www.baidu.com/s?wd=' + encodeURIComponent(title + ' 周边');
@@ -328,17 +348,14 @@
 
     html += section('Steam 这周的 galgame 折扣', '史低雷达里的 galgame', grid((data.deals || []).map(steamCard)));
 
-    // 周边：没有可抓的公开数据（駿河屋/AmiAmi 都被 Cloudflare 拦，CF 自己的机器也抓不到），
-    // 所以给一排「按作品名去搜」的入口，用户点进去自己看
-    var goodsList = (fresh.length ? fresh : (data.hot || [])).slice(0, 6);
-    if (goodsList.length) {
-      var cards = goodsList.map(function (v) {
-        return '<div class="brand-card goods-card" data-goods="' + esc(zhTitle(v)) + '" data-jp="' + esc(jpTitle(v)) + '">' +
-          cover(v.image && v.image.url) +
-          '<span class="brand-card-body"><b>' + esc(zhTitle(v)) + '</b>' +
-          '<small class="goods-lines">找周边 / 联动…</small></span></div>';
+    // 联动情报：百度搜「作品名 联动 コラボ」，只留标题像联动的（周边功能已按用户要求删掉）
+    var collabList = (fresh.length ? fresh : (data.hot || [])).slice(0, 4);
+    if (collabList.length) {
+      var rows = collabList.map(function (v) {
+        return '<div class="collab-row" data-collab="' + esc(zhTitle(v)) + '">' +
+          '<b>' + esc(zhTitle(v)) + '</b><div class="collab-news"><span class="hint">查联动…</span></div></div>';
       }).join('');
-      html += section('周边 · 联动', '本周作品的官方周边与联动情报', '<div class="brand-grid">' + cards + '</div>');
+      html += section('联动', '本周作品的联动情报（咖啡厅 / POP UP / 联名）', '<div class="collab-rows">' + rows + '</div>');
     }
 
     var wk = data.weekly || {};
@@ -369,30 +386,16 @@
         if (id && window.szOpenReportVn) window.szOpenReportVn(id);
       });
     });
-    // 周边/联动：每张卡去百度搜两组（周边 + 联动），填 1~3 条情报
-    Array.prototype.forEach.call(body.querySelectorAll('.goods-card'), function (card) {
-      var q = card.getAttribute('data-goods') || '';
-      var jp = card.getAttribute('data-jp') || q;
-      var lines = card.querySelector('.goods-lines');
-      if (!q || !lines) return;
-      fetchGoods(q).then(function (res) {
-        var off = (res && res.official) || [];
-        var fan = (res && res.fan) || [];
-        var searchUrl = 'https://www.suruga-ya.jp/search?search_word=' + encodeURIComponent(jp);
-        if (!off.length && !fan.length) {
-          lines.innerHTML = '<a class="goods-line" href="' + esc(searchUrl) + '" target="_blank" rel="noopener">去駿河屋搜周边</a>';
-          return;
-        }
-        var html = off.map(function (it) {
-          var tag = KIND_LABEL[it.kind] || '';
-          return '<a class="goods-line" href="' + esc(it.url) + '" target="_blank" rel="noopener">' +
-            (tag ? '<i class="goods-mini goods-mini-' + it.kind + '">' + tag + '</i>' : '') + esc(it.title) + '</a>';
+    // 联动：每部作品去百度搜一次「联动 コラボ」，只留联动类
+    Array.prototype.forEach.call(body.querySelectorAll('.collab-row'), function (row) {
+      var q = row.getAttribute('data-collab') || '';
+      var box = row.querySelector('.collab-news');
+      if (!q || !box) return;
+      fetchCollab(q).then(function (items) {
+        if (!items.length) { box.innerHTML = '<span class="hint">本周没搜到联动</span>'; return; }
+        box.innerHTML = items.map(function (it) {
+          return '<a class="collab-item" href="' + esc(it.url) + '" target="_blank" rel="noopener">' + esc(it.title) + '</a>';
         }).join('');
-        if (fan.length) {
-          html += '<a class="goods-line goods-line-fan" href="' + esc(fan[0].url) + '" target="_blank" rel="noopener">' +
-            '<i class="goods-mini goods-mini-fan">二创</i>' + esc(fan[0].title) + '</a>';
-        }
-        lines.innerHTML = html;
       });
     });
 

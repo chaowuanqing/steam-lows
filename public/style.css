@@ -2086,3 +2086,23 @@ button.gal-genre:active { background: rgba(255, 210, 120, 0.22); }
 .goods-mini-official { background: rgba(120, 220, 160, 0.16); color: #7fdca0; }
 .goods-mini-info { background: rgba(140, 170, 210, 0.14); color: #9fb4cd; }
 .goods-mini-fan { background: rgba(180, 160, 210, 0.18); color: #c5b6e0; }
+
+/* 周报「联动」栏 */
+.collab-rows { display: flex; flex-direction: column; gap: 6px; }
+.collab-row {
+  padding: 7px 9px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.03);
+  border: 1px solid rgba(255, 255, 255, 0.06);
+}
+.collab-row > b { display: block; font-size: 12.5px; margin-bottom: 3px; }
+.collab-news { display: flex; flex-direction: column; gap: 2px; }
+.collab-item {
+  font-size: 12px;
+  color: #a9ccff;
+  text-decoration: none;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.collab-item:active { opacity: .7; }
