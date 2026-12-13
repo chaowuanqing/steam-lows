@@ -149,7 +149,13 @@
 
   // ---------- 顶部下载条 ----------
   var bar = null;
-  var barTimer = null;
+  var pollTimer = null;
+  var polling = false;
+  var idleRounds = 0;
+  var lastActive = 0;       // 上次刷新时还在下载的数量
+  var barHoldUntil = 0;     // 刚下完：进度条多停 2.5 秒显示「已完成」
+  var barHoldItems = null;
+  var lastListRender = 0;
 
   function ensureBar() {
     if (bar) return bar;
@@ -164,20 +170,39 @@
     return bar;
   }
 
-  // 速度：每 2 秒采样一次，用增量算，比系统给的不可靠字段稳
+  function isActive(it) {
+    return it && (it.status === 1 || it.status === 2 || it.status === 4);
+  }
+
+  function pctOf(it) {
+    var total = Number(it.total) || 0;
+    if (total <= 0) return -1;                       // 不知道总大小
+    var b = Math.min(Number(it.bytes) || 0, total);
+    return Math.max(0, Math.min(100, (b / total) * 100));
+  }
+
+  // 速度：按两次采样的字节差算，再做指数平滑（新的 35% + 旧的 65%），看起来不跳
   var SPEED = {};
   function annotateSpeed(items) {
     var now = Date.now();
     (items || []).forEach(function (it) {
+      var bytes = Number(it.bytes) || 0;
       var prev = SPEED[it.id];
-      if (prev && now > prev.at && it.bytes >= prev.bytes) {
+      if (prev && now > prev.at) {
         var dt = (now - prev.at) / 1000;
-        if (dt >= 0.5) it.speed = (it.bytes - prev.bytes) / dt;
+        if (dt >= 0.2) {
+          var inst = (bytes - prev.bytes) / dt;
+          if (!isFinite(inst) || inst < 0) inst = 0;
+          var base = Number(prev.speed) || 0;
+          if (inst > 0) it.speed = base > 0 ? base * 0.65 + inst * 0.35 : inst;
+          else if (base > 0) it.speed = base * 0.85;   // 卡住了慢慢掉到 0，不突然归零
+        }
       }
-      SPEED[it.id] = { bytes: it.bytes, at: now };
+      SPEED[it.id] = { bytes: bytes, at: now, speed: Number(it.speed) || (prev && prev.speed) || 0 };
     });
     return items;
   }
+
   function fmtSpeed(bps) {
     if (!bps || bps <= 0) return '';
     if (bps >= 1048576) return (bps / 1048576).toFixed(1) + ' MB/s';
@@ -185,32 +210,79 @@
     return Math.round(bps) + ' B/s';
   }
 
+  function fmtEta(it) {
+    var total = Number(it.total) || 0;
+    var bytes = Number(it.bytes) || 0;
+    var sp = Number(it.speed) || 0;
+    if (total <= 0 || sp <= 0) return '';
+    var sec = Math.max(0, (total - bytes) / sp);
+    if (sec < 1) return '';
+    if (sec < 60) return '剩 ' + Math.ceil(sec) + ' 秒';
+    if (sec < 3600) return '剩 ' + Math.floor(sec / 60) + ' 分 ' + Math.round(sec % 60) + ' 秒';
+    return '剩 ' + (sec / 3600).toFixed(1) + ' 小时';
+  }
+
   function statusText(it) {
     if (it.status === 8) return '已完成';
     if (it.status === 16) return '失败';
     if (it.status === 4) return '已暂停';
     if (it.status === 2) return '等待中';
+    var pct = pctOf(it);
+    var parts = [];
+    if (pct >= 0) parts.push(Math.floor(pct) + '%');
     var sp = fmtSpeed(it.speed);
-    if (it.total > 0) return Math.floor((it.bytes / it.total) * 100) + '%' + (sp ? ' · ' + sp : '');
-    return sp || '下载中';
+    if (sp) parts.push(sp);
+    var eta = fmtEta(it);
+    if (eta) parts.push(eta);
+    return parts.join(' · ') || '下载中';
+  }
+
+  function barRow(it) {
+    var pct = pctOf(it);
+    var indet = pct < 0 && it.status !== 8;
+    return '<div class="dl-bar-row">' +
+      '<span class="dl-bar-name">' + esc(it.title || '文件') + '</span>' +
+      '<span class="dl-bar-pct">' + esc(statusText(it)) + '</span>' +
+      '<span class="dl-bar-track' + (indet ? ' indet' : '') + '">' +
+      '<i style="width:' + (pct < 0 ? 35 : pct) + '%"></i></span>' +
+      '</div>';
   }
 
   function renderBar(items) {
     var el = ensureBar();
-    var active = (items || []).filter(function (x) { return x.status === 1 || x.status === 2 || x.status === 4; });
-    if (!active.length) {
-      el.hidden = true;
+    var active = (items || []).filter(isActive);
+    var now = Date.now();
+
+    if (active.length) {
+      lastActive = active.length;
+      barHoldItems = null;
+      el.hidden = false;
+      var more = active.length > 2
+        ? '<div class="dl-bar-more">还有 ' + (active.length - 2) + ' 个在下</div>'
+        : '';
+      el.innerHTML = active.slice(0, 2).map(barRow).join('') + more;
       return;
     }
-    el.hidden = false;
-    el.innerHTML = active.slice(0, 2).map(function (it) {
-      var pct = it.total > 0 ? Math.min(100, Math.round((it.bytes / it.total) * 100)) : 0;
-      return '<div class="dl-bar-row">' +
-        '<span class="dl-bar-name">正在下载：' + esc(it.title || '文件') + '</span>' +
-        '<span class="dl-bar-pct">' + statusText(it) + '</span>' +
-        '<span class="dl-bar-track"><i style="width:' + (pct || 4) + '%"></i></span>' +
-        '</div>';
-    }).join('');
+
+    // 刚结束：拿最后完成的那一两条，把进度条停 2.5 秒再收
+    if (lastActive) {
+      var done = (items || []).filter(function (x) { return x && x.status === 8; }).slice(0, 2);
+      lastActive = 0;
+      barHoldItems = done.length ? done : null;
+      barHoldUntil = now + 2500;
+      if (barHoldItems) {
+        el.hidden = false;
+        el.innerHTML = barHoldItems.map(barRow).join('');
+        return;
+      }
+    }
+    if (barHoldItems && now < barHoldUntil) {
+      el.hidden = false;
+      el.innerHTML = barHoldItems.map(barRow).join('');
+      return;
+    }
+    barHoldItems = null;
+    el.hidden = true;
   }
 
   async function refresh() {
@@ -220,8 +292,12 @@
       var raw = annotateSpeed((r && r.items) || []);
       var items = mergeDlLog(raw);
       renderBar(raw);
-      var modal = document.getElementById('dl-modal-body');
-      if (modal && !document.getElementById('dl-modal').hidden) renderList(modal, items);
+      var box = document.getElementById('dl-modal-body');
+      var modal = document.getElementById('dl-modal');
+      if (box && modal && !modal.hidden && Date.now() - lastListRender > 900) {
+        lastListRender = Date.now();
+        renderList(box, items);
+      }
     } catch (e) {}
   }
 
@@ -253,10 +329,39 @@
     });
   });
 
+  /** 自适应轮询：下载中 600ms，刚结束 400ms，闲着 3 秒；闲太久就停，下次下载再启 */
+  function schedulePoll() {
+    if (pollTimer) clearTimeout(pollTimer);
+    var hold = barHoldUntil > Date.now();
+    var delay;
+    if (lastActive > 0) {
+      idleRounds = 0;
+      delay = 600;
+    } else if (hold) {
+      idleRounds = 0;
+      delay = 400;
+    } else {
+      idleRounds++;
+      if (idleRounds > 20) {            // 1 分钟左右没动静就停
+        polling = false;
+        pollTimer = null;
+        return;
+      }
+      delay = 3000;
+    }
+    pollTimer = setTimeout(function () {
+      refresh().then(schedulePoll);
+    }, delay);
+  }
+
   function startPolling() {
-    if (barTimer) return;
-    barTimer = setInterval(refresh, 2000);
-    refresh();
+    if (polling) {
+      refresh();
+      return;
+    }
+    polling = true;
+    idleRounds = 0;
+    refresh().then(schedulePoll);
   }
 
   // ---------- 下载中心弹窗 ----------
@@ -265,17 +370,29 @@
       box.innerHTML = '<p class="hint">还没有下载记录。</p>';
       return;
     }
+    // 重绘时保住滚动位置，不然看列表时每 1 秒被拉回顶部
+    var card = box.closest ? box.closest('.modal-card') : null;
+    var top = card ? card.scrollTop : 0;
+
     box.innerHTML = items.map(function (it) {
-      var pct = it.total > 0 ? Math.min(100, Math.round((it.bytes / it.total) * 100)) : 0;
-      var label = it.status === 8 ? '已完成' : it.status === 16 ? '失败' : it.status === 4 ? '已暂停'
-        : (pct + '%' + (fmtSpeed(it.speed) ? ' · ' + fmtSpeed(it.speed) : ''));
+      var pct = pctOf(it);
+      var indet = pct < 0 && isActive(it);
+      var width = it.status === 8 ? 100 : (pct < 0 ? 35 : pct);
+      var label = statusText(it);
+      var total = Number(it.total) || 0;
+      var bytes = Number(it.bytes) || 0;
+      var sub = fmtBytes(bytes) + (total > 0 ? ' / ' + fmtBytes(total) : '');
+      if (it.status === 8 && !bytes) sub = '';
+
       return '<div class="dl-row" data-row="' + esc(it.id) + '">' +
         '<div class="dl-row-top"><b>' + esc(it.title || '文件') + '</b><span>' + esc(label) + '</span>' +
         '<button class="dl-x" type="button" data-del="' + esc(it.id) + '" title="删除">×</button></div>' +
-        '<div class="dl-track"><i style="width:' + (it.status === 8 ? 100 : (pct || 3)) + '%"></i></div>' +
-        '<div class="dl-row-sub">' + esc(fmtBytes(it.bytes)) + (it.total > 0 ? ' / ' + esc(fmtBytes(it.total)) : '') + '</div>' +
+        '<div class="dl-track' + (indet ? ' indet' : '') + '"><i style="width:' + width + '%"></i></div>' +
+        '<div class="dl-row-sub">' + esc(sub) + '</div>' +
         '</div>';
     }).join('');
+
+    if (card) card.scrollTop = top;
   }
 
   async function openCenter() {
@@ -310,7 +427,8 @@
       var sub = head.querySelector('#dl-modal-dir2');
       if (sub) sub.textContent = '下载/' + dir + '/';
     }
-    refresh();
+    lastListRender = 0;   // 重新打开时列表立刻画一次
+    startPolling();
   }
 
   function closeCenter() {
