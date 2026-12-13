@@ -184,6 +184,17 @@
 
   // 速度：按两次采样的字节差算，再做指数平滑（新的 35% + 旧的 65%），看起来不跳
   var SPEED = {};
+
+  // 刚删掉的下载：2 分钟内不再显示。系统 DownloadManager 有时删了还留一条
+  // 记录，刷新出来就会变成「已完成」，看着像失败的文件自己下完了。
+  var REMOVED = {};
+  function isRemoved(id) {
+    var key = String(id);
+    var at = REMOVED[key];
+    if (!at) return false;
+    if (Date.now() - at > 120000) { delete REMOVED[key]; return false; }
+    return true;
+  }
   function annotateSpeed(items) {
     var now = Date.now();
     (items || []).forEach(function (it) {
@@ -297,8 +308,8 @@
     if (!getPlug() || !getPlug().listDownloads) return;
     try {
       var r = await getPlug().listDownloads();
-      var raw = annotateSpeed((r && r.items) || []);
-      var items = mergeDlLog(raw);
+      var raw = annotateSpeed((r && r.items) || []).filter(function (x) { return !isRemoved(x.id); });
+      var items = mergeDlLog(raw).filter(function (x) { return !isRemoved(x.id); });
       renderBar(raw);
       var box = document.getElementById('dl-modal-body');
       var modal = document.getElementById('dl-modal');
@@ -310,6 +321,7 @@
   }
 
   async function removeDownload(id) {
+    REMOVED[String(id)] = Date.now();
     // 本地记录的条目（log::名字）只删记录，不碰系统下载
     if (String(id).indexOf('log::') === 0) {
       dropFromDlLog(String(id).slice(5));
@@ -471,8 +483,10 @@
       window.open(url, '_blank');
       return { ok: true, fallback: true };
     }
-    await ensureDirAsked();
-    await ensureSaf();   // 能选 SAF 就别走系统下载管理器（那边取消会弹 DRM 报错）
+    // 不再每次弹「选择保存文件夹」：
+    //   之前 ensureSaf() 会在没选过文件夹时强制弹系统选择器（每下载一次弹一次）。
+    //   现在默认交给系统下载管理器（后台也能下），想换位置去下载中心点「更改位置」，
+    //   选过一次之后 download() 会自动走 SAF，也不用再问。
     var r = await getPlug().download({ url: url, name: name });
     if (window.szRecordDownload) window.szRecordDownload(name, url);
     startPolling();

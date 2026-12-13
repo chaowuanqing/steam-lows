@@ -396,6 +396,9 @@ public class ScreenLingoPlugin extends Plugin {
         JSObject ret = new JSObject();
         ret.put("dir", getDownloadSubdir());
         ret.put("base", "下载");
+        String tree = getTreeUri();
+        ret.put("custom", tree != null && !tree.isEmpty());
+        ret.put("treeName", getTreeName());
         call.resolve(ret);
     }
 
@@ -427,6 +430,9 @@ public class ScreenLingoPlugin extends Plugin {
         ret.put("saf", true);
         ret.put("dir", getTreeName());
         call.resolve(ret);
+
+        // 前台服务保活：退后台/锁屏时进程不被回收，SAF 下载才不会被掐断
+        DownloadKeepAliveService.begin(getContext());
 
         new Thread(() -> {
             java.net.HttpURLConnection conn = null;
@@ -488,11 +494,14 @@ public class ScreenLingoPlugin extends Plugin {
                 } else {
                     SAF_STATE.put(id, new long[]{0, -1, 2});
                     persistSaf();
+                    cancelProgressNotification();
                 }
             } finally {
                 try { if (out != null) out.close(); } catch (Throwable ignored) {}
                 try { if (in != null) in.close(); } catch (Throwable ignored) {}
                 try { if (conn != null) conn.disconnect(); } catch (Throwable ignored) {}
+                cancelProgressNotification();
+                DownloadKeepAliveService.finish(getContext());
             }
         }).start();
     }
@@ -656,6 +665,7 @@ public class ScreenLingoPlugin extends Plugin {
                 SAF_STATE.remove(id);
                 SAF_NAME.remove(id);
                 persistSaf();
+                cancelProgressNotification();
                 // 删掉已经下到文件夹里的文件
                 if (nm != null) {
                     try {
@@ -685,6 +695,15 @@ public class ScreenLingoPlugin extends Plugin {
         } catch (Throwable e) {
             call.reject("删除失败：" + e.getMessage());
         }
+    }
+
+    /** 撤掉「正在下载」的通知（取消 / 失败 / 删除时用） */
+    private void cancelProgressNotification() {
+        try {
+            android.app.NotificationManager nm = (android.app.NotificationManager)
+                    getContext().getSystemService(android.content.Context.NOTIFICATION_SERVICE);
+            if (nm != null) nm.cancel(7301);
+        } catch (Throwable ignored) {}
     }
 
     /** 通知栏进度（下载中用低优先级通知，完成后撤掉） */

@@ -7,6 +7,7 @@
     <!-- 后续截屏翻译要用（里程碑 2） -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
     <!-- 文件页：浏览/解压/压缩。Android 11+ 需要「所有文件访问」，用户手动开；旧系统用传统读写权限 -->
@@ -20,6 +21,12 @@
             android:name="com.chaowuanqing.screeningo.CaptureService"
             android:exported="false"
             android:foregroundServiceType="mediaProjection" />
+
+        <!-- SAF 下载时保活（后台/锁屏不被回收） -->
+        <service
+            android:name="com.chaowuanqing.screeningo.DownloadKeepAliveService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync" />
 
         <service
             android:name="com.chaowuanqing.screeningo.TranslateAccessibilityService"
