@@ -742,7 +742,11 @@ public final class FsManager {
                             throw new Exception("不能把文件夹放到它自己里面：" + src.getName());
                         }
                         File target = targetFor(src, destDir);
-                        if (target.equals(src)) { job.done++; continue; }   // 本来就在目标目录
+                        if (target.equals(src)) {
+                            if (isMove) { job.done++; continue; }   // 本来就在目标目录
+                            // 复制到同一个文件夹 = 复制一份副本，和 ZA 一样
+                            target = duplicateName(src, destDir);
+                        }
                         job.current = src.getName();
                         if (isMove) {
                             // 先试直接改名（同一分区最快），不行再复制后删
@@ -771,6 +775,23 @@ public final class FsManager {
         t.setDaemon(true);
         t.start();
         return job.id;
+    }
+
+    /** 同一个文件夹里再复制一份：xxx (2).ext */
+    private static File duplicateName(File src, File dir) {
+        String name = src.getName();
+        String stem = name;
+        String ext = "";
+        int dot = name.lastIndexOf('.');
+        if (dot > 0) {
+            stem = name.substring(0, dot);
+            ext = name.substring(dot);
+        }
+        for (int i = 2; i < 1000; i++) {
+            File c = new File(dir, stem + " (" + i + ")" + ext);
+            if (!c.exists()) return c;
+        }
+        return new File(dir, stem + "-" + System.currentTimeMillis() + ext);
     }
 
     /** 目标重名就加 (2)(3)…；如果目标其实就是源自己（同一目录），返回源本身 */
