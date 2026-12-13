@@ -605,7 +605,9 @@ public class ScreenLingoPlugin extends Plugin {
                 if (webDialog != null && webDialog.isShowing()) webDialog.dismiss();
             } catch (Throwable ignored) {}
             webDialog = null;
-            call.resolve(new JSObject().put("ok", true));
+            JSObject ok = new JSObject();
+            ok.put("ok", true);
+            call.resolve(ok);
         });
     }
 
@@ -994,5 +996,175 @@ public class ScreenLingoPlugin extends Plugin {
             if (expected.equalsIgnoreCase(splitter.next())) return true;
         }
         return false;
+    }
+
+    // ================================================================
+    // 文件管理 / 解压（文件页用，实现在 FsManager）
+    // ================================================================
+
+    @PluginMethod
+    public void fsRoots(PluginCall call) {
+        try {
+            call.resolve(FsManager.roots(getContext()));
+        } catch (Throwable e) {
+            call.reject(String.valueOf(e.getMessage()));
+        }
+    }
+
+    @PluginMethod
+    public void fsAllFiles(PluginCall call) {
+        JSObject ret = new JSObject();
+        ret.put("granted", FsManager.hasAllFiles());
+        ret.put("sdk", android.os.Build.VERSION.SDK_INT);
+        call.resolve(ret);
+    }
+
+    @PluginMethod
+    public void fsRequestAllFiles(PluginCall call) {
+        try {
+            FsManager.requestAllFiles(getContext());
+        } catch (Throwable ignored) {}
+        if (android.os.Build.VERSION.SDK_INT >= 23 && android.os.Build.VERSION.SDK_INT < 30 && getActivity() != null) {
+            try {
+                getActivity().requestPermissions(new String[]{
+                        android.Manifest.permission.READ_EXTERNAL_STORAGE,
+                        android.Manifest.permission.WRITE_EXTERNAL_STORAGE}, 7791);
+            } catch (Throwable ignored) {}
+        }
+        JSObject ret = new JSObject();
+        ret.put("granted", FsManager.hasAllFiles());
+        call.resolve(ret);
+    }
+
+    @PluginMethod
+    public void fsList(PluginCall call) {
+        try {
+            call.resolve(FsManager.list(call.getString("path", "")));
+        } catch (Throwable e) {
+            call.reject(String.valueOf(e.getMessage() == null ? e : e.getMessage()));
+        }
+    }
+
+    @PluginMethod
+    public void fsMkdir(PluginCall call) {
+        try {
+            FsManager.mkdir(call.getString("path", ""));
+            JSObject ok = new JSObject();
+            ok.put("ok", true);
+            call.resolve(ok);
+        } catch (Throwable e) {
+            call.reject(String.valueOf(e.getMessage() == null ? e : e.getMessage()));
+        }
+    }
+
+    @PluginMethod
+    public void fsRename(PluginCall call) {
+        try {
+            FsManager.rename(call.getString("path", ""), call.getString("name", ""));
+            JSObject ok = new JSObject();
+            ok.put("ok", true);
+            call.resolve(ok);
+        } catch (Throwable e) {
+            call.reject(String.valueOf(e.getMessage() == null ? e : e.getMessage()));
+        }
+    }
+
+    @PluginMethod
+    public void fsDelete(PluginCall call) {
+        try {
+            java.util.List<String> list = new java.util.ArrayList<>();
+            com.getcapacitor.JSArray arr = call.getArray("paths");
+            if (arr != null) {
+                for (int i = 0; i < arr.length(); i++) {
+                    String s = arr.getString(i);
+                    if (s != null) list.add(s);
+                }
+            }
+            call.resolve(FsManager.delete(list));
+        } catch (Throwable e) {
+            call.reject(String.valueOf(e.getMessage() == null ? e : e.getMessage()));
+        }
+    }
+
+    @PluginMethod
+    public void fsOpen(PluginCall call) {
+        try {
+            FsManager.openFile(getContext(), call.getString("path", ""));
+            JSObject ok = new JSObject();
+            ok.put("ok", true);
+            call.resolve(ok);
+        } catch (Throwable e) {
+            call.reject(String.valueOf(e.getMessage() == null ? e : e.getMessage()));
+        }
+    }
+
+    @PluginMethod
+    public void fsArchiveList(PluginCall call) {
+        try {
+            call.resolve(FsManager.archiveList(call.getString("path", ""), call.getString("password", "")));
+        } catch (Throwable e) {
+            call.reject(String.valueOf(e.getMessage() == null ? e : e.getMessage()));
+        }
+    }
+
+    @PluginMethod
+    public void fsExtract(PluginCall call) {
+        try {
+            String path = call.getString("path", "");
+            String dest = call.getString("dest", "");
+            String password = call.getString("password", "");
+            if (path == null || path.isEmpty()) throw new Exception("没有压缩包路径");
+            if (dest == null || dest.isEmpty()) throw new Exception("没有解压目标");
+            java.util.List<String> names = new java.util.ArrayList<>();
+            com.getcapacitor.JSArray arr = call.getArray("names");
+            if (arr != null) {
+                for (int i = 0; i < arr.length(); i++) {
+                    String s = arr.getString(i);
+                    if (s != null) names.add(s);
+                }
+            }
+            String job = FsManager.startExtract(path, dest, password, names);
+            JSObject out = new JSObject();
+            out.put("job", job);
+            call.resolve(out);
+        } catch (Throwable e) {
+            call.reject(String.valueOf(e.getMessage() == null ? e : e.getMessage()));
+        }
+    }
+
+    @PluginMethod
+    public void fsZip(PluginCall call) {
+        try {
+            java.util.List<String> paths = new java.util.ArrayList<>();
+            com.getcapacitor.JSArray arr = call.getArray("paths");
+            if (arr != null) {
+                for (int i = 0; i < arr.length(); i++) {
+                    String s = arr.getString(i);
+                    if (s != null) paths.add(s);
+                }
+            }
+            if (paths.isEmpty()) throw new Exception("没有选中要压缩的文件");
+            String dest = call.getString("dest", "");
+            if (dest == null || dest.isEmpty()) throw new Exception("没有压缩目标路径");
+            String job = FsManager.startZip(paths, dest);
+            JSObject out = new JSObject();
+            out.put("job", job);
+            call.resolve(out);
+        } catch (Throwable e) {
+            call.reject(String.valueOf(e.getMessage() == null ? e : e.getMessage()));
+        }
+    }
+
+    @PluginMethod
+    public void fsJob(PluginCall call) {
+        call.resolve(FsManager.job(call.getString("id", "")));
+    }
+
+    @PluginMethod
+    public void fsJobCancel(PluginCall call) {
+        FsManager.cancel(call.getString("id", ""));
+        JSObject ok = new JSObject();
+        ok.put("ok", true);
+        call.resolve(ok);
     }
 }

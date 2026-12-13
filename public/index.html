@@ -18,7 +18,7 @@
 <link rel="apple-touch-icon" href="/icons/icon-192.png">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<link rel="stylesheet" href="/style.css?v=17">
+<link rel="stylesheet" href="/style.css?v=18">
 </head>
 <body>
 <div class="splash" id="splash" hidden>
@@ -67,6 +67,7 @@
   <nav class="gal-subnav" id="tools-subnav">
     <button class="gsub active" type="button" data-tool="deals">史低雷达</button>
     <button class="gsub" type="button" data-tool="translate">屏幕翻译</button>
+    <button class="gsub" type="button" data-tool="files">文件</button>
   </nav>
   <section class="stats" id="stats">
     <div class="stat"><b id="stat-days">–</b><span>档案天数</span></div>
@@ -206,6 +207,46 @@
       <summary>崩溃记录 / 运行日志</summary>
       <pre class="tr-crash" id="tr-crash"></pre>
     </details>
+  </section>
+
+  <section class="tr-page" id="files-page" hidden>
+    <h2 class="tr-title">文件</h2>
+    <p class="tr-sub">浏览手机文件 · 解压 zip / 7z / rar / tar / gz / bz2 / xz · 压缩成 zip · 删除 / 重命名 / 新建文件夹。
+      长按文件可以多选。</p>
+
+    <div class="fs-perm" id="fs-perm" hidden>
+      <span>要浏览整个手机存储，需要「所有文件访问」权限</span>
+      <button class="btn primary" type="button" id="fs-perm-go">去授权</button>
+    </div>
+
+    <div class="fs-toolbar">
+      <button class="btn ghost" type="button" id="fs-up">← 上级</button>
+      <button class="btn ghost" type="button" id="fs-roots">存储</button>
+      <button class="btn ghost" type="button" id="fs-refresh">刷新</button>
+      <button class="btn ghost" type="button" id="fs-sort">排序：名称</button>
+    </div>
+    <div class="fs-toolbar" id="fs-tools2">
+      <button class="btn ghost" type="button" id="fs-newdir">新建文件夹</button>
+      <button class="btn ghost" type="button" id="fs-rename">重命名</button>
+      <button class="btn ghost" type="button" id="fs-zip">压缩成 zip</button>
+      <button class="btn ghost" type="button" id="fs-del">删除</button>
+      <button class="btn ghost" type="button" id="fs-selall">全选</button>
+    </div>
+
+    <p class="hint" id="fs-path">/</p>
+    <div class="fs-arc-bar" id="fs-arc-bar" hidden>
+      <b id="fs-arc-name"></b>
+      <button class="btn primary" type="button" id="fs-arc-all">解压全部</button>
+      <button class="btn ghost" type="button" id="fs-arc-sel">解压选中</button>
+      <button class="btn ghost" type="button" id="fs-arc-back">返回目录</button>
+    </div>
+    <p class="hint" id="fs-status"></p>
+    <div class="fs-job" id="fs-job" hidden>
+      <div class="fs-job-text" id="fs-job-text">处理中…</div>
+      <div class="dl-track"><i id="fs-job-bar" style="width:0%"></i></div>
+      <button class="btn ghost" type="button" id="fs-job-cancel">取消</button>
+    </div>
+    <div id="fs-list" class="fs-list"></div>
   </section>
 
   <div class="notice" id="notice" hidden></div>
@@ -415,7 +456,8 @@
 <script src="/galgame-ui.js?v=4"></script>
 <script src="/selftest.js?v=1"></script>
   <script src="/report-ui.js?v=4"></script>
-  <script src="/dl-ui.js?v=5"></script>
+  <script src="/file-ui.js?v=1"></script>
+  <script src="/dl-ui.js?v=6"></script>
 <script src="/update-check.js?v=1"></script>
 </body>
 </html>

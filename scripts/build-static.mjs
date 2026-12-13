@@ -286,14 +286,19 @@ html = html
   .replace(/src="\/query\.js[^"]*"/, 'src="query.js"')
   .replace(/src="\/translate-ui\.js[^"]*"/, 'src="translate-ui.js"')
   .replace(/src="\/image-ui\.js[^"]*"/, 'src="image-ui.js"')
+  .replace(/src="\/file-ui\.js[^"]*"/, 'src="file-ui.js"')
   .replace(/src="\/update-check\.js[^"]*"/, 'src="update-check.js"')
   .replace(/<link rel="icon" href="\/icons\/icon-192\.png">/g, '<link rel="icon" href="icons/icon-192.png">');
 
 // 兜底：把残留的绝对路径改成相对
 html = html.replace(
-  /"(?:\/)(style\.css|app\.js|query\.js|sw\.js|manifest\.webmanifest|translate-ui\.js|image-ui\.js|update-check\.js|icons\/)/g,
+  /"(?:\/)(style\.css|app\.js|query\.js|sw\.js|manifest\.webmanifest|translate-ui\.js|image-ui\.js|update-check\.js|file-ui\.js|icons\/)/g,
   '"$1"'
 );
+
+// 再兜一层：任何 /xxx.js（带不带 ?v= 都行）都改成同目录相对路径。
+// 之前 dl-ui / galgame-ui / report-ui / selftest 漏了重写，Pages 上加载 404（网页版那些功能全挂）。
+html = html.replace(/src="\/([A-Za-z0-9_.-]+\.js)(\?[^"]*)?"/g, 'src="$1"');
 fs.writeFileSync(path.join(DIST, 'index.html'), html);
 
 // ---------- 3.5 version.json 一起发出去：更新提示多一个「国内能通」的源 ----------

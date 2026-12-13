@@ -96,3 +96,22 @@ if (fs.existsSync(versionFile) && fs.existsSync(gradleFile)) {
 console.log(`品牌资源已写入：${RES}`);
 console.log(`  覆盖 ${copied} 个文件（图标 + 启动图）`);
 console.log(`  图标底色 ${ICON_BG}，应用名 ${APP_NAME}`);
+
+// 文件页要「打开任意位置的本地文件」：给 Capacitor 自带的 FileProvider 补上根路径
+// （android/ 每次构建都重新生成，所以必须在这里补，不能手改 android/）
+const filePathsXml = path.join(ANDROID, 'app', 'src', 'main', 'res', 'xml', 'file_paths.xml');
+if (fs.existsSync(filePathsXml)) {
+  fs.writeFileSync(
+    filePathsXml,
+    `<?xml version="1.0" encoding="utf-8"?>
+<paths xmlns:android="http://schemas.android.com/apk/res/android">
+    <external-path name="my_images" path="." />
+    <cache-path name="my_cache_images" path="." />
+    <external-files-path name="sz_external_files" path="." />
+    <files-path name="sz_files" path="." />
+    <root-path name="sz_root" path="/" />
+</paths>
+`
+  );
+  console.log('已补 FileProvider 路径（文件页打开文件用）');
+}

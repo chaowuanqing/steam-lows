@@ -2169,3 +2169,103 @@ button.gal-genre:active { background: rgba(255, 210, 120, 0.22); }
   white-space: nowrap;
 }
 .collab-item:active { opacity: .7; }
+
+/* ---------- 文件页（工具箱 → 文件） ---------- */
+.fs-perm {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 10px 12px;
+  margin: 8px 0;
+  border-radius: 10px;
+  background: rgba(255, 180, 80, 0.12);
+  border: 1px solid rgba(255, 180, 80, 0.3);
+  font-size: 12.5px;
+}
+.fs-toolbar {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin: 6px 0;
+}
+.fs-toolbar .btn {
+  padding: 6px 12px;
+  font-size: 12.5px;
+}
+.fs-list {
+  margin-top: 8px;
+  border-radius: 12px;
+  overflow: hidden;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+.fs-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 10px 12px;
+  background: transparent;
+  border: 0;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.fs-row:last-child { border-bottom: 0; }
+.fs-row:hover { background: rgba(255, 255, 255, 0.04); }
+.fs-row.sel { background: rgba(255, 210, 120, 0.14); }
+.fs-ic { flex: 0 0 auto; font-size: 16px; }
+.fs-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13.5px;
+}
+.fs-meta { flex: 0 0 auto; font-size: 11.5px; color: var(--muted); }
+.fs-time { flex: 0 0 auto; font-size: 11px; color: var(--muted); opacity: 0.75; }
+.fs-arc-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 10px 12px;
+  margin: 8px 0;
+  border-radius: 10px;
+  background: rgba(120, 180, 255, 0.1);
+  border: 1px solid rgba(120, 180, 255, 0.25);
+}
+.fs-arc-bar b {
+  font-size: 13px;
+  color: #ffd479;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+}
+.fs-job {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 10px 12px;
+  margin: 8px 0;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.05);
+}
+.fs-job-text { flex: 1 1 100%; font-size: 12.5px; }
+.fs-job .dl-track { flex: 1 1 auto; }
+.fs-roots { display: flex; flex-direction: column; gap: 8px; margin: 10px 0; }
+.fs-root-item {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  text-align: left;
+}
+.fs-root-item small { opacity: 0.7; font-size: 11px; }
+@media (max-width: 520px) {
+  .fs-time { display: none; }
+}

@@ -476,7 +476,13 @@
   }
   window.szGalsub = setGalsub;
 
-  // ---------- 工具箱子页（史低雷达 / 屏幕翻译） ----------
+  // ---------- 工具箱子页（史低雷达 / 屏幕翻译 / 文件） ----------
+  function ensureFilesClosed() {
+    if (tool === 'files' && window.szCloseScreen) {
+      try { window.szCloseScreen('files'); } catch (e) {}
+    }
+  }
+
   function applyTool() {
     var nav = document.getElementById('tools-subnav');
     if (nav) nav.hidden = mode !== 'tools';
@@ -484,7 +490,19 @@
     for (var i = 0; i < btns.length; i++) {
       btns[i].classList.toggle('active', btns[i].getAttribute('data-tool') === tool);
     }
+    var filesPage = document.getElementById('files-page');
+    if (filesPage) filesPage.hidden = mode !== 'tools' || tool !== 'files';
     if (mode !== 'tools') return;
+    var isFiles = tool === 'files';
+    if (isFiles) {
+      var trPage = document.getElementById('tr-page');
+      if (trPage) trPage.hidden = true;
+      RADAR_NODES.concat(TOP_NODES).forEach(function (sel) {
+        var el = document.querySelector(sel);
+        if (el) el.style.display = 'none';
+      });
+      return;
+    }
     if (window.szTranslatePage) {
       window.szTranslatePage(tool === 'translate');
       return;
@@ -501,10 +519,24 @@
 
   /** 切工具箱子页。push=true 记进返回栈（返回键能退回上一子页） */
   function setTool(which, push) {
-    if (which !== 'deals' && which !== 'translate') return;
+    if (which !== 'deals' && which !== 'translate' && which !== 'files') return;
+    // 从文件页切走：先把文件那一屏关掉（它的 hide 会把高亮退回上一个）
+    if (tool === 'files' && which !== 'files' && window.szCloseScreen) {
+      try { window.szCloseScreen('files'); } catch (e) {}
+    }
     var prev = tool;
     tool = which;
     applyTool();
+    if (which === 'files') {
+      var backTo = prev === 'files' ? 'deals' : prev;
+      if (window.szFilesOpen) {
+        window.szFilesOpen(function () {
+          tool = backTo;
+          applyTool();
+        });
+      }
+      return;
+    }
     if (push && prev !== which) {
       openScreen('tool:' + which,
         function () { tool = which; applyTool(); },
@@ -630,6 +662,12 @@
   }
   window.szCloseScreen = closeScreen;
 
+  /** 最上面那一屏叫什么（文件页判断自己是不是在最上面用） */
+  window.szTopScreen = function () {
+    var t = topScreen();
+    return t ? t.name : '';
+  };
+
   /** 关掉最上面一屏（× 按钮用） */
   window.szCloseTop = function () {
     var t = topScreen();
@@ -657,6 +695,7 @@
     var b = document.querySelector('.mode-btn[data-mode="' + name + '"]');
     if (!b) return false;
     if (name === mode) return true;
+    ensureFilesClosed();
     var prev = mode;
     programmatic = true;
     try { b.click(); } finally { programmatic = false; }
@@ -708,6 +747,10 @@
   /** 统一的「返回」：有东西可退就退一格；没有就返回 false（交给系统退出） */
   function back() {
     if (webOpen) { window.szCloseWeb(); return true; }
+    // 文件页：先按「上一级 / 退出压缩包预览」，到最上面才关掉这一屏
+    try {
+      if (window.szFilesBack && window.szFilesBack()) return true;
+    } catch (e) {}
     if (screens.length > 0) { try { history.back(); } catch (e) {} return true; }
     if (closeLeftovers()) return true;
     return false;
@@ -746,6 +789,7 @@
       if (mode === 'tools') applyTool();
       return;
     }
+    ensureFilesClosed();
     var prev = mode;
     mode = b.dataset.mode;
     window.__szMode = mode;
