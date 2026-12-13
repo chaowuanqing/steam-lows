@@ -2127,6 +2127,22 @@
     // 下载入口
     html += '<div class="gal-section"><h4>下载</h4><div id="gal-dl"></div></div>';
 
+    // 周边：不抓数据（各站都有反爬），直接给一排「按作品名去搜」的入口
+    var jpQ = ja || mainTitle || vn.title || '';
+    var cnQ = zh || mainTitle || vn.title || '';
+    var goods = [
+      ['駿河屋', 'https://www.suruga-ya.jp/search?search_word=' + encodeURIComponent(jpQ)],
+      ['AmiAmi', 'https://www.amiami.jp/top/search/list?s_keywords=' + encodeURIComponent(jpQ)],
+      ['Getchu', 'https://www.getchu.com/php/search.phtml?search_title=' + encodeURIComponent(jpQ)],
+      ['淘宝', 'https://s.taobao.com/search?q=' + encodeURIComponent(cnQ)],
+      ['闲鱼', 'https://www.goofish.com/search?q=' + encodeURIComponent(cnQ)],
+    ];
+    html += '<div class="gal-section"><h4>周边</h4><div class="tr-actions">' +
+      goods.map(function (g) {
+        return '<a class="btn ghost" href="' + esc(g[1]) + '" target="_blank" rel="noopener">' + esc(g[0]) + '</a>';
+      }).join(' ') +
+      '</div><p class="hint">手办 / 挂画 / CD 这些没有公开接口，这里给的是直达搜索：日本站搜日文原名，淘宝/闲鱼搜中文名。</p></div>';
+
     // 简介
     var desc = cleanDescription(vn.description);
     if (desc) {
