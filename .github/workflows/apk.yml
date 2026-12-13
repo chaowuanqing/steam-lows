@@ -61,6 +61,25 @@ jobs:
       # 装新版必须先卸载（数据全丢）。下面这步把仓库 Secret 里的 keystore 注进去，
       # debug / release 都拿它签名 → 签名永远一致，以后可以直接覆盖安装。
       # 没配 Secret 会报错停下（想临时跳过：给脚本加 --allow-missing）。
+      # Maven Central 在 GitHub runner 上经常 429（Too Many Requests），加个阿里云镜像兜底
+      - name: Maven 镜像（避开中央仓库限流）
+        run: |
+          mkdir -p ~/.gradle
+          cat > ~/.gradle/init.gradle <<'EOF'
+          allprojects {
+            buildscript {
+              repositories {
+                maven { url 'https://maven.aliyun.com/repository/public' }
+                maven { url 'https://maven.aliyun.com/repository/google' }
+                maven { url 'https://maven.aliyun.com/repository/gradle-plugin' }
+              }
+            }
+            repositories {
+              maven { url 'https://maven.aliyun.com/repository/public' }
+              maven { url 'https://maven.aliyun.com/repository/google' }
+            }
+          }
+          EOF
       - name: 注入固定签名
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
