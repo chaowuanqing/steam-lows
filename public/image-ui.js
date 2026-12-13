@@ -599,9 +599,10 @@
   function gotoRadar(name) {
     name = String(name || '').trim();
     if (!name) return;
-    // 切回「史低雷达」模式（translate-ui.js 的 setMode 会把列表节点恢复显示）
-    var modeBtn = document.querySelector('#mode-switch .mode-btn[data-mode="deals"]');
+    // 切回「工具箱 → 史低雷达」（translate-ui.js 的 setMode 会把列表节点恢复显示）
+    var modeBtn = document.querySelector('#mode-switch .mode-btn[data-mode="tools"]');
     if (modeBtn) modeBtn.click();
+    if (window.szTool) window.szTool('deals', true);
     page.hidden = true;
     // 切到「全部特惠」标签，避免游戏没打折时搜不到
     var tabAll = document.querySelector('#tabs .tab[data-tab="all"]');

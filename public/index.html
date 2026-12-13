@@ -57,14 +57,17 @@
 </header>
 
 <nav class="mode-switch" id="mode-switch">
-  <button class="mode-btn active" data-mode="deals">史低雷达</button>
-  <button class="mode-btn" data-mode="translate">屏幕翻译</button>
+  <button class="mode-btn active" data-mode="tools">工具箱</button>
   <button class="mode-btn" data-mode="galgame">Galgame</button>
 </nav>
 
 <div class="update-bar" id="update-bar" hidden></div>
 
 <main class="page">
+  <nav class="gal-subnav" id="tools-subnav">
+    <button class="gsub active" type="button" data-tool="deals">史低雷达</button>
+    <button class="gsub" type="button" data-tool="translate">屏幕翻译</button>
+  </nav>
   <section class="stats" id="stats">
     <div class="stat"><b id="stat-days">–</b><span>档案天数</span></div>
     <div class="stat"><b id="stat-total">–</b><span>在售特惠</span></div>
@@ -347,6 +350,11 @@
     <div class="settings-body">
       <h3>下载中心</h3>
       <p class="hint">保存位置：<b id="dl-modal-dir">下载/穗织工坊/</b>         <button class="btn ghost" type="button" id="dl-set-dir" style="margin-left:8px;padding:3px 10px;font-size:12px">更改位置</button></p>
+      <div class="dl-url-box">
+        <input id="dl-url" type="url" inputmode="url" placeholder="粘贴下载链接（http / https，.zip / .7z / .apk…）" autocomplete="off" spellcheck="false">
+        <button class="btn primary" type="button" id="dl-url-go">下载</button>
+      </div>
+      <p class="hint" id="dl-url-status"></p>
       <div id="dl-modal-body"><p class="hint">读取中…</p></div>
     </div>
   </div>

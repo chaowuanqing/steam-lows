@@ -66,17 +66,19 @@
       var el = document.querySelector(sel);
       if (el) el.style.display = translate ? 'none' : '';
     });
-    Array.prototype.forEach.call(switcher.querySelectorAll('.mode-btn'), function (b) {
-      b.classList.toggle('active', b.dataset.mode === mode);
-    });
     if (translate) {
       refresh();
     }
   }
 
+  // 工具箱里的「史低雷达 / 屏幕翻译」子页由 dl-ui 的导航层调用
+  window.szTranslatePage = function (on) {
+    setMode(on ? 'translate' : 'tools');
+  };
+
   switcher.addEventListener('click', function (e) {
     var b = e.target.closest('.mode-btn');
-    if (b) setMode(b.dataset.mode);
+    if (b) setMode(b.dataset.mode === 'translate' ? 'translate' : 'tools');
   });
 
   function refresh() {

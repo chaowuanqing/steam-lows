@@ -11,9 +11,12 @@
   var current = verEl ? (verEl.textContent || '').replace(/^v/i, '').trim() : '';
   if (!current) return;
 
+  // 源按「国内能不能通」排序：Pages 和 App 自己拉数据同一个域名（最稳），
+  // 其次 jsDelivr，最后 raw.githubusercontent（国内常被墙）。
   var SOURCES = [
-    'https://raw.githubusercontent.com/chaowuanqing/steam-lows/main/version.json',
+    'https://chaowuanqing.github.io/steam-lows/version.json',
     'https://cdn.jsdelivr.net/gh/chaowuanqing/steam-lows@main/version.json',
+    'https://raw.githubusercontent.com/chaowuanqing/steam-lows/main/version.json',
   ];
 
   function parse(v) {
@@ -40,9 +43,10 @@
   function show(version) {
     bar.hidden = false;
     bar.innerHTML =
-      '有新版本 <b>v' + version + '</b>（当前 v' + current + '）· 到 GitHub Actions 下载最新 APK 覆盖安装';
+      '有新版本 <b>v' + version + '</b>（当前 v' + current + '）· 到 QQ 群 <b>913371373</b> 下最新安装包，覆盖安装即可';
   }
 
+  // 每个源最多等 6 秒；某个源挂了就换下一个
   function tryFetch(index) {
     if (index >= SOURCES.length) return;
     var done = false;
@@ -58,7 +62,10 @@
       .then(function (data) {
         done = true;
         clearTimeout(timer);
-        if (data && data.name && newer(data.name, current)) show(data.name);
+        if (!data || !data.name) return;
+        // 已经有人先拿到结果并显示了就别重复改
+        if (!bar.hidden) return;
+        if (newer(data.name, current)) show(data.name);
       })
       .catch(function () {
         done = true;

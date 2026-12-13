@@ -296,6 +296,11 @@ html = html.replace(
 );
 fs.writeFileSync(path.join(DIST, 'index.html'), html);
 
+// ---------- 3.5 version.json 一起发出去：更新提示多一个「国内能通」的源 ----------
+try {
+  fs.copyFileSync(path.join(ROOT, 'version.json'), path.join(DIST, 'version.json'));
+} catch (e) {}
+
 // ---------- 4. manifest：改成相对作用域 ----------
 const mfPath = path.join(DIST, 'manifest.webmanifest');
 const mf = readJson(mfPath, null);

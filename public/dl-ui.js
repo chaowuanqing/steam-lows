@@ -322,19 +322,64 @@
   }
 
   // ---------- 对外：下载入口 ----------
+  /** 从链接里猜文件名（解码 + 去掉查询串） */
+  function fileNameFromUrl(url) {
+    try {
+      var u = new URL(url, location.href);
+      var segs = (u.pathname || '').split('/').filter(Boolean);
+      var last = segs.length ? decodeURIComponent(segs[segs.length - 1]) : '';
+      if (!last) last = (u.hostname || 'file').replace(/\./g, '-');
+      last = last.replace(/[\\/:*?"<>|]/g, '_').slice(0, 120);
+      return last || '下载文件';
+    } catch (e) {
+      return '下载文件';
+    }
+  }
+
   window.szDownload = async function (url, name) {
     if (!url) return;
+    name = String(name || '').trim() || fileNameFromUrl(url);
     if (!getPlug() || !getPlug().download) {
       window.open(url, '_blank');
       return { ok: true, fallback: true };
     }
     await ensureDirAsked();
     await ensureSaf();   // 能选 SAF 就别走系统下载管理器（那边取消会弹 DRM 报错）
-    var r = await getPlug().download({ url: url, name: name || '' });
+    var r = await getPlug().download({ url: url, name: name });
+    if (window.szRecordDownload) window.szRecordDownload(name, url);
     startPolling();
     refresh();
     return r;
   };
+
+  /** 下载中心里「粘贴链接 → 下载」 */
+  async function downloadFromUrl() {
+    var input = document.getElementById('dl-url');
+    var status = document.getElementById('dl-url-status');
+    function say(text, warn) {
+      if (!status) return;
+      status.textContent = text || '';
+      status.className = 'hint' + (warn ? ' warn' : '');
+    }
+    var url = (input && input.value ? input.value : '').trim();
+    if (!url) { say('先粘贴一个下载链接', true); return; }
+    if (!/^https?:\/\//i.test(url)) { say('链接要以 http:// 或 https:// 开头', true); return; }
+    var name = fileNameFromUrl(url);
+    var go = document.getElementById('dl-url-go');
+    if (go) go.disabled = true;
+    say('开始下载：' + name);
+    try {
+      var r = await window.szDownload(url, name);
+      if (r && r.fallback) say('网页版没法直接下载，已经在浏览器里打开了', true);
+      else say('已加入下载：' + name + '（进度看下面列表 / 顶部进度条）');
+      if (input) input.value = '';
+    } catch (e) {
+      say('下载失败：' + ((e && e.message) || e), true);
+    } finally {
+      if (go) go.disabled = false;
+      refresh();
+    }
+  }
 
   window.szOpenDownloads = openCenter;
 
@@ -377,6 +422,7 @@
   // ---------- Galgame 子导航（作品库 / 识图 / 报告 / 下载） ----------
   // 子页只是「换一块内容」；返回栈统一在下面管理
   var RADAR_NODES = ['.tabs', '.toolbar', '.stats', '#grid', '#empty', '.sentinel', '#btn-more', '#notice', '.foot'];
+  var TOP_NODES = ['#btn-export', '#btn-refresh', '#btn-settings'];
 
   function applyGalsub() {
     var gal = document.getElementById('gal-page');
@@ -430,11 +476,62 @@
   }
   window.szGalsub = setGalsub;
 
+  // ---------- 工具箱子页（史低雷达 / 屏幕翻译） ----------
+  function applyTool() {
+    var nav = document.getElementById('tools-subnav');
+    if (nav) nav.hidden = mode !== 'tools';
+    var btns = document.querySelectorAll('[data-tool]');
+    for (var i = 0; i < btns.length; i++) {
+      btns[i].classList.toggle('active', btns[i].getAttribute('data-tool') === tool);
+    }
+    if (mode !== 'tools') return;
+    if (window.szTranslatePage) {
+      window.szTranslatePage(tool === 'translate');
+      return;
+    }
+    // 兜底（translate-ui 还没加载时）
+    var tr = document.getElementById('tr-page');
+    var translate = tool === 'translate';
+    if (tr) tr.hidden = !translate;
+    RADAR_NODES.concat(TOP_NODES).forEach(function (sel) {
+      var el = document.querySelector(sel);
+      if (el) el.style.display = translate ? 'none' : '';
+    });
+  }
+
+  /** 切工具箱子页。push=true 记进返回栈（返回键能退回上一子页） */
+  function setTool(which, push) {
+    if (which !== 'deals' && which !== 'translate') return;
+    var prev = tool;
+    tool = which;
+    applyTool();
+    if (push && prev !== which) {
+      openScreen('tool:' + which,
+        function () { tool = which; applyTool(); },
+        function () { tool = prev; applyTool(); });
+    }
+  }
+  window.szTool = setTool;
+
+  function applyModeActive() {
+    var btns = document.querySelectorAll('.mode-btn');
+    for (var i = 0; i < btns.length; i++) {
+      btns[i].classList.toggle('active', btns[i].getAttribute('data-mode') === mode);
+    }
+  }
+
   document.addEventListener('click', function (e) {
     var sub = e.target.closest('[data-galsub]');
-    if (!sub) return;
-    e.preventDefault();
-    setGalsub(sub.getAttribute('data-galsub'), true);
+    if (sub) {
+      e.preventDefault();
+      setGalsub(sub.getAttribute('data-galsub'), true);
+      return;
+    }
+    var tb = e.target.closest('[data-tool]');
+    if (tb) {
+      e.preventDefault();
+      setTool(tb.getAttribute('data-tool'), true);
+    }
   });
 
   // ---------- 下载记录（下载中心自己记一份，系统记录丢了也能看到） ----------
@@ -476,9 +573,10 @@
   // ---------- 统一导航栈：返回 / × 都回到「点进来之前那一屏」 ----------
   // 每进入一个新界面 = 栈里压一层 + 浏览器历史压一格；
   // 关闭（× / 返回键 / 右滑）= 弹掉最上面一层，把下面那层原样放回来。
-  var MODES = ['deals', 'translate', 'galgame'];
-  var mode = 'deals';
+  var MODES = ['tools', 'galgame'];
+  var mode = 'tools';
   var galsub = 'lib';
+  var tool = 'deals';
   window.__szMode = mode;
 
   var screens = [];      // [{ name, show, hide }]
@@ -564,7 +662,9 @@
     try { b.click(); } finally { programmatic = false; }
     mode = name;
     window.__szMode = name;
+    applyTool();
     applyGalsub();
+    applyModeActive();
     if (push) {
       openScreen('tab:' + name,
         function () { switchMode(name, false); },
@@ -586,7 +686,9 @@
       programmatic = true;
       try { b.click(); } finally { programmatic = false; }
     }
+    applyTool();
     applyGalsub();
+    applyModeActive();
     if (mode === 'galgame' && galsub === 'lib') {
       var dv = document.getElementById('gal-detail');
       var lst = document.getElementById('gal-list');
@@ -611,7 +713,7 @@
     return false;
   }
   window.szBack = back;
-  window.szAtRoot = function () { return screens.length === 0 && mode === 'deals'; };
+  window.szAtRoot = function () { return screens.length === 0 && mode === 'tools' && tool === 'deals'; };
 
   // 兼容旧接口（galgame-ui 老代码可能还在用）
   window.szPushView = function (name, onBack) { return openScreen(name, null, onBack); };
@@ -641,12 +743,15 @@
     if (b.dataset.mode === mode) {
       // 已经在这个页签上再点一次：把子页重新摆好（否则报告页会和作品库叠在一起）
       if (mode === 'galgame') applyGalsub();
+      if (mode === 'tools') applyTool();
       return;
     }
     var prev = mode;
     mode = b.dataset.mode;
     window.__szMode = mode;
+    applyTool();
     applyGalsub();
+    applyModeActive();
     openScreen('tab:' + mode,
       function () { switchMode(mode, false); },
       function () { switchMode(prev, false); });
@@ -700,6 +805,18 @@
     if (setDir) {
       setDir.addEventListener('click', async function () {
         await pickFolder();
+      });
+    }
+    // 链接下载：粘贴直链 → 直接进下载列表
+    var urlGo = document.getElementById('dl-url-go');
+    if (urlGo) urlGo.addEventListener('click', downloadFromUrl);
+    var urlInput = document.getElementById('dl-url');
+    if (urlInput) {
+      urlInput.addEventListener('keydown', function (e) {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          downloadFromUrl();
+        }
       });
     }
     if (getPlug() && getPlug().listDownloads) startPolling();
