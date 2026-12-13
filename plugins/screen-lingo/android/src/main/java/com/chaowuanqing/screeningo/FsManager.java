@@ -717,6 +717,110 @@ public final class FsManager {
         return n;
     }
 
+    // ---------------------------------------------------------------- 复制 / 移动
+
+    public static String startCopy(List<String> paths, String destPath, boolean move) {
+        Job job = newJob((move ? "移动 " : "复制 ") + paths.size() + " 项");
+        final List<File> files = new ArrayList<>();
+        for (String p : paths) files.add(new File(p));
+        final File destDir = new File(destPath);
+        final boolean isMove = move;
+        Thread t = new Thread(new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    if (!destDir.exists() && !destDir.mkdirs()) throw new Exception("建不了目标文件夹");
+                    long total = 0;
+                    for (File f : files) total += sizeOf(f);
+                    job.bytesTotal = total;
+                    for (File src : files) {
+                        if (job.cancel) throw new Canceled();
+                        if (!src.exists()) { job.done++; continue; }
+                        String srcCanon = src.getCanonicalPath();
+                        String destCanon = destDir.getCanonicalPath();
+                        if (destCanon.equals(srcCanon) || destCanon.startsWith(srcCanon + File.separator)) {
+                            throw new Exception("不能把文件夹放到它自己里面：" + src.getName());
+                        }
+                        File target = targetFor(src, destDir);
+                        if (target.equals(src)) { job.done++; continue; }   // 本来就在目标目录
+                        job.current = src.getName();
+                        if (isMove) {
+                            // 先试直接改名（同一分区最快），不行再复制后删
+                            if (!src.renameTo(target)) {
+                                copyRec(src, target, job);
+                                deleteRecursive(src);
+                            } else {
+                                job.bytesDone += sizeOf(target);
+                            }
+                        } else {
+                            copyRec(src, target, job);
+                        }
+                        job.done++;
+                    }
+                    job.status = "done";
+                    job.done = Math.max(job.done, 1);
+                } catch (Canceled c) {
+                    job.status = "canceled";
+                    job.message = "已取消";
+                } catch (Throwable e) {
+                    job.status = "error";
+                    job.message = String.valueOf(e.getMessage() == null ? e : e.getMessage());
+                }
+            }
+        }, "sz-copy");
+        t.setDaemon(true);
+        t.start();
+        return job.id;
+    }
+
+    /** 目标重名就加 (2)(3)…；如果目标其实就是源自己（同一目录），返回源本身 */
+    private static File targetFor(File src, File destDir) {
+        File base = new File(destDir, src.getName());
+        if (!base.exists()) return base;
+        if (base.getAbsolutePath().equals(src.getAbsolutePath())) return src;
+        String name = src.getName();
+        String stem = name;
+        String ext = "";
+        int dot = name.lastIndexOf('.');
+        if (dot > 0) {
+            stem = name.substring(0, dot);
+            ext = name.substring(dot);
+        }
+        for (int i = 2; i < 1000; i++) {
+            File c = new File(destDir, stem + " (" + i + ")" + ext);
+            if (!c.exists()) return c;
+        }
+        return new File(destDir, stem + "-" + System.currentTimeMillis() + ext);
+    }
+
+    private static void copyRec(File src, File dst, Job job) throws Exception {
+        if (job.cancel) throw new Canceled();
+        if (src.isDirectory()) {
+            if (!dst.exists() && !dst.mkdirs()) throw new Exception("建不了文件夹：" + dst.getName());
+            File[] cs = src.listFiles();
+            if (cs != null) {
+                for (File c : cs) copyRec(c, new File(dst, c.getName()), job);
+            }
+            return;
+        }
+        File parent = dst.getParentFile();
+        if (parent != null && !parent.exists()) parent.mkdirs();
+        InputStream in = new BufferedInputStream(new java.io.FileInputStream(src), 128 * 1024);
+        OutputStream out = new BufferedOutputStream(new FileOutputStream(dst));
+        byte[] buf = new byte[128 * 1024];
+        try {
+            int len;
+            while ((len = in.read(buf)) > 0) {
+                out.write(buf, 0, len);
+                job.bytesDone += len;
+                if (job.cancel) throw new Canceled();
+            }
+        } finally {
+            try { in.close(); } catch (Throwable ignored) {}
+            try { out.close(); } catch (Throwable ignored) {}
+        }
+    }
+
     // ---------------------------------------------------------------- 任务
 
     public static JSObject job(String id) {

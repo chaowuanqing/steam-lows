@@ -1156,6 +1156,30 @@ public class ScreenLingoPlugin extends Plugin {
     }
 
     @PluginMethod
+    public void fsCopy(PluginCall call) {
+        try {
+            java.util.List<String> paths = new java.util.ArrayList<>();
+            com.getcapacitor.JSArray arr = call.getArray("paths");
+            if (arr != null) {
+                for (int i = 0; i < arr.length(); i++) {
+                    String s = arr.getString(i);
+                    if (s != null) paths.add(s);
+                }
+            }
+            if (paths.isEmpty()) throw new Exception("没有选中要处理的文件");
+            String dest = call.getString("dest", "");
+            if (dest == null || dest.isEmpty()) throw new Exception("没有目标文件夹");
+            boolean move = "move".equals(call.getString("mode", "copy"));
+            String job = FsManager.startCopy(paths, dest, move);
+            JSObject out = new JSObject();
+            out.put("job", job);
+            call.resolve(out);
+        } catch (Throwable e) {
+            call.reject(String.valueOf(e.getMessage() == null ? e : e.getMessage()));
+        }
+    }
+
+    @PluginMethod
     public void fsJob(PluginCall call) {
         call.resolve(FsManager.job(call.getString("id", "")));
     }

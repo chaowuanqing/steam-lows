@@ -2269,3 +2269,31 @@ button.gal-genre:active { background: rgba(255, 210, 120, 0.22); }
 @media (max-width: 520px) {
   .fs-time { display: none; }
 }
+/* 文件页：选目标文件夹的弹窗 */
+.fs-pick {
+  width: min(560px, 92vw);
+  max-height: 82vh;
+  display: flex;
+  flex-direction: column;
+}
+.fs-pick-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 8px 0;
+}
+.fs-pick-bar .hint {
+  margin: 0;
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.fs-pick-list {
+  flex: 1 1 auto;
+  overflow-y: auto;
+  max-height: 46vh;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}

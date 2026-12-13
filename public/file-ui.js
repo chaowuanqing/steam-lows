@@ -31,6 +31,8 @@
   var refreshBtn = document.getElementById('fs-refresh');
   var newBtn = document.getElementById('fs-newdir');
   var renameBtn = document.getElementById('fs-rename');
+  var copyBtn = document.getElementById('fs-copyto');
+  var moveBtn = document.getElementById('fs-moveto');
   var zipBtn = document.getElementById('fs-zip');
   var delBtn = document.getElementById('fs-del');
   var selAllBtn = document.getElementById('fs-selall');
@@ -520,7 +522,99 @@
     }
   }
 
-  // ---------------------------------------------------------------- 工具栏
+  // ---------------------------------------------------------------- 选目标文件夹
+
+  function pickDir(title) {
+    return new Promise(async function (resolve) {
+      var p = plug();
+      if (!p) { resolve(null); return; }
+      var cur = state.path;
+      var wrap = document.createElement('div');
+      wrap.className = 'sz-dlg-mask';
+      wrap.innerHTML =
+        '<div class="sz-dlg fs-pick">' +
+        '<h3>' + esc(title) + '</h3>' +
+        '<div class="fs-pick-bar">' +
+        '<button class="btn ghost" type="button" data-pick="up">← 上级</button>' +
+        '<span class="hint" data-pick="path"></span>' +
+        '</div>' +
+        '<div class="fs-pick-list" data-pick="list"></div>' +
+        '<div class="sz-dlg-actions">' +
+        '<button class="btn ghost" type="button" data-pick="cancel">取消</button>' +
+        '<button class="btn primary" type="button" data-pick="here">选这个文件夹</button>' +
+        '</div></div>';
+      document.body.appendChild(wrap);
+      var pathEl = wrap.querySelector('[data-pick="path"]');
+      var listBox = wrap.querySelector('[data-pick="list"]');
+      var upBtn = wrap.querySelector('[data-pick="up"]');
+
+      function close(val) {
+        wrap.remove();
+        resolve(val);
+      }
+      function parentOf(p2) {
+        var s = String(p2 || '').replace(/\/+$/, '');
+        var i = s.lastIndexOf('/');
+        return i > 0 ? s.slice(0, i) : s;
+      }
+      async function load(path) {
+        listBox.innerHTML = '<p class="hint">读取中…</p>';
+        try {
+          var r = await p.fsList({ path: path });
+          cur = r.path || path;
+          pathEl.textContent = cur;
+          var dirs = (r.items || []).filter(function (x) { return x.dir; });
+          listBox.innerHTML = dirs.length
+            ? dirs.map(function (d) {
+                return '<button class="fs-row" type="button" data-pick="dir" data-path="' + esc(d.path) + '">' +
+                  '<span class="fs-ic">📁</span><span class="fs-name">' + esc(d.name) + '</span></button>';
+              }).join('')
+            : '<p class="hint">没有子文件夹</p>';
+          upBtn.disabled = atStorageRoot(cur) || !r.parent || r.parent === cur;
+        } catch (e) {
+          cur = path;
+          pathEl.textContent = cur;
+          listBox.innerHTML = '<p class="hint warn">读不了：' + esc(String((e && e.message) || e)) + '</p>';
+          upBtn.disabled = atStorageRoot(cur);
+        }
+      }
+      wrap.addEventListener('click', function (e) {
+        if (e.target === wrap) { close(null); return; }
+        var b = e.target.closest('[data-pick]');
+        if (!b) return;
+        var act = b.getAttribute('data-pick');
+        if (act === 'cancel') close(null);
+        else if (act === 'here') close(cur);
+        else if (act === 'up') load(parentOf(cur));
+        else if (act === 'dir') {
+          var d = b.getAttribute('data-path');
+          if (d) load(d);
+        }
+      });
+      load(cur);
+    });
+  }
+
+  async function copyOrMove(mode) {
+    if (state.mode === 'archive') { setStatus('压缩包里不能复制/移动', true); return; }
+    var paths = selectedPaths();
+    if (!paths.length) { setStatus('先长按选文件（或点全选）', true); return; }
+    var dest = await pickDir(mode === 'move' ? '移动到哪个文件夹' : '复制到哪个文件夹');
+    if (!dest) return;
+    var p = plug();
+    if (!p || !p.fsCopy) return;
+    try {
+      var r = await p.fsCopy({ paths: paths, dest: dest, mode: mode });
+      setStatus((mode === 'move' ? '移动' : '复制') + '到 ' + dest);
+      state.sel = {};
+      startJobPoll(r.job);
+    } catch (e) {
+      setStatus((mode === 'move' ? '移动' : '复制') + '失败：' + String((e && e.message) || e), true);
+    }
+  }
+
+  if (copyBtn) copyBtn.addEventListener('click', function () { copyOrMove('copy'); });
+  if (moveBtn) moveBtn.addEventListener('click', function () { copyOrMove('move'); });
 
   if (upBtn) upBtn.addEventListener('click', function () { if (state.mode === 'archive') exitArchive(); else goUp(); });
   if (refreshBtn) refreshBtn.addEventListener('click', function () { if (state.mode === 'archive') paintArchive(); else openAt(state.path); });
