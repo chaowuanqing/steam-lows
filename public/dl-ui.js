@@ -638,7 +638,11 @@
     if (programmatic) return;
     var b = e.target.closest('.mode-btn');
     if (!b || !b.dataset.mode) return;
-    if (b.dataset.mode === mode) return;
+    if (b.dataset.mode === mode) {
+      // 已经在这个页签上再点一次：把子页重新摆好（否则报告页会和作品库叠在一起）
+      if (mode === 'galgame') applyGalsub();
+      return;
+    }
     var prev = mode;
     mode = b.dataset.mode;
     window.__szMode = mode;
