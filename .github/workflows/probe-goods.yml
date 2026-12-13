@@ -1,0 +1,48 @@
+name: 探针（周边站点可达性）
+
+# 只手动触发：看 GitHub 的机器（美国 IP）能不能抓到周边站点
+on:
+  workflow_dispatch: {}
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: 探针
+        run: |
+          node - <<'EOF'
+          const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36';
+          const sleep = (ms) => new Promise(r => setTimeout(r, ms));
+
+          async function probe(name, url, opt) {
+            try {
+              const r = await fetch(url, {
+                headers: { 'User-Agent': UA, 'Accept-Language': 'ja,zh-CN;q=0.8,en;q=0.6' },
+                signal: AbortSignal.timeout(25000),
+                ...(opt || {}),
+              });
+              const t = await r.text();
+              const title = (t.match(/<title>([^<]*)</) || [])[1] || '';
+              const prices = (t.match(/[¥￥][\d,]{3,}/g) || []).slice(0, 5);
+              console.log(`[${name}] ${r.status} len=${t.length} title=${title.slice(0, 50)} 价格样本=${prices.join(' ')}`);
+            } catch (e) {
+              console.log(`[${name}] ERR ${e.message}`);
+            }
+            await sleep(1500);
+          }
+
+          const q = encodeURIComponent('千恋万花');
+          await probe('駿河屋', `https://www.suruga-ya.jp/search?search_word=${q}`);
+          await probe('AmiAmi', `https://www.amiami.jp/top/search/list?s_keywords=${q}`);
+          await probe('AmiAmi(en)', 'https://www.amiami.com/eng/search/list/?s_keywords=' + encodeURIComponent('senren banka'));
+          await probe('Getchu', `https://www.getchu.com/php/search.phtml?search_title=${q}`);
+          await probe('Hpoi', `https://www.hpoi.net/search?keyword=${q}`);
+          await probe('CDJapan', 'https://www.cdjapan.co.jp/products?q=' + encodeURIComponent('senren banka'));
+          await probe('Melonbooks', `https://www.melonbooks.co.jp/search/search.php?name=${q}`);
+          await probe('Animate', `https://www.animate-onlineshop.jp/products/list.php?smt=${q}`);
+          EOF
