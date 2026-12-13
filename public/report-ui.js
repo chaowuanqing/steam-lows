@@ -100,6 +100,12 @@
     return name;
   }
 
+  function jpTitle(vn) {
+    var ja = '';
+    (vn.titles || []).forEach(function (t) { if (!ja && t.lang === 'ja') ja = t.title || ''; });
+    return ja || vn.alttitle || vn.title || '';
+  }
+
   function imgUrl(u) {
     if (!u) return '';
     if (!/vndb\.org/.test(u)) return u;
@@ -247,6 +253,26 @@
     html += section('近期热门', '近 30 天，按评分人数', grid((data.hot || []).map(vnCard)));
 
     html += section('Steam 这周的 galgame 折扣', '史低雷达里的 galgame', grid((data.deals || []).map(steamCard)));
+
+    // 周边：没有可抓的公开数据（駿河屋/AmiAmi 都被 Cloudflare 拦，CF 自己的机器也抓不到），
+    // 所以给一排「按作品名去搜」的入口，用户点进去自己看
+    var goodsList = (fresh.length ? fresh : (data.hot || [])).slice(0, 6);
+    if (goodsList.length) {
+      var rows = goodsList.map(function (v) {
+        var jp = jpTitle(v);
+        var cn = zhTitle(v);
+        var links = [
+          ['駿河屋', 'https://www.suruga-ya.jp/search?search_word=' + encodeURIComponent(jp)],
+          ['AmiAmi', 'https://www.amiami.jp/top/search/list?s_keywords=' + encodeURIComponent(jp)],
+          ['淘宝', 'https://s.taobao.com/search?q=' + encodeURIComponent(cn)],
+        ];
+        return '<div class="goods-row"><b>' + esc(cn) + '</b>' +
+          links.map(function (l) {
+            return '<a href="' + esc(l[1]) + '" target="_blank" rel="noopener">' + esc(l[0]) + '</a>';
+          }).join('') + '</div>';
+      }).join('');
+      html += section('周边', '手办 / 挂画 / CD：点一下去对应站搜', '<div class="goods-rows">' + rows + '</div>');
+    }
 
     var wk = data.weekly || {};
     if (wk.sales && wk.sales.length) {
