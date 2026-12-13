@@ -2036,3 +2036,17 @@ button.gal-genre:active { background: rgba(255, 210, 120, 0.22); }
 .goods-tag-figure { background: rgba(255, 210, 120, 0.18); color: #ffd479; }
 .goods-tag-official { background: rgba(120, 220, 160, 0.16); color: #7fdca0; }
 .goods-tag-info { background: rgba(140, 170, 210, 0.14); color: #9fb4cd; }
+
+.goods-group { display: flex; flex-direction: column; gap: 3px; }
+.goods-group + .goods-group { margin-top: 4px; }
+.goods-glabel {
+  align-self: flex-start;
+  font-size: 10.5px;
+  padding: 0 5px;
+  border-radius: 4px;
+  background: rgba(255, 210, 120, 0.18);
+  color: #ffd479;
+  margin-bottom: 2px;
+}
+.goods-glabel.fan { background: rgba(180, 160, 210, 0.18); color: #c5b6e0; }
+.goods-tag-collab { background: rgba(255, 150, 200, 0.2); color: #ff9fd0; }

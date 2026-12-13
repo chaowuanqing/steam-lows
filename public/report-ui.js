@@ -145,27 +145,39 @@
   /** 判断一条周边结果是什么性质：同人二创 / 官方手办 / 官方通贩 / 普通资讯 */
   function goodsKind(title) {
     var t = String(title || '');
+    if (/联动|コラボ|联名|合作|咖啡厅|カフェ|快闪|期间限定|期间店/.test(t)) return 'collab';
     if (/同人|二创|自制|谷子|代购|二手|闲鱼|盗版|仿制|拼团/.test(t)) return 'fan';
     if (/Hpoi|手办维基/.test(t)) return 'figure';       // 手办库 = 正规厂商商品
     if (/公式|オフィシャル|官方|通贩|POP ?UP|予約|预约|正版|店头|特典/.test(t)) return 'official';
     return 'info';
   }
 
-  var KIND_LABEL = { figure: '手办', official: '官方', info: '资讯' };
+  var KIND_LABEL = { collab: '联动', figure: '手办', official: '官方', info: '资讯', fan: '二创' };
 
+  /** 抓「周边」和「联动」两组结果，合并去重后按官方/二创分开 */
   function fetchGoods(title) {
-    var url = 'https://www.baidu.com/s?wd=' + encodeURIComponent(title + ' 周边');
-    return nativeGet(url)
-      .then(function (r) { return parseBaidu(r && r.body ? r.body : ''); })
-      .then(function (items) {
-        var scored = items.map(function (it) { return { title: it.title, url: it.url, kind: goodsKind(it.title) }; });
-        // 同人/淘宝卖家的先剔除；官方那条优先
-        var keep = scored.filter(function (x) { return x.kind !== 'fan'; });
-        var rank = { figure: 0, official: 1, info: 2 };
-        keep.sort(function (a, b) { return (rank[a.kind] || 9) - (rank[b.kind] || 9); });
-        return keep.slice(0, 2);
-      })
-      .catch(function () { return []; });
+    var u1 = 'https://www.baidu.com/s?wd=' + encodeURIComponent(title + ' 周边');
+    var u2 = 'https://www.baidu.com/s?wd=' + encodeURIComponent(title + ' 联动 コラボ');
+    function grab(u) {
+      return nativeGet(u)
+        .then(function (r) { return parseBaidu(r && r.body ? r.body : ''); })
+        .catch(function () { return []; });
+    }
+    return Promise.all([grab(u1), grab(u2)]).then(function (rs) {
+      var seen = {};
+      var all = [];
+      rs[0].concat(rs[1]).forEach(function (it) {
+        var key = String(it.title || '').replace(/\s+/g, '');
+        if (!key || seen[key]) return;
+        seen[key] = 1;
+        all.push({ title: it.title, url: it.url, kind: goodsKind(it.title) });
+      });
+      var rank = { collab: 0, figure: 1, official: 2, info: 3, fan: 4 };
+      all.sort(function (a, b) { return (rank[a.kind] || 9) - (rank[b.kind] || 9); });
+      var official = all.filter(function (x) { return x.kind !== 'fan'; }).slice(0, 3);
+      var fan = all.filter(function (x) { return x.kind === 'fan'; }).slice(0, 2);
+      return { official: official, fan: fan };
+    });
   }
 
   function imgUrl(u) {
@@ -371,12 +383,20 @@
     Array.prototype.forEach.call(body.querySelectorAll('[data-goods]'), function (box) {
       var q = box.getAttribute('data-goods') || '';
       if (!q) return;
-      fetchGoods(q).then(function (items) {
-        if (!items.length) { box.innerHTML = ''; return; }
-        box.innerHTML = items.map(function (it) {
-          var tag = KIND_LABEL[it.kind] ? '<span class="goods-tag goods-tag-' + it.kind + '">' + KIND_LABEL[it.kind] + '</span>' : '';
-          return '<a class="goods-news-item" href="' + esc(it.url) + '" target="_blank" rel="noopener">' + tag + esc(it.title) + '</a>';
-        }).join('');
+      fetchGoods(q).then(function (res) {
+        var off = (res && res.official) || [];
+        var fan = (res && res.fan) || [];
+        if (!off.length && !fan.length) { box.innerHTML = ''; return; }
+        function rows(list) {
+          return list.map(function (it) {
+            var tag = KIND_LABEL[it.kind] ? '<span class="goods-tag goods-tag-' + it.kind + '">' + KIND_LABEL[it.kind] + '</span>' : '';
+            return '<a class="goods-news-item" href="' + esc(it.url) + '" target="_blank" rel="noopener">' + tag + esc(it.title) + '</a>';
+          }).join('');
+        }
+        var html = '';
+        if (off.length) html += '<div class="goods-group"><span class="goods-glabel">官方</span>' + rows(off) + '</div>';
+        if (fan.length) html += '<div class="goods-group"><span class="goods-glabel fan">二创</span>' + rows(fan) + '</div>';
+        box.innerHTML = html;
       });
     });
 
