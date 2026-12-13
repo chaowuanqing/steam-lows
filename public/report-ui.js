@@ -154,8 +154,28 @@
 
   var KIND_LABEL = { collab: '联动', figure: '手办', official: '官方', info: '资讯', fan: '二创' };
 
+  /** 联动结果缓存：同一周同一部作品 24 小时内只抓一次（百度页面 2MB，很费流量） */
+  var COLLAB_TTL = 24 * 60 * 60 * 1000;
+  function collabCacheKey(title) {
+    return 'steam-lows.collab:' + ymd(weekStart()) + ':' + title;
+  }
+  function collabCacheGet(title) {
+    try {
+      var raw = localStorage.getItem(collabCacheKey(title));
+      if (!raw) return null;
+      var j = JSON.parse(raw);
+      if (!j || !j.at || Date.now() - j.at > COLLAB_TTL) return null;
+      return j.items || null;
+    } catch (e) { return null; }
+  }
+  function collabCachePut(title, items) {
+    try { localStorage.setItem(collabCacheKey(title), JSON.stringify({ at: Date.now(), items: items })); } catch (e) {}
+  }
+
   /** 只查联动：搜「作品名 联动 コラボ」，留标题像联动的 */
   function fetchCollab(title) {
+    var cached = collabCacheGet(title);
+    if (cached) return Promise.resolve(cached);
     var url = 'https://www.baidu.com/s?wd=' + encodeURIComponent(title + ' 联动 コラボ');
     return nativeGet(url)
       .then(function (r) { return parseBaidu(r && r.body ? r.body : ''); })
@@ -169,7 +189,9 @@
           seen[k] = 1;
           out.push(it);
         });
-        return out.slice(0, 2);
+        var res = out.slice(0, 4);
+        collabCachePut(title, res);
+        return res;
       })
       .catch(function () { return []; });
   }
@@ -349,13 +371,15 @@
     html += section('Steam 这周的 galgame 折扣', '史低雷达里的 galgame', grid((data.deals || []).map(steamCard)));
 
     // 联动情报：百度搜「作品名 联动 コラボ」，只留标题像联动的（周边功能已按用户要求删掉）
-    var collabList = (fresh.length ? fresh : (data.hot || [])).slice(0, 4);
+    // 本周全部新作都要查联动（最多 8 部，再多百度会限流/太费流量）
+    var collabList = (fresh.length ? fresh : (data.hot || [])).slice(0, 8);
     if (collabList.length) {
       var rows = collabList.map(function (v) {
         return '<div class="collab-row" data-collab="' + esc(zhTitle(v)) + '">' +
           '<b>' + esc(zhTitle(v)) + '</b><div class="collab-news"><span class="hint">查联动…</span></div></div>';
       }).join('');
-      html += section('联动', '本周作品的联动情报（咖啡厅 / POP UP / 联名）', '<div class="collab-rows">' + rows + '</div>');
+      html += section('本周联动', '本周作品的联动情报（咖啡厅 / POP UP / 联名 / 期间店）',
+        '<p class="hint" id="collab-sum">正在查 ' + collabList.length + ' 部作品…</p><div class="collab-rows">' + rows + '</div>');
     }
 
     var wk = data.weekly || {};
@@ -386,18 +410,43 @@
         if (id && window.szOpenReportVn) window.szOpenReportVn(id);
       });
     });
-    // 联动：每部作品去百度搜一次「联动 コラボ」，只留联动类
-    Array.prototype.forEach.call(body.querySelectorAll('.collab-row'), function (row) {
-      var q = row.getAttribute('data-collab') || '';
-      var box = row.querySelector('.collab-news');
-      if (!q || !box) return;
-      fetchCollab(q).then(function (items) {
-        if (!items.length) { box.innerHTML = '<span class="hint">本周没搜到联动</span>'; return; }
-        box.innerHTML = items.map(function (it) {
-          return '<a class="collab-item" href="' + esc(it.url) + '" target="_blank" rel="noopener">' + esc(it.title) + '</a>';
-        }).join('');
-      });
-    });
+    // 联动：本周全部新作逐个查（并发 2，避免被百度限流），查完更新汇总
+    (function () {
+      var rows = Array.prototype.slice.call(body.querySelectorAll('.collab-row'));
+      var sum = document.getElementById('collab-sum');
+      var idx = 0, active = 0, total = 0, finished = 0;
+      function done() {
+        finished++;
+        if (sum && finished >= rows.length) {
+          sum.textContent = total ? ('共找到 ' + total + ' 条联动') : '这一周没搜到联动';
+        }
+      }
+      function next() {
+        while (active < 2 && idx < rows.length) {
+          var row = rows[idx++];
+          var q = row.getAttribute('data-collab') || '';
+          var box = row.querySelector('.collab-news');
+          if (!q || !box) { done(); continue; }
+          active++;
+          fetchCollab(q).then(function (b, qq, r) {
+            return function (items) {
+              if (!items.length) { b.innerHTML = '<span class="hint">没搜到</span>'; }
+              else {
+                b.innerHTML = items.map(function (it) {
+                  return '<a class="collab-item" href="' + esc(it.url) + '" target="_blank" rel="noopener">' + esc(it.title) + '</a>';
+                }).join('');
+              }
+              total += items.length;
+            };
+          }(box, q, row)).catch(function () {}).then(function () {
+            active--;
+            done();
+            setTimeout(next, 300);
+          });
+        }
+      }
+      next();
+    })();
 
     Array.prototype.forEach.call(body.querySelectorAll('[data-brand-name]'), function (btn) {
       btn.addEventListener('click', function () {
