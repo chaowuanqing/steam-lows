@@ -2360,3 +2360,17 @@ button.gal-genre:active { background: rgba(255, 210, 120, 0.22); }
 }
 /* 下载站区块：没搜到就整块 hidden */
 .gal-site-sec[hidden] { display: none !important; }
+
+/* 设置：小标题 + 测试致谢名单 */
+.settings-h4 {
+  margin: 16px 0 6px;
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--muted, #8b9bb0);
+}
+.thanks-list {
+  margin: 0;
+  padding-left: 20px;
+  font-size: 13px;
+  line-height: 1.8;
+}

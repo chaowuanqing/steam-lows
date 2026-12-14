@@ -861,7 +861,17 @@ let brandJobs = 0;
     settingsScreenOpen = false;
   }
 
+  // 测试致谢名单：以后加人直接往这个数组里加昵称（按展示顺序）
+  const THANKS_NAMES = [];
+  function renderThanks() {
+    const ul = $('#thanks-list');
+    if (!ul) return;
+    ul.innerHTML = THANKS_NAMES.map((n) => `<li>${esc(n)}</li>`).join('');
+  }
+  renderThanks();
+
   async function openSettings() {
+    renderThanks();
     const m = $('#settings');
     if (!settingsScreenOpen && window.szOpenScreen) {
       settingsScreenOpen = true;
