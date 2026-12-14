@@ -219,6 +219,15 @@
     "みなとそふと": "みなとそふと",
     "みなとカーニバル": "みなとカーニバル",
     "パレット": "调色板社",
+    // 2026-12-15 会社一览新增
+    "あかべぇそふとすりぃ": "AKABEiSOFT3",
+    "akabeisoft3": "AKABEiSOFT3",
+    "cabbagesoft": "包菜社",
+    "marmalade": "妈妈累",
+    "nameless": "Nameless",
+    "animalherb": "Animal Herb",
+    "とらいあんぐる": "Triangle!",
+    "土豆花制作組": "土豆花制作组",
   });
 
   /** 会社中文名：有官方/俗称就用，没有就原名称 */
@@ -770,6 +779,10 @@
     "F&C",
     "サガプラ",
     "ALcot",
+    "あかべぇそふとすりぃ",
+    "Cabbage Soft",
+    "MARMALADE",
+    "Nameless",
     "AXL",
     "BaseSon",
     "CUBE",
@@ -859,6 +872,9 @@
     "しおねこむしスタジオ",
     "しらたまこ",
     "八名木",
+    "とらいあんぐる！",
+    "Animal Herb",
+    "土豆花制作組",
     "オトメイト",
     "QuinRose",
     "Rejet",
