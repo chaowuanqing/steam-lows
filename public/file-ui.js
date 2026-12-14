@@ -328,12 +328,18 @@
 
   function goUp() {
     if (state.mode === 'archive') { exitArchive(); return; }
-    if (atStorageRoot(state.path)) { setStatus('已经是存储根目录了'); return; }
+    var cur = String(state.path || '');
+    if (!cur || cur === '/') { setStatus('已经到手机根目录了'); return; }
     if (state.parent && state.path !== state.parent) {
       openAt(state.parent);
-    } else {
-      setStatus('已经在最上面了');
+      return;
     }
+    // 兜底：自己算父目录（一直可以退到 /）
+    var s = cur.replace(/\/+$/, '');
+    var i = s.lastIndexOf('/');
+    var par = i > 0 ? s.slice(0, i) : '/';
+    if (par !== cur) openAt(par);
+    else setStatus('已经到手机根目录了');
   }
 
   // ---------------------------------------------------------------- 打开 / 进入
@@ -625,12 +631,12 @@
                   '<span class="fs-ic">📁</span><span class="fs-name">' + esc(d.name) + '</span></button>';
               }).join('')
             : '<p class="hint">没有子文件夹</p>';
-          upBtn.disabled = atStorageRoot(cur) || !r.parent || r.parent === cur;
+          upBtn.disabled = cur === '/' || !r.parent || r.parent === cur;
         } catch (e) {
           cur = path;
           pathEl.textContent = cur;
           listBox.innerHTML = '<p class="hint warn">读不了：' + esc(String((e && e.message) || e)) + '</p>';
-          upBtn.disabled = atStorageRoot(cur);
+          upBtn.disabled = cur === '/';
         }
       }
       wrap.addEventListener('click', function (e) {
@@ -837,7 +843,7 @@
       if (window.szTopScreen && window.szTopScreen() !== 'tool:files') return false;
     } catch (e) {}
     if (state.mode === 'archive') { exitArchive(); return true; }
-    if (state.path && !atStorageRoot(state.path) && state.parent && state.path !== state.parent) { goUp(); return true; }
+    if (state.path && state.path !== '/') { goUp(); return true; }
     if (window.szCloseScreen) { window.szCloseScreen('tool:files'); return true; }
     return false;
   };

@@ -160,6 +160,20 @@ public final class FsManager {
             }
         } catch (Throwable ignored) {}
 
+        // 整个手机：根目录 / 和 /storage（能看到 sdcard、emulated 等）
+        try {
+            String[] extra = {"/", "/storage"};
+            String[] names = {"手机根目录", "存储设备"};
+            for (int i = 0; i < extra.length; i++) {
+                if (seen.add(extra[i])) {
+                    JSObject o = new JSObject();
+                    o.put("name", names[i]);
+                    o.put("path", extra[i]);
+                    list.put(o);
+                }
+            }
+        } catch (Throwable ignored) {}
+
         ret.put("roots", list);
         ret.put("allFiles", hasAllFiles(ctx));
         ret.put("sdk", Build.VERSION.SDK_INT);

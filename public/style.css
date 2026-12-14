@@ -2358,3 +2358,5 @@ button.gal-genre:active { background: rgba(255, 210, 120, 0.22); }
   font-size: 11px;
   opacity: 0.7;
 }
+/* 下载站区块：没搜到就整块 hidden */
+.gal-site-sec[hidden] { display: none !important; }

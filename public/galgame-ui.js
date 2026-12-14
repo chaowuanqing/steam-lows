@@ -1861,6 +1861,7 @@
         var items = raw.filter(function (it) { return titleRelevant(it.name, queries); });
         if (!items.length && raw.length) {
           if (use + 1 < queries.length) { renderShinnku(queries, box, use + 1); return; }
+          showSiteSec(box, false);
           box.innerHTML = '<p class="hint">真红小站里搜到 ' + raw.length + ' 条，但没有一条是「' + esc(q) + '」。' +
             '<a href="https://www.shinnku.com/search?q=' + encodeURIComponent(q) + '" target="_blank" rel="noopener">去站里搜</a></p>';
           return;
@@ -1885,6 +1886,7 @@
         }
         if (!pick.length && !patches.length) {
           if (use + 1 < queries.length) { renderShinnku(queries, box, use + 1); return; }
+          showSiteSec(box, false);
           box.innerHTML = '<p class="hint">真红小站里没搜到「' + esc(q) + '」(' + items.length + ' 条原始结果)。' +
             '<a href="https://www.shinnku.com/search?q=' + encodeURIComponent(q) + '" target="_blank" rel="noopener">去站里搜</a></p>';
           return;
@@ -1910,6 +1912,7 @@
           });
         }
         box.innerHTML = html;
+        showSiteSec(box, true);
 
         var all = pick.concat(patches);
         Array.prototype.forEach.call(box.querySelectorAll('[data-dl]'), function (btn, idx) {
@@ -1932,6 +1935,7 @@
         });
       })
       .catch(function (e) {
+        showSiteSec(box, false);
         box.innerHTML = '<p class="hint warn">真红小站查询失败：' + esc(e.message || e) + '</p>';
       });
   }
@@ -2022,10 +2026,19 @@
         if (j && j.error) throw new Error(j.error);
         if (!j || !j.results || !j.results.length) {
           if (use + 1 < queries.length) { renderInari(queries, box, use + 1); return; }
+          showSiteSec(box, false);
           box.innerHTML = '<p class="hint">稻荷GAL 里没搜到「' + esc(q) + '」。' +
             '<a href="https://inarigal.com/?search=' + encodeURIComponent(q) + '" target="_blank" rel="noopener">去站里搜</a></p>';
           return;
         }
+        // 有搜索条目但没有可下载的资源：先换关键词；全试完还没有就整块藏掉（不显示网站名）
+        var hasInariItems = !!(j.detail && j.detail.items && j.detail.items.length);
+        if (!hasInariItems) {
+          showSiteSec(box, false);
+          if (use + 1 < queries.length) { renderInari(queries, box, use + 1); return; }
+          return;
+        }
+        showSiteSec(box, true);
         var html = '<div class="gal-tags gal-inari-picks">';
         j.results.slice(0, 6).forEach(function (r, i) {
           html += '<button class="gal-tag gal-inari-pick" type="button" data-iid="' + esc(r.id) + '">' +
@@ -2055,8 +2068,16 @@
         });
       })
       .catch(function (e) {
+        showSiteSec(box, false);
         box.innerHTML = '<p class="hint warn">稻荷GAL 查询失败：' + esc(e.message || e) + '</p>';
       });
+  }
+
+  /** 下载站区块：有下载链接才显示网站名（标题 + 内容），没搜到就整块藏着 */
+  function showSiteSec(box, on) {
+    if (!box || !box.closest) return;
+    var sec = box.closest('.gal-site-sec');
+    if (sec) sec.hidden = !on;
   }
 
   /** 用模板生成链接 */
@@ -2431,7 +2452,7 @@
       var jumpDl = document.getElementById('gal-jump-dl');
       if (jumpDl) {
         jumpDl.addEventListener('click', function () {
-          var sec = detailEl.querySelector('.gal-dl-section') || document.getElementById('gal-shinnku');
+          var sec = detailEl.querySelector('.gal-dl-section') || document.getElementById('gal-dl');
           if (sec) {
             var top = sec.getBoundingClientRect().top + window.scrollY - 60;
             window.scrollTo({ top: top, behavior: 'smooth' });
@@ -2465,9 +2486,10 @@
       });
       dl += '</div>';
     }
-    dl += '<div id="gal-files" class="gal-files"><p class="hint">正在查喵喵盘里的文件…</p></div>';
-    dl += '<h4 class="gal-sub">真红小站</h4><div id="gal-shinnku" class="gal-files"><p class="hint">正在查真红小站…</p></div>';
-    dl += '<h4 class="gal-sub">稻荷GAL</h4><div id="gal-inari" class="gal-files"><p class="hint">正在查稻荷GAL…</p></div>';
+    dl += '<p class="hint" id="gal-dl-hint">下载站搜到的文件会列在下面；没列出来就是暂时没搜到。</p>';
+    dl += '<div class="gal-site-sec" id="gal-files-sec" hidden><h4 class="gal-sub">喵喵盘</h4><div id="gal-files" class="gal-files"><p class="hint">正在查喵喵盘里的文件…</p></div></div>';
+    dl += '<div class="gal-site-sec" id="gal-shinnku-sec" hidden><h4 class="gal-sub">真红小站</h4><div id="gal-shinnku" class="gal-files"><p class="hint">正在查真红小站…</p></div></div>';
+    dl += '<div class="gal-site-sec" id="gal-inari-sec" hidden><h4 class="gal-sub">稻荷GAL</h4><div id="gal-inari" class="gal-files"><p class="hint">正在查稻荷GAL…</p></div></div>';
     dlBox.innerHTML = dl;
     // 中文名 / 日文名 / 英文名 / 别名 都拿去试：像「变态监狱」这种只在日文名收录的站才搜得到
     var queries = siteQueries([mainTitle, ja, vn.title, zh, vn.alttitle]);
@@ -2488,6 +2510,7 @@
       .then(function (list) {
         if (!filesBox) return;
         if (!list.length) {
+          showSiteSec(filesBox, false);
           filesBox.innerHTML = '<p class="hint">喵喵盘里没搜到「' + esc(q) + '」的文件。' +
             '<a href="' + esc(MMPAN + '/search?keyword=' + encodeURIComponent(q)) + '" target="_blank" rel="noopener">去站里看看</a></p>';
           return;
@@ -2507,6 +2530,7 @@
             '</div>';
         });
         filesBox.innerHTML = html;
+        showSiteSec(filesBox, true);
         Array.prototype.forEach.call(filesBox.querySelectorAll('[data-file]'), function (b) {
           b.addEventListener('click', function () {
             var f = chosen[Number(b.getAttribute('data-file'))];
@@ -2536,6 +2560,7 @@
         });
       })
       .catch(function (e) {
+        showSiteSec(filesBox, false);
         if (filesBox) filesBox.innerHTML = '<p class="hint warn">喵喵盘查询失败：' + esc(e.message || e) + '</p>';
       });
   }

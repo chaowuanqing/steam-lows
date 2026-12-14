@@ -588,13 +588,26 @@
     }
   }
 
+  /** 关掉作品库上层的所有浮层/详情（会社浮层、会社页、作品详情），避免切子页后残留 */
+  function closeGalOverlays() {
+    if (!window.szCloseScreen) return;
+    // brandOv 在最上面时会连同它上面的 vn 一起出栈
+    ['brandOv', 'brand', 'vn'].forEach(function (n) {
+      try { window.szCloseScreen(n); } catch (e) {}
+    });
+    var ov = document.getElementById('brand-overlay');
+    if (ov) ov.hidden = true;
+  }
+
   /** 切子页。push=true 表示这是用户点的，要记进返回栈（返回键能退回上一子页） */
   function setGalsub(which, push) {
     if (which === 'dl') { try { openCenter(); } catch (e) {} return; }
-    // 点「作品库」时如果正开着作品详情，等于回到列表（详情那一层要从栈里摘掉）
-    if (which === 'lib' && window.szCloseScreen) {
-      try { window.szCloseScreen('vn'); } catch (e) {}
-    }
+    // 切子页/回作品库先把上层收干净：详情、会社浮层、会社页
+    closeGalOverlays();
+    var dv0 = document.getElementById('gal-detail');
+    if (dv0) dv0.hidden = true;
+    var bv0 = document.getElementById('brand-view');
+    if (bv0) bv0.hidden = true;
     var prev = galsub;
     galsub = which;
     applyGalsub();
@@ -858,6 +871,7 @@
     if (!b) return false;
     if (name === mode) return true;
     ensureFilesClosed();
+    if (mode === 'galgame') closeGalOverlays();
     var prev = mode;
     programmatic = true;
     try { b.click(); } finally { programmatic = false; }
@@ -896,6 +910,8 @@
       var dv = document.getElementById('gal-detail');
       var lst = document.getElementById('gal-list');
       var bv = document.getElementById('brand-view');
+      var ovR = document.getElementById('brand-overlay');
+      if (ovR) ovR.hidden = true;
       if (dv) dv.hidden = true;
       if (bv) bv.hidden = true;
       if (lst) lst.hidden = false;
@@ -954,6 +970,7 @@
       return;
     }
     ensureFilesClosed();
+    if (mode === 'galgame') closeGalOverlays();
     var prev = mode;
     mode = b.dataset.mode;
     window.__szMode = mode;
