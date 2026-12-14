@@ -970,31 +970,61 @@
   }
 
   /** 搜任意会社（VNDB producer 搜索） */
+  /** 会社搜索候选：原样 + 中文俗称反查出来的拉丁/日文原名（「柚子社」也能搜到 Yuzusoft） */
+  function brandCandidates(q) {
+    var out = [q];
+    var low = String(q || '').toLowerCase();
+    var keys = Object.keys(ZH_BRANDS);
+    for (var i = 0; i < keys.length; i++) {
+      var zh = String(ZH_BRANDS[keys[i]] || '').toLowerCase();
+      if (!zh) continue;
+      if (zh === low || zh.indexOf(low) >= 0) {
+        for (var k = 0; k < BRAND_LIST.length; k++) {
+          if (normBrand(BRAND_LIST[k]) === keys[i]) {
+            if (out.indexOf(BRAND_LIST[k]) < 0) out.push(BRAND_LIST[k]);
+            break;
+          }
+        }
+        if (out.indexOf(keys[i]) < 0) out.push(keys[i]);
+      }
+    }
+    return out.slice(0, 5);
+  }
+
   function searchBrands(q) {
     q = String(q || '').trim();
     var box = document.getElementById('gal-brand-result');
     if (!box) return;
     if (!q) { box.innerHTML = ''; return; }
     box.innerHTML = '<p class="hint">搜索中…</p>';
-    fetch('https://api.vndb.org/kana/producer', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ filters: ['search', '=', q], fields: 'id,name,original', results: 12 }),
-    })
-      .then(function (r) { return r.json(); })
-      .then(function (j) {
-        var list = (j && j.results) || [];
-        if (!list.length) { box.innerHTML = '<p class="hint">VNDB 里没搜到「' + esc(q) + '」。</p>'; return; }
-        box.innerHTML = '<div class="gal-brand-chips">' + list.map(function (p) {
-          return '<button class="gal-brand-chip" type="button" data-brand-name="' + esc(p.name) + '">' +
-            esc(zhBrand(p.name)) + (p.original && p.original !== p.name ? '<i>' + esc(p.original) + '</i>' : '') +
-            '</button>';
-        }).join('') + '</div>';
-        Array.prototype.forEach.call(box.querySelectorAll('[data-brand-name]'), function (b) {
-          b.addEventListener('click', function () { openBrand(b.getAttribute('data-brand-name')); });
-        });
+    var cands = brandCandidates(q);
+    var tried = 0;
+    function next() {
+      if (tried >= cands.length) {
+        box.innerHTML = '<p class="hint">VNDB 里没搜到「' + esc(q) + '」。</p>';
+        return;
+      }
+      var c = cands[tried++];
+      szJson('https://api.vndb.org/kana/producer', {
+        filters: ['search', '=', c],
+        fields: 'id,name,original',
+        results: 12,
       })
-      .catch(function (e) { box.innerHTML = '<p class="hint warn">搜索失败：' + esc(e.message || e) + '</p>'; });
+        .then(function (j) {
+          var list = (j && j.results) || [];
+          if (!list.length) { next(); return; }
+          box.innerHTML = '<div class="gal-brand-chips">' + list.map(function (p) {
+            return '<button class="gal-brand-chip" type="button" data-brand-name="' + esc(p.name) + '">' +
+              esc(zhBrand(p.name)) + (p.original && p.original !== p.name ? '<i>' + esc(p.original) + '</i>' : '') +
+              '</button>';
+          }).join('') + '</div>';
+          Array.prototype.forEach.call(box.querySelectorAll('[data-brand-name]'), function (b) {
+            b.addEventListener('click', function () { openBrand(b.getAttribute('data-brand-name')); });
+          });
+        })
+        .catch(function (e) { box.innerHTML = '<p class="hint warn">搜索失败：' + esc(e.message || e) + '</p>'; });
+    }
+    next();
   }
 
   var GENRE_LIST = ['纯爱', '废萌', '拔作', '泣系', '百合', '后宫', 'NTR', '猎奇', '日常', '学园', '奇幻', '科幻', '悬疑', '恐怖', '喜剧', '剧情'];
