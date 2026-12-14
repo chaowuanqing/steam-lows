@@ -200,6 +200,27 @@
     "脳内彼女": "脑内彼女",
   });
 
+  // 日文名会社的俗称（公司一览里用的是 VNDB 显示的日文名，键必须和它一致；
+  // 之前只有罗马字键，导致这些「海豹社 / 奶厂 / Silky's…」在会社一览里还是日文）
+  Object.assign(ZH_BRANDS, {
+    "あざらしそふと": "海豹社",
+    "みるくふぁくとりー": "奶厂",
+    "ユニゾンシフト": "UnisonShift",
+    "シルキーズ": "Silky's",
+    "ルネ": "Rune",
+    "アイル": "AIL",
+    "エスクード": "Escu:de",
+    "オトメイト": "Otomate",
+    "コーエー": "光荣",
+    "シーズウェア": "C's ware",
+    "アーベル": "Abel",
+    "アナスタシア": "アナスタシア",
+    "ソフトハウスキャラ": "ソフトハウスキャラ",
+    "みなとそふと": "みなとそふと",
+    "みなとカーニバル": "みなとカーニバル",
+    "パレット": "调色板社",
+  });
+
   /** 会社中文名：有官方/俗称就用，没有就原名称 */
   function normBrand(s) {
     return String(s || '')
@@ -1138,6 +1159,28 @@
     });
   }
 
+  /** 会社分组：按 BRAND_LIST 的顺序切段（和那张 145 家清单的分层一致） */
+  function brandGroups() {
+    var marks = {
+      'ALcot': '中坚 / T1',
+      'Lime': '子品牌 / 姊妹品牌',
+      '橘子班': '中国 / 台湾 / 同人',
+      'オトメイト': '乙女 / BL',
+      'シーズウェア': '老牌 / 已解散',
+    };
+    var groups = [];
+    var cur = { title: '名社 / T0', names: [] };
+    BRAND_LIST.forEach(function (n) {
+      if (marks[n]) {
+        if (cur.names.length) groups.push(cur);
+        cur = { title: marks[n], names: [] };
+      }
+      cur.names.push(n);
+    });
+    if (cur.names.length) groups.push(cur);
+    return groups;
+  }
+
   function renderBrandPanel() {
     if (!brandPanel) return;
     var recent = recentBrands();
@@ -1151,16 +1194,41 @@
           return '<button class="gal-brand-chip recent" type="button" data-brand-name="' + esc(n) + '">' + esc(zhBrand(n)) + '</button>';
         }).join('') + '</div></div>';
     }
-    html += '<div class="gal-brand-group"><b>常见会社</b><div class="gal-brand-chips">' +
-      BRAND_LIST.map(function (n) {
-        return '<button class="gal-brand-chip" type="button" data-brand-name="' + esc(n) + '" title="' + esc(n) + '">' + esc(zhBrand(n)) + '</button>';
-      }).join('') + '</div></div>';
-    html += '<p class="hint">会社数据来自 VNDB；点一个会社就会列出它的全部作品（按评分排序）。</p>';
+    html += '<div class="gal-brand-group"><b>筛选下面的会社（不联网）</b>' +
+      '<input class="gal-brand-filter" id="gal-brand-filter" type="search" placeholder="输入名字 / 俗称过滤" autocomplete="off"></div>';
+    brandGroups().forEach(function (g) {
+      html += '<div class="gal-brand-group" data-gtitle="' + esc(g.title) + '">' +
+        '<b>' + esc(g.title) + ' <small class="hint">' + g.names.length + ' 家</small></b>' +
+        '<div class="gal-brand-chips">' +
+        g.names.map(function (n) {
+          return '<button class="gal-brand-chip" type="button" data-brand-name="' + esc(n) + '"' +
+            ' data-key="' + esc((zhBrand(n) + ' ' + n).toLowerCase()) + '" title="' + esc(n) + '">' +
+            esc(zhBrand(n)) + '</button>';
+        }).join('') + '</div></div>';
+    });
+    html += '<p class="hint">会社数据来自 VNDB；点一个会社就会列出它的全部作品（按评分排序）。共 ' + BRAND_LIST.length + ' 家，名字优先用中文俗称，原名可以悬停看。</p>';
     brandPanel.innerHTML = html;
     var bq = document.getElementById('gal-brand-q');
     var bgo = document.getElementById('gal-brand-go');
     if (bgo) bgo.addEventListener('click', function () { searchBrands(bq && bq.value); });
     if (bq) bq.addEventListener('keydown', function (e) { if (e.key === 'Enter') searchBrands(bq.value); });
+
+    var bf = document.getElementById('gal-brand-filter');
+    if (bf) {
+      bf.addEventListener('input', function () {
+        var q = String(bf.value || '').trim().toLowerCase();
+        Array.prototype.forEach.call(brandPanel.querySelectorAll('[data-gtitle]'), function (g) {
+          var any = false;
+          Array.prototype.forEach.call(g.querySelectorAll('.gal-brand-chip'), function (c) {
+            var show = !q || String(c.getAttribute('data-key') || '').indexOf(q) >= 0;
+            c.style.display = show ? '' : 'none';
+            if (show) any = true;
+          });
+          g.style.display = any ? '' : 'none';
+        });
+      });
+    }
+
     Array.prototype.forEach.call(brandPanel.querySelectorAll('[data-brand-name]'), function (b) {
       b.addEventListener('click', function () {
         openBrand(b.getAttribute('data-brand-name'));

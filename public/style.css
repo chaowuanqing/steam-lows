@@ -2339,3 +2339,22 @@ button.gal-genre:active { background: rgba(255, 210, 120, 0.22); }
   outline: none;
   border-color: rgba(120, 180, 255, 0.55);
 }
+/* 会社一览：不联网筛选 */
+.gal-brand-filter {
+  width: 100%;
+  padding: 7px 10px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.05);
+  color: inherit;
+  font: inherit;
+  font-size: 13px;
+}
+.gal-brand-filter:focus {
+  outline: none;
+  border-color: rgba(255, 210, 120, 0.5);
+}
+.gal-brand-group small.hint {
+  font-size: 11px;
+  opacity: 0.7;
+}
