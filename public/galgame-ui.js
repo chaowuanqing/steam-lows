@@ -19,19 +19,6 @@
   var statusEl = document.getElementById('gal-status');
   var listEl = document.getElementById('gal-list');
   var detailEl = document.getElementById('gal-detail');
-  var sitesBox = document.getElementById('gal-sites');
-  var siteSaveBtn = document.getElementById('gal-site-save');
-  var siteResetBtn = document.getElementById('gal-site-reset');
-  var siteStatusEl = document.getElementById('gal-site-status');
-
-  var LS_SITES = 'steam-lows.galSites';
-
-  // 默认三个下载站：站点自己的搜索页；网址不对就在设置里改
-  var DEFAULT_SITES = [
-    { name: '稻荷GAL', url: 'https://inarigal.moe/?keyword={query}' },
-    { name: 'TouchGal', url: 'https://touchgal.top/games?keyword={query}' },
-    { name: '喵喵盘', url: 'https://pan.mmpan.top/search?keyword={query}' },
-  ];
   var DEALS_NODES = ['.tabs', '.toolbar', '.stats', '#grid', '#empty', '.sentinel', '#btn-more', '#notice', '.foot'];
   var TOP_NODES = ['#btn-export', '#btn-refresh', '#btn-settings'];
 
@@ -1520,61 +1507,6 @@
     });
   }
 
-  // ---------- 下载站配置 ----------
-  /** 读站点列表：没存过就用默认三个 */
-  function loadSites() {
-    try {
-      var raw = localStorage.getItem(LS_SITES);
-      if (raw) {
-        var arr = JSON.parse(raw);
-        if (Array.isArray(arr) && arr.length) {
-          return arr
-            .filter(function (s) { return s && s.url; })
-            .map(function (s) { return { name: String(s.name || ''), url: String(s.url) }; });
-        }
-      }
-    } catch (e) {}
-    return DEFAULT_SITES.map(function (s) { return { name: s.name, url: s.url }; });
-  }
-
-  function saveSites(list) {
-    try {
-      localStorage.setItem(LS_SITES, JSON.stringify(list));
-      return true;
-    } catch (e) {
-      return false;
-    }
-  }
-
-  /** 设置区：三个站点各两行（名称 + 模板） */
-  function renderSiteForm() {
-    if (!sitesBox) return;
-    var list = loadSites();
-    var html = '';
-    list.forEach(function (s, i) {
-      html +=
-        '<label class="field"><span>站点 ' + (i + 1) + ' 名称</span>' +
-        '<input type="text" data-site-name="' + i + '" value="' + esc(s.name) + '" autocomplete="off"></label>' +
-        '<label class="field"><span>搜索地址模板</span>' +
-        '<input type="text" data-site-url="' + i + '" value="' + esc(s.url) + '" autocomplete="off" spellcheck="false"></label>';
-    });
-    sitesBox.innerHTML = html;
-    if (siteStatusEl) siteStatusEl.textContent = '当前 ' + list.length + ' 个站点（改了记得点保存）';
-  }
-
-  function readSiteForm() {
-    if (!sitesBox) return null;
-    var names = sitesBox.querySelectorAll('[data-site-name]');
-    var urls = sitesBox.querySelectorAll('[data-site-url]');
-    var out = [];
-    for (var i = 0; i < urls.length; i++) {
-      var url = String(urls[i].value || '').trim();
-      if (!url) continue;
-      out.push({ name: String((names[i] && names[i].value) || '').trim() || ('站点 ' + (i + 1)), url: url });
-    }
-    return out;
-  }
-
   // ---------- 喵喵盘（OpenList）直接出文件 ----------
   var MMPAN = 'https://pan.mmpan.top';
 
@@ -2073,18 +2005,140 @@
       });
   }
 
+  // ---------- 一起萌 LetMoe：公开 API，直接出资源（直链 / 网盘 + 提取码） ----------
+  var LETMOE = 'https://www.letmoe.com';
+  var LETMOE_PROVIDER = {
+    direct: '直链', baidu: '百度网盘', quark: '夸克', uc: 'UC网盘', xunlei: '迅雷', caiyun: '移动云盘',
+    aliyun: '阿里云盘', lanzou: '蓝奏云', '123pan': '123云盘', other: '其他链接',
+  };
+
+  /** 原生 GET 拿 JSON（插件 httpGet 不受 CORS 限制）；网页端退回 fetch */
+  function nativeGetJson(url) {
+    var C = window.Capacitor;
+    var P = C && C.Plugins && C.Plugins.ScreenLingo;
+    if (P && P.httpGet) {
+      return P.httpGet({ url: url }).then(function (r) {
+        var st = (r && r.status) || 0;
+        var body = (r && r.body) || '';
+        if (st >= 400) throw new Error('HTTP ' + st);
+        try { return JSON.parse(body); } catch (e) { throw new Error('返回的不是 JSON'); }
+      });
+    }
+    return fetch(url, { cache: 'no-store' }).then(function (r) {
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      return r.json();
+    });
+  }
+
+  function letmoeMirrorUrl(m) {
+    return String((m && (m.url_or_s3_key || m.url)) || '');
+  }
+
+  function renderLetmoe(list, box, idx) {
+    if (!box) return;
+    var queries = Array.isArray(list) ? list : siteQueryVariants(String(list || ''));
+    var use = idx == null ? 0 : idx;
+    var q = queries[use] || '';
+    if (!q) return;
+    box.innerHTML = '<p class="hint">正在查一起萌 LetMoe…</p>';
+    nativeGetJson(LETMOE + '/api/v1/search?type=game&q=' + encodeURIComponent(q))
+      .then(function (j) {
+        var items = (j && j.data && j.data.items) || [];
+        var rel = items.filter(function (it) { return it && titleRelevant(it.name, queries); });
+        var pick = rel.length ? rel[0] : (items.length ? items[0] : null);
+        if (!pick) {
+          if (use + 1 < queries.length) { renderLetmoe(queries, box, use + 1); return; }
+          showSiteSec(box, false);
+          return;
+        }
+        return nativeGetJson(LETMOE + '/api/v1/games/' + encodeURIComponent(pick.work_id) + '/resources')
+          .then(function (rj) {
+            var res = (rj && rj.data && rj.data.items) || [];
+            res = res.filter(function (it) {
+              return it && !it.download_blocked_at && !it.download_blocked_by_owner;
+            }).slice(0, 5);
+            if (!res.length) {
+              if (use + 1 < queries.length) { renderLetmoe(queries, box, use + 1); return; }
+              showSiteSec(box, false);
+              return;
+            }
+            var found = [];
+            var seq = Promise.resolve();
+            res.forEach(function (it) {
+              seq = seq.then(function () {
+                return nativeGetJson(LETMOE + '/api/v1/resources/' + encodeURIComponent(it.id) + '/reveal')
+                  .then(function (vj) {
+                    var mirrors = ((vj && vj.data && vj.data.mirrors) || []).filter(function (m) {
+                      return m && letmoeMirrorUrl(m);
+                    });
+                    if (mirrors.length) found.push({ it: it, mirrors: mirrors });
+                  })
+                  .catch(function () {});
+              });
+            });
+            return seq.then(function () {
+              if (!found.length) {
+                if (use + 1 < queries.length) { renderLetmoe(queries, box, use + 1); return; }
+                showSiteSec(box, false);
+                return;
+              }
+              var html = '<p class="hint">一起萌 LetMoe 找到 ' + found.length + ' 个资源</p>';
+              found.forEach(function (row) {
+                var it = row.it;
+                var meta = [it.file_size_text, (it.platform || []).join(' / '), it.version_label].filter(Boolean).join(' · ');
+                html += '<div class="gal-file">' +
+                  '<span class="gal-file-tag">' + esc(it.resource_type === 'patch' ? '补丁' : '游戏') + '</span>' +
+                  '<span class="gal-file-name">' + esc(it.title || it.game_name || pick.name) + '</span>' +
+                  '<span class="gal-file-size">' + esc(meta) + '</span>' +
+                  '</div>';
+                row.mirrors.forEach(function (m) {
+                  var u = letmoeMirrorUrl(m);
+                  var label = LETMOE_PROVIDER[m.provider] || m.provider || '链接';
+                  var pwd = m.extract_code || ((/[?&]pwd=([A-Za-z0-9]+)/.exec(u) || [])[1] || '');
+                  var isFile = /\.(7z|zip|rar|apk|iso|tar\.gz)(\?|$)/i.test(u);
+                  html += '<div class="gal-file gal-file-sub">' +
+                    '<span class="gal-file-tag">' + esc(label) + '</span>' +
+                    '<a class="gal-file-link" href="' + esc(u) + '" target="_blank" rel="noopener">' + esc(u.length > 64 ? u.slice(0, 64) + '…' : u) + '</a>' +
+                    (pwd ? '<span class="gal-file-size">提取码 ' + esc(pwd) + '</span>' : '') +
+                    (isFile ? '<button class="btn primary gal-file-btn" type="button" data-lm-dl="1" data-url="' + esc(u) + '" data-name="' + esc(it.title || '') + '">下载</button>' : '') +
+                    '</div>';
+                });
+              });
+              box.innerHTML = html;
+              showSiteSec(box, true);
+              Array.prototype.forEach.call(box.querySelectorAll('[data-lm-dl]'), function (btn) {
+                btn.addEventListener('click', function () {
+                  var u = btn.getAttribute('data-url');
+                  var nm = btn.getAttribute('data-name') || '';
+                  if (!u) return;
+                  btn.disabled = true;
+                  btn.textContent = '已加入…';
+                  nativeDownload(u, nm)
+                    .then(function () {
+                      setStatus('已交给系统下载：' + nm);
+                      setTimeout(function () { btn.disabled = false; btn.textContent = '下载'; }, 1500);
+                    })
+                    .catch(function (e) {
+                      btn.disabled = false;
+                      btn.textContent = '下载';
+                      setStatus('下载失败：' + (e.message || e), true);
+                    });
+                });
+              });
+            });
+          });
+      })
+      .catch(function () {
+        if (use + 1 < queries.length) { renderLetmoe(queries, box, use + 1); return; }
+        showSiteSec(box, false);
+      });
+  }
+
   /** 下载站区块：有下载链接才显示网站名（标题 + 内容），没搜到就整块藏着 */
   function showSiteSec(box, on) {
     if (!box || !box.closest) return;
     var sec = box.closest('.gal-site-sec');
     if (sec) sec.hidden = !on;
-  }
-
-  /** 用模板生成链接 */
-  function siteLink(tpl, title, vnid) {
-    return String(tpl || '')
-      .replace(/\{query\}/g, encodeURIComponent(title || ''))
-      .replace(/\{id\}/g, encodeURIComponent(vnid || ''));
   }
 
   // ---------- 渲染 ----------
@@ -2474,27 +2528,21 @@
       }
     });
 
-    // 下载入口：喵喵盘直接出文件；其它站给搜索按钮
+    // 下载入口：几个下载站自动搜，搜到才显示（不再放手动跳转按钮）
     var dlBox = document.getElementById('gal-dl');
     var q = mainTitle || vn.title || '';
-    var sites = loadSites();
     var dl = '';
-    if (sites.length) {
-      dl += '<div class="tr-actions">';
-      sites.forEach(function (s) {
-        dl += '<a class="btn" href="' + esc(siteLink(s.url, q, vn.id)) + '" target="_blank" rel="noopener">在「' + esc(s.name) + '」搜索</a>';
-      });
-      dl += '</div>';
-    }
     dl += '<p class="hint" id="gal-dl-hint">下载站搜到的文件会列在下面；没列出来就是暂时没搜到。</p>';
     dl += '<div class="gal-site-sec" id="gal-files-sec" hidden><h4 class="gal-sub">喵喵盘</h4><div id="gal-files" class="gal-files"><p class="hint">正在查喵喵盘里的文件…</p></div></div>';
     dl += '<div class="gal-site-sec" id="gal-shinnku-sec" hidden><h4 class="gal-sub">真红小站</h4><div id="gal-shinnku" class="gal-files"><p class="hint">正在查真红小站…</p></div></div>';
     dl += '<div class="gal-site-sec" id="gal-inari-sec" hidden><h4 class="gal-sub">稻荷GAL</h4><div id="gal-inari" class="gal-files"><p class="hint">正在查稻荷GAL…</p></div></div>';
+    dl += '<div class="gal-site-sec" id="gal-letmoe-sec" hidden><h4 class="gal-sub">一起萌 LetMoe</h4><div id="gal-letmoe" class="gal-files"><p class="hint">正在查一起萌…</p></div></div>';
     dlBox.innerHTML = dl;
     // 中文名 / 日文名 / 英文名 / 别名 都拿去试：像「变态监狱」这种只在日文名收录的站才搜得到
     var queries = siteQueries([mainTitle, ja, vn.title, zh, vn.alttitle]);
     renderShinnku(queries, document.getElementById('gal-shinnku'));
     renderInari(queries, document.getElementById('gal-inari'));
+    renderLetmoe(queries, document.getElementById('gal-letmoe'));
 
     // 喵喵盘：直接列文件和直链（先用日文原名，不行再用去掉符号的 / 中文名 / 英文名）
     var filesBox = document.getElementById('gal-files');
@@ -2657,28 +2705,6 @@
     if (window.szGalsub) window.szGalsub('lib', true);
     search(name);
   };
-
-  // ---------- 下载站配置 ----------
-  if (siteSaveBtn) {
-    siteSaveBtn.addEventListener('click', function () {
-      var list = readSiteForm();
-      if (!list || !list.length) {
-        if (siteStatusEl) siteStatusEl.textContent = '至少要留一个站点的地址';
-        return;
-      }
-      var ok = saveSites(list);
-      if (siteStatusEl) siteStatusEl.textContent = ok ? '已保存 ' + list.length + ' 个站点' : '保存失败（存储空间？）';
-      renderSiteForm();
-    });
-  }
-  if (siteResetBtn) {
-    siteResetBtn.addEventListener('click', function () {
-      try { localStorage.removeItem(LS_SITES); } catch (e) {}
-      renderSiteForm();
-      if (siteStatusEl) siteStatusEl.textContent = '已恢复默认三个站点';
-    });
-  }
-  renderSiteForm();
 
   // 详情页顶部的「← 返回」和右上角「×」：关掉这一屏，回到点进来之前那一屏
   if (detailEl) {

@@ -2374,3 +2374,21 @@ button.gal-genre:active { background: rgba(255, 210, 120, 0.22); }
   font-size: 13px;
   line-height: 1.8;
 }
+/* 下载源一行（一起萌：直链 / 网盘 + 提取码） */
+.gal-file-sub {
+  padding-left: 22px;
+  border-style: dashed;
+  opacity: 0.95;
+}
+.gal-file-link {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: #8fc1ff;
+  text-decoration: none;
+  font-size: 12px;
+}
+.gal-file-link:hover { text-decoration: underline; }
+.gal-file-tag { flex: 0 0 auto; }

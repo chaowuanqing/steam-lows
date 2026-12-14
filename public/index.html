@@ -18,7 +18,7 @@
 <link rel="apple-touch-icon" href="/icons/icon-192.png">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<link rel="stylesheet" href="/style.css?v=26">
+<link rel="stylesheet" href="/style.css?v=27">
 <script>
 /* 最早加载：把 JS 报错记下来，自检面板能直接看到（排查白屏/点了没反应用） */
 (function () {
@@ -376,17 +376,6 @@
       <div id="brand-list"></div>
     </div>
 
-    <details class="tr-adv" id="gal-cfg">
-      <summary>下载站设置（3 个站点的搜索链接，可改）</summary>
-      <p class="hint">每部作品的「下载」区会按这里的模板生成按钮。<code>{query}</code> = 作品名，
-        <code>{id}</code> = VNDB ID。哪个站的搜索链接不对，就改成你看到的搜索页地址。</p>
-      <div id="gal-sites"></div>
-      <div class="tr-actions">
-        <button class="btn primary" id="gal-site-save">保存</button>
-        <button class="btn ghost" id="gal-site-reset">恢复默认</button>
-      </div>
-      <p class="hint" id="gal-site-status"></p>
-    </details>
   </section>
 
 
@@ -484,7 +473,7 @@
 <script src="/app.js?v=22"></script>
 <script src="/translate-ui.js?v=1"></script>
 <script src="/image-ui.js?v=4"></script>
-<script src="/galgame-ui.js?v=10"></script>
+<script src="/galgame-ui.js?v=11"></script>
 <script src="/selftest.js?v=2"></script>
   <script src="/report-ui.js?v=5"></script>
   <script src="/file-ui.js?v=6"></script>
