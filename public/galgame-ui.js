@@ -1823,7 +1823,7 @@
             '<a href="https://www.shinnku.com/search?q=' + encodeURIComponent(q) + '" target="_blank" rel="noopener">去站里搜</a></p>';
           return;
         }
-        var html = '<p class="hint" style="margin:2px 0 6px">真红小站命中 ' + items.length + ' 条</p>';
+        var html = '<p class="hint">命中 ' + items.length + ' 条</p>';
         pick.forEach(function (it) {
           html += '<div class="gal-file">' +
             '<span class="gal-file-tag">' + esc(SHINNKU_LABEL[it.category] || (typeof classifyFileName === 'function' ? classifyFileName(it.name) : '文件')) + '</span>' +
@@ -1883,6 +1883,20 @@
     return /pan\.(baidu|quark|xunlei)\.(com|cn)|yun\.139\.com|cloud\.189\.cn|aliyundrive\.com|alipan\.com|123pan\.com|1drv\.ms|lanzou[a-z]?\.com|drive\.uc\.cn|(^|\/\/)(www\.)?uc\.cn|mega\.nz|115\.com|mypikpak\.com|pikpak\.com|share\.mmyacg/.test(u);
   }
   var PAN_PROVIDERS = { baidu: 1, quark: 1, uc: 1, xunlei: 1, caiyun: 1, aliyun: 1, lanzou: 1, '123pan': 1, mega: 1, pikpak: 1, other: 1 };
+
+  /** 直链的显示名：优先用文件名（URL 最后一段解码），否则用 域名+路径，太长截断 */
+  function shortLinkLabel(u) {
+    u = String(u || '');
+    var base = '';
+    try { base = decodeURIComponent(String(new URL(u).pathname || '').split('/').pop() || ''); } catch (e) {}
+    if (base && base !== '/' && base.length <= 56) return base;
+    try {
+      var x = new URL(u);
+      var s = x.hostname + (x.pathname === '/' ? '' : x.pathname);
+      return s.length > 56 ? s.slice(0, 56) + '…' : s;
+    } catch (e) {}
+    return u.length > 56 ? u.slice(0, 56) + '…' : u;
+  }
 
   function inariItemsHtml(detail, queries) {
     if (!detail || !detail.items || !detail.items.length) {
@@ -2100,7 +2114,7 @@
                 showSiteSec(box, false);
                 return;
               }
-              var html = '<p class="hint">一起萌 LetMoe 找到 ' + found.length + ' 个资源</p>';
+              var html = '<p class="hint">找到 ' + found.length + ' 个直链资源</p>';
               found.forEach(function (row) {
                 var it = row.it;
                 var meta = [it.file_size_text, (it.platform || []).join(' / '), it.version_label].filter(Boolean).join(' · ');
@@ -2116,7 +2130,7 @@
                   var isFile = /\.(7z|zip|rar|apk|iso|tar\.gz)(\?|$)/i.test(u);
                   html += '<div class="gal-file gal-file-sub">' +
                     '<span class="gal-file-tag">' + esc(label) + '</span>' +
-                    '<a class="gal-file-link" href="' + esc(u) + '" target="_blank" rel="noopener">' + esc(u.length > 64 ? u.slice(0, 64) + '…' : u) + '</a>' +
+                    '<a class="gal-file-link" href="' + esc(u) + '" target="_blank" rel="noopener" title="' + esc(u) + '">' + esc(shortLinkLabel(u)) + '</a>' +
                     (pwd ? '<span class="gal-file-size">提取码 ' + esc(pwd) + '</span>' : '') +
                     (isFile ? '<button class="btn primary gal-file-btn" type="button" data-lm-dl="1" data-url="' + esc(u) + '" data-name="' + esc(it.title || '') + '">下载</button>' : '') +
                     '</div>';
@@ -2197,7 +2211,7 @@
             showSiteSec(box, false);
             return;
           }
-          var html = '<p class="hint">鲲 Galgame 补丁 找到 ' + out.length + ' 个资源</p>';
+          var html = '<p class="hint">找到 ' + out.length + ' 个补丁资源</p>';
           out.forEach(function (row) {
             var r = row.r;
             var types = (r.type || []).map(function (t) { return MOYU_TYPE[t] || t; }).join(' / ');
@@ -2680,15 +2694,16 @@
     mmpanSearchMulti(kw)
       .then(function (list) {
         if (!filesBox) return;
-        if (!list.length) {
+        // 只留文件名跟作品名对得上的（不然会冒出 Efate、NULL.3const.gz 这种 1 KB 垃圾文件）
+        var rel = list.filter(function (f) { return f && titleRelevant(f.name, queries); });
+        if (!rel.length) {
           showSiteSec(filesBox, false);
-          filesBox.innerHTML = '<p class="hint">喵喵盘里没搜到「' + esc(q) + '」的文件。' +
-            '<a href="' + esc(MMPAN + '/search?keyword=' + encodeURIComponent(q)) + '" target="_blank" rel="noopener">去站里看看</a></p>';
+          filesBox.innerHTML = '<p class="hint">喵喵盘里没搜到「' + esc(q) + '」的文件。</p>';
           return;
         }
-        var top = pickTopFiles(list, function (f) { return classifyFileName(f.name); });
+        var top = pickTopFiles(rel, function (f) { return classifyFileName(f.name); });
         var chosen = pickedList(top);
-        var html = '<p class="hint">喵喵盘里找到 ' + list.length + ' 个文件，这里只列 PC / 模拟器 / 直装 各一条：</p>';
+        var html = '<p class="hint">找到 ' + rel.length + ' 个文件（只列 PC / 模拟器 / 直装 各一条）</p>';
         chosen.forEach(function (f, i) {
           var cat = classifyFileName(f.name);
           var label = cat === 'patch' ? '补丁' : (cat === 'apk' ? '直装' : (cat === 'krkr' ? '模拟器' : 'PC'));
