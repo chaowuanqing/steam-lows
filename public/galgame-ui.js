@@ -2031,7 +2031,9 @@
   }
 
   function letmoeMirrorUrl(m) {
-    return String((m && (m.url_or_s3_key || m.url)) || '');
+    var u = String((m && (m.url_or_s3_key || m.url)) || '');
+    if (!u) return '';
+    try { return new URL(u).href; } catch (e) { return u; }
   }
 
   function renderLetmoe(list, box, idx) {
@@ -2062,21 +2064,19 @@
               showSiteSec(box, false);
               return;
             }
-            var found = [];
-            var seq = Promise.resolve();
-            res.forEach(function (it) {
-              seq = seq.then(function () {
-                return nativeGetJson(LETMOE + '/api/v1/resources/' + encodeURIComponent(it.id) + '/reveal')
-                  .then(function (vj) {
-                    var mirrors = ((vj && vj.data && vj.data.mirrors) || []).filter(function (m) {
-                      return m && letmoeMirrorUrl(m);
-                    });
-                    if (mirrors.length) found.push({ it: it, mirrors: mirrors });
-                  })
-                  .catch(function () {});
-              });
+            // 并行取各个资源的真实下载源（快一点，慢网也不会拖成一串）
+            var jobs = res.map(function (it) {
+              return nativeGetJson(LETMOE + '/api/v1/resources/' + encodeURIComponent(it.id) + '/reveal')
+                .then(function (vj) {
+                  var mirrors = ((vj && vj.data && vj.data.mirrors) || []).filter(function (m) {
+                    return m && letmoeMirrorUrl(m);
+                  });
+                  return mirrors.length ? { it: it, mirrors: mirrors } : null;
+                })
+                .catch(function () { return null; });
             });
-            return seq.then(function () {
+            return Promise.all(jobs).then(function (arr) {
+              var found = arr.filter(Boolean);
               if (!found.length) {
                 if (use + 1 < queries.length) { renderLetmoe(queries, box, use + 1); return; }
                 showSiteSec(box, false);
@@ -2130,6 +2130,107 @@
       })
       .catch(function () {
         if (use + 1 < queries.length) { renderLetmoe(queries, box, use + 1); return; }
+        showSiteSec(box, false);
+      });
+  }
+
+  // ---------- 鲲 Galgame 补丁（moyu.moe）：公开 API，补丁/存档（网盘 + 直链） ----------
+  var MOYU = 'https://www.moyu.moe';
+  var MOYU_TYPE = { fix: '修正', manual: '汉化', other: '其他', save: '存档' };
+
+  function renderMoyu(list, box, idx) {
+    if (!box) return;
+    var queries = Array.isArray(list) ? list : siteQueryVariants(String(list || ''));
+    var use = idx == null ? 0 : idx;
+    var q = queries[use] || '';
+    if (!q) return;
+    box.innerHTML = '<p class="hint">正在查鲲 Galgame 补丁…</p>';
+    nativeGetJson(MOYU + '/api/v1/search?keywords=' + encodeURIComponent(q) + '&type=resource&page=1&limit=12')
+      .then(function (j) {
+        var items = (j && j.data && j.data.items) || [];
+        var rel = items.filter(function (it) { return it && titleRelevant(it.name, queries); }).slice(0, 6);
+        if (!rel.length) {
+          if (use + 1 < queries.length) { renderMoyu(queries, box, use + 1); return; }
+          showSiteSec(box, false);
+          return;
+        }
+        var out = [];
+        return Promise.all(rel.map(function (it) {
+          return nativeGetJson(MOYU + '/api/v1/resource/' + encodeURIComponent(it.id))
+            .then(function (dj) {
+              var r = (dj && dj.data && dj.data.resource) || {};
+              var content = String(r.content || '').trim();
+              var urls = [];
+              var re = /https?:\/\/[^\s"'<>]+/g;
+              var m;
+              while ((m = re.exec(content))) urls.push(m[0]);
+              urls = urls.map(function (x) { try { return new URL(x).href; } catch (e) { return x; } });
+              if (!urls.length && r.s3_key) {
+                urls.push('https://oss.moyu.moe/' + String(r.s3_key).split('/').map(encodeURIComponent).join('/'));
+              }
+              if (urls.length) out.push({ it: it, r: r, urls: urls });
+            })
+            .catch(function () {});
+        })).then(function () {
+          if (!out.length) {
+            if (use + 1 < queries.length) { renderMoyu(queries, box, use + 1); return; }
+            showSiteSec(box, false);
+            return;
+          }
+          var html = '<p class="hint">鲲 Galgame 补丁 找到 ' + out.length + ' 个资源</p>';
+          out.forEach(function (row) {
+            var r = row.r;
+            var types = (r.type || []).map(function (t) { return MOYU_TYPE[t] || t; }).join(' / ');
+            var meta = [r.size, types, (r.platform || []).join(' / ')].filter(Boolean).join(' · ');
+            var isSave = (r.type || []).indexOf('save') >= 0;
+            html += '<div class="gal-file">' +
+              '<span class="gal-file-tag">' + esc(isSave ? '存档' : '补丁') + '</span>' +
+              '<span class="gal-file-name">' + esc(r.name || row.it.name || '') + '</span>' +
+              '<span class="gal-file-size">' + esc(meta) + '</span>' +
+              '</div>';
+            row.urls.forEach(function (u) {
+              var isFile = /\.(7z|zip|rar|apk|iso|tar\.gz)(\?|$)/i.test(u);
+              var host = '';
+              try { host = new URL(u).hostname || ''; } catch (e) {}
+              var label = /moyu\.moe$/i.test(host) ? '直链'
+                : (/baidu/i.test(host) ? '百度网盘'
+                : (/quark/i.test(host) ? '夸克'
+                : (/yun\.139/i.test(host) ? '移动云盘'
+                : (/lanzou/i.test(host) ? '蓝奏云' : '链接'))));
+              html += '<div class="gal-file gal-file-sub">' +
+                '<span class="gal-file-tag">' + esc(label) + '</span>' +
+                '<a class="gal-file-link" href="' + esc(u) + '" target="_blank" rel="noopener">' + esc(u.length > 64 ? u.slice(0, 64) + '…' : u) + '</a>' +
+                (r.code ? '<span class="gal-file-size">提取码 ' + esc(r.code) + '</span>' : '') +
+                (isFile ? '<button class="btn primary gal-file-btn" type="button" data-my-dl="1" data-url="' + esc(u) + '" data-name="' + esc(r.name || '') + '">下载</button>' : '') +
+                '</div>';
+            });
+            if (r.password) html += '<p class="hint">解压密码：' + esc(r.password) + '</p>';
+          });
+          box.innerHTML = html;
+          showSiteSec(box, true);
+          Array.prototype.forEach.call(box.querySelectorAll('[data-my-dl]'), function (btn) {
+            btn.addEventListener('click', function () {
+              var u = btn.getAttribute('data-url');
+              var nm = btn.getAttribute('data-name') || '';
+              if (!u) return;
+              btn.disabled = true;
+              btn.textContent = '已加入…';
+              nativeDownload(u, nm)
+                .then(function () {
+                  setStatus('已交给系统下载：' + nm);
+                  setTimeout(function () { btn.disabled = false; btn.textContent = '下载'; }, 1500);
+                })
+                .catch(function (e) {
+                  btn.disabled = false;
+                  btn.textContent = '下载';
+                  setStatus('下载失败：' + (e.message || e), true);
+                });
+            });
+          });
+        });
+      })
+      .catch(function () {
+        if (use + 1 < queries.length) { renderMoyu(queries, box, use + 1); return; }
         showSiteSec(box, false);
       });
   }
@@ -2537,12 +2638,14 @@
     dl += '<div class="gal-site-sec" id="gal-shinnku-sec" hidden><h4 class="gal-sub">真红小站</h4><div id="gal-shinnku" class="gal-files"><p class="hint">正在查真红小站…</p></div></div>';
     dl += '<div class="gal-site-sec" id="gal-inari-sec" hidden><h4 class="gal-sub">稻荷GAL</h4><div id="gal-inari" class="gal-files"><p class="hint">正在查稻荷GAL…</p></div></div>';
     dl += '<div class="gal-site-sec" id="gal-letmoe-sec" hidden><h4 class="gal-sub">一起萌 LetMoe</h4><div id="gal-letmoe" class="gal-files"><p class="hint">正在查一起萌…</p></div></div>';
+    dl += '<div class="gal-site-sec" id="gal-moyu-sec" hidden><h4 class="gal-sub">鲲 Galgame 补丁</h4><div id="gal-moyu" class="gal-files"><p class="hint">正在查鲲补丁…</p></div></div>';
     dlBox.innerHTML = dl;
     // 中文名 / 日文名 / 英文名 / 别名 都拿去试：像「变态监狱」这种只在日文名收录的站才搜得到
     var queries = siteQueries([mainTitle, ja, vn.title, zh, vn.alttitle]);
     renderShinnku(queries, document.getElementById('gal-shinnku'));
     renderInari(queries, document.getElementById('gal-inari'));
     renderLetmoe(queries, document.getElementById('gal-letmoe'));
+    renderMoyu(queries, document.getElementById('gal-moyu'));
 
     // 喵喵盘：直接列文件和直链（先用日文原名，不行再用去掉符号的 / 中文名 / 英文名）
     var filesBox = document.getElementById('gal-files');
