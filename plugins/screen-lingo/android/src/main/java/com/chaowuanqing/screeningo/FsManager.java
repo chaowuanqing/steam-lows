@@ -81,6 +81,25 @@ public final class FsManager {
 
     // ---------------------------------------------------------------- 路径 / 权限
 
+    public static boolean hasAllFiles(Context ctx) {
+        if (Build.VERSION.SDK_INT >= 30) {
+            try {
+                return Environment.isExternalStorageManager();
+            } catch (Throwable e) {
+                return false;
+            }
+        }
+        // Android 10 及以下：没有「所有文件访问」这个开关，靠传统 READ/WRITE 权限
+        try {
+            if (ctx == null) return false;
+            return ctx.checkSelfPermission(android.Manifest.permission.READ_EXTERNAL_STORAGE)
+                    == android.content.pm.PackageManager.PERMISSION_GRANTED;
+        } catch (Throwable e) {
+            return false;
+        }
+    }
+
+    /** 兼容旧调用：没有 ctx 时只能按系统版本粗判 */
     public static boolean hasAllFiles() {
         if (Build.VERSION.SDK_INT < 30) return true;
         try {
@@ -142,13 +161,13 @@ public final class FsManager {
         } catch (Throwable ignored) {}
 
         ret.put("roots", list);
-        ret.put("allFiles", hasAllFiles());
+        ret.put("allFiles", hasAllFiles(ctx));
         ret.put("sdk", Build.VERSION.SDK_INT);
         return ret;
     }
 
     /** 兜底：连存储根都读不到时，至少给一个标准路径，页面不至于空着 */
-    public static JSObject fallbackRoots() {
+    public static JSObject fallbackRoots(Context ctx) {
         JSObject ret = new JSObject();
         com.getcapacitor.JSArray list = new com.getcapacitor.JSArray();
         String[] paths = {"/storage/emulated/0", "/sdcard", "/storage/self/primary"};
@@ -159,7 +178,7 @@ public final class FsManager {
             list.put(o);
         }
         ret.put("roots", list);
-        ret.put("allFiles", hasAllFiles());
+        ret.put("allFiles", hasAllFiles(ctx));
         ret.put("sdk", Build.VERSION.SDK_INT);
         ret.put("fallback", true);
         return ret;

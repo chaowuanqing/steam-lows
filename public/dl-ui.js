@@ -613,7 +613,9 @@
     if (push && prev !== which) {
       openScreen('gsub:' + which,
         function () { galsub = which; applyGalsub(); },
-        function () { galsub = prev; applyGalsub(); });
+        function () { galsub = prev; applyGalsub(); },
+        null,
+        noCover);
     }
   }
   window.szGalsub = setGalsub;
@@ -621,7 +623,7 @@
   // ---------- 工具箱子页（史低雷达 / 屏幕翻译 / 文件） ----------
   function ensureFilesClosed() {
     if (tool === 'files' && window.szCloseScreen) {
-      try { window.szCloseScreen('files'); } catch (e) {}
+      try { window.szCloseScreen('tool:files'); } catch (e) {}
     }
   }
 
@@ -662,27 +664,34 @@
   /** 切工具箱子页。push=true 记进返回栈（返回键能退回上一子页） */
   function setTool(which, push) {
     if (which !== 'deals' && which !== 'translate' && which !== 'files') return;
+    if (which === tool) {
+      // 再点一次同一个子页：文件页重新读一遍目录
+      if (which === 'files' && window.szFilesRefresh) window.szFilesRefresh();
+      return;
+    }
     // 从文件页切走：先把文件那一屏关掉（它的 hide 会把高亮退回上一个）
-    if (tool === 'files' && which !== 'files' && window.szCloseScreen) {
-      try { window.szCloseScreen('files'); } catch (e) {}
+    if (tool === 'files' && window.szCloseScreen) {
+      try { window.szCloseScreen('tool:files'); } catch (e) {}
     }
     var prev = tool;
     tool = which;
     applyTool();
-    if (which === 'files') {
-      var backTo = prev === 'files' ? 'deals' : prev;
-      if (window.szFilesOpen) {
-        window.szFilesOpen(function () {
-          tool = backTo;
-          applyTool();
-        });
-      }
-      return;
-    }
-    if (push && prev !== which) {
+    if (push) {
       openScreen('tool:' + which,
-        function () { tool = which; applyTool(); },
-        function () { tool = prev; applyTool(); });
+        function () {
+          tool = which;
+          applyTool();
+          if (which === 'files' && window.szFilesShow) window.szFilesShow();
+        },
+        function () {
+          if (which === 'files' && window.szFilesHide) window.szFilesHide();
+          tool = prev;
+          applyTool();
+        },
+        null,
+        noCover);
+    } else if (which === 'files' && window.szFilesShow) {
+      window.szFilesShow();
     }
   }
   window.szTool = setTool;
@@ -762,18 +771,29 @@
   function call(fn) { try { if (fn) fn(); } catch (e) {} }
 
   /** 进入一屏。
-   *  show/hide：显示自己 / 被上一层盖住时收起自己（内容保留，回来时还是原样）
-   *  destroy（可选）：这一屏被真正关掉（出栈）时再清掉内容 */
-  function openScreen(name, show, hide, destroy) {
+   *  show：显示自己
+   *  hide：这一屏被关掉（出栈）时还原自己造成的状态（比如把页签切回来）
+   *  destroy（可选）：出栈时清内容
+   *  cover（可选）：只是被新的一屏盖住时做什么；不传就默认调用 hide。
+   *    ★ 页签 / 子页（tab:/tool:/gsub:）的 cover 必须是空函数：
+   *      被盖住不等于退出，之前用 hide 在这里把 mode/tool 切回去，
+   *      导致点任何按钮都「先跳回上一页再跳过来」，看起来就是乱跳转。 */
+  function openScreen(name, show, hide, destroy, cover) {
     var prev = topScreen();
-    if (prev) call(prev.hide);
-    var e = { name: String(name || ''), show: show, hide: hide, destroy: destroy };
+    if (prev) {
+      if (typeof prev.cover === 'function') call(prev.cover);
+      else call(prev.hide);
+    }
+    var e = { name: String(name || ''), show: show, hide: hide, destroy: destroy, cover: cover };
     screens.push(e);
     call(e.show);
     try { history.pushState({ szScreen: screens.length }, ''); pushed++; } catch (err) {}
     return e;
   }
   window.szOpenScreen = openScreen;
+
+  /** 页签 / 子页被盖住时什么都不做（退出时才由 hide 还原） */
+  function noCover() {}
 
   function dropScreen() {
     var e = screens.pop();
@@ -849,7 +869,9 @@
     if (push) {
       openScreen('tab:' + name,
         function () { switchMode(name, false); },
-        function () { switchMode(prev, false); });
+        function () { switchMode(prev, false); },
+        null,
+        noCover);
     }
     return true;
   }
@@ -939,8 +961,10 @@
     applyGalsub();
     applyModeActive();
     openScreen('tab:' + mode,
-      function () { switchMode(mode, false); },
-      function () { switchMode(prev, false); });
+      function () { switchMode(mode, false); } ,
+      function () { switchMode(prev, false); },
+      null,
+      noCover);
   });
 
   // 滑动切页：门槛 140px，且必须横向为主、期间页面没滚动

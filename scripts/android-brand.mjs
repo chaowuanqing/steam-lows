@@ -115,3 +115,15 @@ if (fs.existsSync(filePathsXml)) {
   );
   console.log('已补 FileProvider 路径（文件页打开文件用）');
 }
+// Android 10 上用传统 File API 浏览 /storage/emulated/0：
+// 没有「所有文件访问」（API 30+才有），必须开 legacy 存储 + READ_EXTERNAL_STORAGE
+// （android/ 每次构建重新生成，所以在这里补 <application android:requestLegacyExternalStorage="true">）
+const appManifest = path.join(ANDROID, 'app', 'src', 'main', 'AndroidManifest.xml');
+if (fs.existsSync(appManifest)) {
+  let mf = fs.readFileSync(appManifest, 'utf8');
+  if (mf.includes('<application') && !mf.includes('requestLegacyExternalStorage')) {
+    mf = mf.replace('<application', '<application android:requestLegacyExternalStorage="true"');
+    fs.writeFileSync(appManifest, mf);
+    console.log('已加 requestLegacyExternalStorage（Android 10 文件页用）');
+  }
+}

@@ -1028,7 +1028,7 @@ public class ScreenLingoPlugin extends Plugin {
         } catch (Throwable e) {
             // 拿不到系统根目录也别让文件页空掉：给标准路径兜底
             try {
-                call.resolve(FsManager.fallbackRoots());
+                call.resolve(FsManager.fallbackRoots(getContext()));
             } catch (Throwable e2) {
                 call.reject(String.valueOf(e.getMessage() == null ? e : e.getMessage()));
             }
@@ -1038,25 +1038,30 @@ public class ScreenLingoPlugin extends Plugin {
     @PluginMethod
     public void fsAllFiles(PluginCall call) {
         JSObject ret = new JSObject();
-        ret.put("granted", FsManager.hasAllFiles());
+        ret.put("granted", FsManager.hasAllFiles(getContext()));
         ret.put("sdk", android.os.Build.VERSION.SDK_INT);
         call.resolve(ret);
     }
 
     @PluginMethod
     public void fsRequestAllFiles(PluginCall call) {
-        try {
-            FsManager.requestAllFiles(getContext());
-        } catch (Throwable ignored) {}
-        if (android.os.Build.VERSION.SDK_INT >= 23 && android.os.Build.VERSION.SDK_INT < 30 && getActivity() != null) {
-            try {
-                getActivity().requestPermissions(new String[]{
-                        android.Manifest.permission.READ_EXTERNAL_STORAGE,
-                        android.Manifest.permission.WRITE_EXTERNAL_STORAGE}, 7791);
-            } catch (Throwable ignored) {}
+        boolean granted = false;
+        try { granted = FsManager.hasAllFiles(getContext()); } catch (Throwable ignored) {}
+        if (!granted) {
+            if (android.os.Build.VERSION.SDK_INT >= 30) {
+                // Android 11+：跳到「所有文件访问」授权页
+                try { FsManager.requestAllFiles(getContext()); } catch (Throwable ignored) {}
+            } else if (android.os.Build.VERSION.SDK_INT >= 23 && getActivity() != null) {
+                // Android 10 及以下：直接弹系统权限对话框
+                try {
+                    getActivity().requestPermissions(new String[]{
+                            android.Manifest.permission.READ_EXTERNAL_STORAGE,
+                            android.Manifest.permission.WRITE_EXTERNAL_STORAGE}, 7791);
+                } catch (Throwable ignored) {}
+            }
         }
         JSObject ret = new JSObject();
-        ret.put("granted", FsManager.hasAllFiles());
+        ret.put("granted", granted);
         call.resolve(ret);
     }
 

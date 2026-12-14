@@ -182,7 +182,25 @@
       if (!p || !p.fsRequestAllFiles) return;
       setStatus('授权完回到这里会自动刷新');
       try { await p.fsRequestAllFiles(); } catch (e) {}
+      waitGrant();
     });
+  }
+
+  // 授权返回后轮询一下：Android 10 的运行时权限弹窗不会让页面失焦，
+  // visibilitychange 不一定触发，所以这里自己等
+  var grantTimer = null;
+  function waitGrant() {
+    if (grantTimer) return;
+    var tries = 0;
+    grantTimer = setInterval(async function () {
+      tries++;
+      var ok = await refreshPerm();
+      if (ok || tries >= 25) {
+        clearInterval(grantTimer);
+        grantTimer = null;
+        if (ok && opened) prepare(true);
+      }
+    }, 800);
   }
 
   // ---------------------------------------------------------------- 目录
@@ -816,37 +834,28 @@
     if (!opened) return false;
     // 只有「文件」这一屏在最上面时才处理，别把下面那层还开着的弹窗越过去
     try {
-      if (window.szTopScreen && window.szTopScreen() !== 'files') return false;
+      if (window.szTopScreen && window.szTopScreen() !== 'tool:files') return false;
     } catch (e) {}
     if (state.mode === 'archive') { exitArchive(); return true; }
     if (state.path && !atStorageRoot(state.path) && state.parent && state.path !== state.parent) { goUp(); return true; }
-    if (window.szCloseScreen) { window.szCloseScreen('files'); return true; }
+    if (window.szCloseScreen) { window.szCloseScreen('tool:files'); return true; }
     return false;
   };
 
-  /** dl-ui 切到「文件」子页时调用；onClose 用来把子页高亮退回上一个 */
-  window.szFilesOpen = function (onClose) {
-    if (opened) return;
+  /** 由 dl-ui 的导航栈在 show/hide 里调用（文件页自己也作为「工具箱子页」的一屏） */
+  window.szFilesShow = function () {
     opened = true;
-    onCloseCb = onClose || null;
-    if (window.szOpenScreen) {
-      window.szOpenScreen('files',
-        function () { page.hidden = false; prepare(); },
-        function () {
-          page.hidden = true;
-          opened = false;
-          state.sel = {};
-          var cb = onCloseCb;
-          onCloseCb = null;
-          if (cb) { try { cb(); } catch (e) {} }
-        },
-        function () {
-          page.hidden = true;
-          opened = false;
-        });
-    }
     page.hidden = false;
     prepare();
+  };
+  window.szFilesHide = function () {
+    opened = false;
+    page.hidden = true;
+    state.sel = {};
+  };
+  window.szFilesRefresh = function () {
+    if (!opened) return;
+    prepare(true);
   };
 
   var prepared = false;
@@ -861,15 +870,28 @@
     return list.length ? list : DEFAULT_ROOTS;
   }
 
+  var autoAsked = false;
+
   async function prepare(force) {
     if (preparing) return;
     if (prepared && !force) { refreshPerm(); return; }
     preparing = true;
     prepared = true;
     try {
-      await refreshPerm();
       var p = plug();
       if (!p) { setStatus('文件管理只能在 App 里用', true); return; }
+
+      var granted = await refreshPerm();
+      if (!granted) {
+        // 没授权：第一次进来自动申请（Android 11+ 跳授权页 / Android 10 弹系统权限框）
+        setStatus('使用文件功能需要授权：' + (autoAsked ? '点上面的「去授权」' : '正在打开授权页…'), true);
+        if (!autoAsked) {
+          autoAsked = true;
+          try { await p.fsRequestAllFiles(); } catch (e) {}
+          waitGrant();
+        }
+        return;
+      }
 
       var err = '';
       if (!roots) {
