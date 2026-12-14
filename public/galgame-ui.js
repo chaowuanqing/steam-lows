@@ -1876,16 +1876,31 @@
   var RELAY_BASE = 'https://suizhi-relay.pages.dev';
   var RELAY_FALLBACK = 'https://suizhi-image-fn.netlify.app';
 
+  /** 网盘链接（百度/夸克/迅雷/UC/移动/阿里/蓝奏/123 等）：不要显示，只留直链 */
+  function isPanUrl(u) {
+    u = String(u || '').toLowerCase();
+    if (!u) return false;
+    return /pan\.(baidu|quark|xunlei)\.(com|cn)|yun\.139\.com|cloud\.189\.cn|aliyundrive\.com|alipan\.com|123pan\.com|1drv\.ms|lanzou[a-z]?\.com|drive\.uc\.cn|(^|\/\/)(www\.)?uc\.cn|mega\.nz|115\.com|mypikpak\.com|pikpak\.com|share\.mmyacg/.test(u);
+  }
+  var PAN_PROVIDERS = { baidu: 1, quark: 1, uc: 1, xunlei: 1, caiyun: 1, aliyun: 1, lanzou: 1, '123pan': 1, mega: 1, pikpak: 1, other: 1 };
+
   function inariItemsHtml(detail, queries) {
     if (!detail || !detail.items || !detail.items.length) {
       return '<p class="hint">这个作品在稻荷GAL 上没解析到可下载的资源（可能资源是登录/积分才能看）。</p>';
     }
-    // 稻荷GAL 偶尔也会把别的作品的文件带出来：能匹配上作品名的优先；
-    // 一条都匹配不上就原样列出（总比什么都看不到好）
+    var items = detail.items.slice();
+    // 稻荷GAL 偶尔也会把别的作品的文件带出来：能匹配上作品名的优先
     if (queries && queries.length) {
-      var rel = detail.items.filter(function (it) { return titleRelevant(it.title, queries); });
-      if (rel.length) detail = Object.assign({}, detail, { items: rel });
+      var rel = items.filter(function (it) { return titleRelevant(it.title, queries); });
+      if (rel.length) items = rel;
     }
+    // 只留非网盘链接（网盘资源不显示）
+    items = items.map(function (it) {
+      var links = (it.links || []).filter(function (u) { return u && !isPanUrl(u); });
+      return links.length ? Object.assign({}, it, { links: links }) : null;
+    }).filter(Boolean);
+    if (!items.length) return '<p class="hint">稻荷GAL 上只有网盘资源（网盘不显示）。</p>';
+    detail = Object.assign({}, detail, { items: items });
     var html = '';
     var topInari = pickTopFiles(detail.items, function (it) {
       var n = (it.type || '') + ' ' + (it.title || '');
@@ -1907,9 +1922,7 @@
         '<span class="gal-file-size">' + esc(meta) + '</span>' +
         (direct
           ? '<button class="btn primary gal-file-btn" type="button" data-idl="' + esc(it.links[0]) + '" data-iname="' + esc(it.title) + '">下载</button>'
-          : (it.links && it.links.length
-            ? '<a class="btn primary gal-file-btn" href="' + esc(it.links[0]) + '" target="_blank" rel="noopener">网盘</a>'
-            : '<a class="btn gal-file-btn" href="https://inarigal.com/detail/' + esc(detail.detailId) + '" target="_blank" rel="noopener">站内</a>')) +
+          : '<a class="btn gal-file-btn" href="' + esc(it.links[0]) + '" target="_blank" rel="noopener">打开</a>') +
         '</div>';
       if (it.passwords && it.passwords.length) {
         html += '<p class="hint">解压/提取码：' + esc(it.passwords.join(' / ')) + '</p>';
@@ -1963,8 +1976,10 @@
             '<a href="https://inarigal.com/?search=' + encodeURIComponent(q) + '" target="_blank" rel="noopener">去站里搜</a></p>';
           return;
         }
-        // 有搜索条目但没有可下载的资源：先换关键词；全试完还没有就整块藏掉（不显示网站名）
-        var hasInariItems = !!(j.detail && j.detail.items && j.detail.items.length);
+        // 只统计能直链下载的资源；只有网盘资源的也当没搜到（不显示站名）
+        var hasInariItems = !!(j.detail && j.detail.items && j.detail.items.some(function (it) {
+          return it && (it.links || []).some(function (u) { return u && !isPanUrl(u); });
+        }));
         if (!hasInariItems) {
           showSiteSec(box, false);
           if (use + 1 < queries.length) { renderInari(queries, box, use + 1); return; }
@@ -2069,7 +2084,10 @@
               return nativeGetJson(LETMOE + '/api/v1/resources/' + encodeURIComponent(it.id) + '/reveal')
                 .then(function (vj) {
                   var mirrors = ((vj && vj.data && vj.data.mirrors) || []).filter(function (m) {
-                    return m && letmoeMirrorUrl(m);
+                    if (!m) return false;
+                    var u = letmoeMirrorUrl(m);
+                    // 只显示直链；网盘链接（百度/夸克/迅雷/UC/移动…）不显示
+                    return u && !isPanUrl(u) && m.provider === 'direct';
                   });
                   return mirrors.length ? { it: it, mirrors: mirrors } : null;
                 })
@@ -2165,6 +2183,8 @@
               var m;
               while ((m = re.exec(content))) urls.push(m[0]);
               urls = urls.map(function (x) { try { return new URL(x).href; } catch (e) { return x; } });
+              // 只显示直链；网盘链接不显示
+              urls = urls.filter(function (x) { return x && !isPanUrl(x); });
               if (!urls.length && r.s3_key) {
                 urls.push('https://oss.moyu.moe/' + String(r.s3_key).split('/').map(encodeURIComponent).join('/'));
               }
@@ -2633,7 +2653,7 @@
     var dlBox = document.getElementById('gal-dl');
     var q = mainTitle || vn.title || '';
     var dl = '';
-    dl += '<p class="hint" id="gal-dl-hint">下载站搜到的文件会列在下面；没列出来就是暂时没搜到。</p>';
+    dl += '<p class="hint" id="gal-dl-hint">只显示直链资源（网盘链接不显示）；没列出来就是暂时没搜到。</p>';
     dl += '<div class="gal-site-sec" id="gal-files-sec" hidden><h4 class="gal-sub">喵喵盘</h4><div id="gal-files" class="gal-files"><p class="hint">正在查喵喵盘里的文件…</p></div></div>';
     dl += '<div class="gal-site-sec" id="gal-shinnku-sec" hidden><h4 class="gal-sub">真红小站</h4><div id="gal-shinnku" class="gal-files"><p class="hint">正在查真红小站…</p></div></div>';
     dl += '<div class="gal-site-sec" id="gal-inari-sec" hidden><h4 class="gal-sub">稻荷GAL</h4><div id="gal-inari" class="gal-files"><p class="hint">正在查稻荷GAL…</p></div></div>';
