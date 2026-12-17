@@ -304,11 +304,59 @@
     el.hidden = true;
   }
 
+  // ---------- 下载完成后才记入本地记录（没抓到/失败的不记，不显得「下完了」） ----------
+  var PENDING_KEY = 'steam-lows.dlPending';
+  function readPending() {
+    try {
+      var a = JSON.parse(localStorage.getItem(PENDING_KEY) || '{}');
+      return a && typeof a === 'object' && !Array.isArray(a) ? a : {};
+    } catch (e) { return {}; }
+  }
+  function writePending(a) {
+    try { localStorage.setItem(PENDING_KEY, JSON.stringify(a)); } catch (e) {}
+  }
+  /** 记下「这个 id 正在下」，等它真的完成后才写进下载记录 */
+  function trackDownload(id, name, url) {
+    id = String(id || '');
+    name = String(name || '').trim();
+    if (!id || !name) return;
+    var p = readPending();
+    p[id] = { name: name, url: String(url || ''), at: Date.now() };
+    writePending(p);
+    setTimeout(refresh, 500);
+  }
+  window.szTrackDownload = trackDownload;
+
+  /** 把已完成的 pending 落成记录，失败的直接丢掉 */
+  function settlePending(raw) {
+    var p = readPending();
+    var changed = false;
+    var now = Date.now();
+    (raw || []).forEach(function (it) {
+      var key = String(it.id);
+      var e = p[key];
+      if (!e) return;
+      if (it.status === 8) {
+        window.szRecordDownload(e.name, e.url);
+        delete p[key];
+        changed = true;
+      } else if (it.status === 16) {
+        delete p[key];
+        changed = true;
+      }
+    });
+    Object.keys(p).forEach(function (k) {
+      if (!p[k] || now - (Number(p[k].at) || 0) > 86400000) { delete p[k]; changed = true; }
+    });
+    if (changed) writePending(p);
+  }
+
   async function refresh() {
     if (!getPlug() || !getPlug().listDownloads) return;
     try {
       var r = await getPlug().listDownloads();
       var raw = annotateSpeed((r && r.items) || []).filter(function (x) { return !isRemoved(x.id); });
+      settlePending(raw);
       var items = mergeDlLog(raw).filter(function (x) { return !isRemoved(x.id); });
       renderBar(raw);
       var box = document.getElementById('dl-modal-body');
@@ -320,33 +368,67 @@
     } catch (e) {}
   }
 
-  async function removeDownload(id) {
-    REMOVED[String(id)] = Date.now();
+  /**
+   * 删除下载条目。
+   * deleteFile=false：只删记录，本地文件保留；
+   * deleteFile=true：删记录 + 删本地文件。
+   */
+  async function removeDownload(id, deleteFile, title) {
+    var key = String(id);
+    var name = String(title || '').trim();
     // 本地记录的条目（log::名字）只删记录，不碰系统下载
-    if (String(id).indexOf('log::') === 0) {
-      dropFromDlLog(String(id).slice(5));
+    if (key.indexOf('log::') === 0) {
+      var logName = key.slice(5);
+      if (deleteFile) {
+        var p0 = getPlug();
+        try {
+          if (p0 && p0.deleteDownloadedFile) {
+            await p0.deleteDownloadedFile({ name: logName, dir: (await currentDir()) || '' });
+          }
+        } catch (e) {}
+      }
+      dropFromDlLog(logName);
       return;
     }
+    REMOVED[key] = Date.now();
+    if (name) dropFromDlLog(name);
     var p = getPlug();
     try {
-      if (p && p.removeDownload) await p.removeDownload({ id: String(id) });
+      if (p && p.removeDownload) await p.removeDownload({ id: key, deleteFile: !!deleteFile });
     } catch (e) {}
     setTimeout(refresh, 300);
   }
 
-  document.addEventListener('click', function (e) {
-    var b = e.target.closest('[data-del]');
-    if (!b) return;
-    e.preventDefault();
-    e.stopPropagation();
-    var id = b.getAttribute('data-del');
-    // 先在界面上把这行去掉，避免「点了没反应」的观感
-    var row = b.closest('.dl-row');
+  function doRemoveRow(id, deleteFile, row, title) {
     if (row) row.style.opacity = '0.4';
-    b.disabled = true;
-    removeDownload(id).then(function () {
+    removeDownload(id, deleteFile, title).then(function () {
       if (row && row.parentNode) row.parentNode.removeChild(row);
     });
+  }
+
+  document.addEventListener('click', function (e) {
+    var rb = e.target.closest('[data-del-record]');
+    var fb = e.target.closest('[data-del-file]');
+    if (!rb && !fb) return;
+    e.preventDefault();
+    e.stopPropagation();
+    var btn = rb || fb;
+    var id = btn.getAttribute(rb ? 'data-del-record' : 'data-del-file');
+    var row = btn.closest('.dl-row');
+    var title = row && row.querySelector('b') ? row.querySelector('b').textContent : '';
+    if (fb) {
+      // 删本地文件：先确认，避免手滑把文件删掉
+      dialog({
+        title: '删除本地文件',
+        text: '会同时删除「' + (title || '这个文件') + '」的记录和本地文件，确定吗？',
+        okText: '删除',
+        cancelText: '取消',
+      }).then(function (ok) {
+        if (ok) doRemoveRow(id, true, row, title);
+      });
+    } else {
+      doRemoveRow(id, false, row, title);
+    }
   });
 
   /** 自适应轮询：下载中 600ms，刚结束 400ms，闲着 3 秒；闲太久就停，下次下载再启 */
@@ -408,7 +490,10 @@
 
       return '<div class="dl-row" data-row="' + esc(it.id) + '">' +
         '<div class="dl-row-top"><b>' + esc(it.title || '文件') + '</b><span>' + esc(label) + '</span>' +
-        '<button class="dl-x" type="button" data-del="' + esc(it.id) + '" title="删除">×</button></div>' +
+        '<span class="dl-acts">' +
+        '<button class="dl-del" type="button" data-del-record="' + esc(it.id) + '" title="只删这条记录，本地文件保留">删记录</button>' +
+        '<button class="dl-del danger" type="button" data-del-file="' + esc(it.id) + '" title="删记录并删除本地文件">删文件</button>' +
+        '</span></div>' +
         '<div class="dl-track' + (indet ? ' indet' : '') + fail + '"><i style="width:' + width + '%"></i></div>' +
         '<div class="dl-row-sub">' + esc(sub) + '</div>' +
         '</div>';
@@ -488,7 +573,8 @@
     //   现在默认交给系统下载管理器（后台也能下），想换位置去下载中心点「更改位置」，
     //   选过一次之后 download() 会自动走 SAF，也不用再问。
     var r = await getPlug().download({ url: url, name: name });
-    if (window.szRecordDownload) window.szRecordDownload(name, url);
+    // ★ 只有真的下完才写进下载记录（由 settlePending 在轮询到已完成时落账）
+    if (r && r.id && window.szTrackDownload) window.szTrackDownload(r.id, name, url);
     startPolling();
     refresh();
     return r;

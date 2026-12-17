@@ -281,7 +281,102 @@ public class ScreenLingoPlugin extends Plugin {
             new java.util.concurrent.ConcurrentHashMap<>();
     private static final java.util.Set<String> SAF_CANCEL =
             java.util.Collections.newSetFromMap(new java.util.concurrent.ConcurrentHashMap<String, Boolean>());
+    /** 取消时保留已下的半截文件（「只删记录」用） */
+    private static final java.util.Map<String, Boolean> SAF_CANCEL_KEEP =
+            new java.util.concurrent.ConcurrentHashMap<>();
     private static final String KEY_DL_SUBDIR = "subdir";
+
+    private static final String DL_UA =
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36";
+
+    /** 从 Content-Disposition 里取文件名（支持 filename*=UTF-8'' 和 filename="..."） */
+    private static String fileNameFromDisposition(String disp) {
+        if (disp == null || disp.isEmpty()) return "";
+        try {
+            String lower = disp.toLowerCase();
+            int i = lower.indexOf("filename*=");
+            if (i >= 0) {
+                String v = disp.substring(i + 10).trim();
+                int semi = v.indexOf(';');
+                if (semi >= 0) v = v.substring(0, semi);
+                v = v.trim();
+                int q = v.indexOf("''");
+                if (q >= 0) v = v.substring(q + 2);
+                try { v = java.net.URLDecoder.decode(v, "UTF-8"); } catch (Throwable ignored) {}
+                return safeFileName(v);
+            }
+            i = lower.indexOf("filename=");
+            if (i >= 0) {
+                String v = disp.substring(i + 9).trim();
+                int semi = v.indexOf(';');
+                if (semi >= 0) v = v.substring(0, semi);
+                v = v.trim();
+                if (v.length() >= 2 && v.startsWith("\"") && v.endsWith("\"")) v = v.substring(1, v.length() - 1);
+                return safeFileName(v);
+            }
+        } catch (Throwable ignored) {}
+        return "";
+    }
+
+    /**
+     * 先探一下链接：确认服务器返回的是一个真文件（不是网页/错误页/空地址）。
+     * 返回 { 最终地址, content-type, content-length, 文件名 }。
+     * 探不到就直接抛异常 —— 不建文件、不进下载列表。
+     */
+    private static String[] probeDownload(String url) throws Exception {
+        if (url == null || url.isEmpty()) throw new Exception("没有下载地址");
+        if (!(url.startsWith("http://") || url.startsWith("https://"))) {
+            throw new Exception("链接要以 http:// 或 https:// 开头");
+        }
+        Exception last = null;
+        // 0: GET + Range 只取头；1: 普通 GET 只取头；2: HEAD（有的服务器不支持 Range/HEAD）
+        for (int attempt = 0; attempt < 3; attempt++) {
+            java.net.HttpURLConnection conn = null;
+            try {
+                conn = (java.net.HttpURLConnection) new java.net.URL(url).openConnection();
+                conn.setInstanceFollowRedirects(true);
+                conn.setRequestProperty("User-Agent", DL_UA);
+                conn.setRequestProperty("Accept", "*/*");
+                conn.setConnectTimeout(15000);
+                conn.setReadTimeout(20000);
+                if (attempt == 0) {
+                    conn.setRequestMethod("GET");
+                    conn.setRequestProperty("Range", "bytes=0-0");
+                } else if (attempt == 1) {
+                    conn.setRequestMethod("GET");
+                } else {
+                    conn.setRequestMethod("HEAD");
+                }
+                int code = conn.getResponseCode();
+                String ctypeRaw = conn.getContentType();
+                String ctype = ctypeRaw == null ? "" : ctypeRaw.toLowerCase();
+                if (code == 405 || code == 403 || code == 400 || code == 416 || code == 501) {
+                    last = new Exception("服务器返回 " + code);
+                    continue;
+                }
+                if (code >= 400) {
+                    throw new Exception("链接打不开（服务器返回 " + code + "）");
+                }
+                if (ctype.startsWith("text/html") || ctype.contains("application/xhtml")
+                        || ctype.startsWith("application/json")) {
+                    throw new Exception("这个链接打开是网页，不是可下载的文件");
+                }
+                String finalUrl = conn.getURL() == null ? url : conn.getURL().toString();
+                long len = code == 206 ? -1 : conn.getContentLengthLong();
+                String fn = fileNameFromDisposition(conn.getHeaderField("Content-Disposition"));
+                return new String[]{finalUrl, ctype, String.valueOf(len), fn};
+            } catch (java.net.UnknownHostException | java.net.ConnectException e) {
+                throw new Exception("链接连不上：" + e.getMessage());
+            } catch (Exception e) {
+                String msg = String.valueOf(e.getMessage());
+                if (msg.startsWith("这个链接") || msg.startsWith("链接打不开") || msg.startsWith("链接连不上")) throw e;
+                last = e;
+            } finally {
+                try { if (conn != null) conn.disconnect(); } catch (Throwable ignored) {}
+            }
+        }
+        throw (last == null ? new Exception("链接里没抓到文件") : last);
+    }
 
     /** 下载到「下载/<子目录>/<文件名>」；不传 subdir 就用上次设置（默认 穗织工坊） */
     @PluginMethod
@@ -294,6 +389,12 @@ public class ScreenLingoPlugin extends Plugin {
             return;
         }
         try {
+            // ★ 不管走哪条路，先确认链接真能抓到文件；抓不到就直接失败，不建文件
+            String[] probe = probeDownload(url);
+            String finalUrl = probe[0] == null || probe[0].isEmpty() ? url : probe[0];
+            if (name == null || name.trim().isEmpty()) name = probe[3];
+            url = finalUrl;
+
             android.app.DownloadManager dm = (android.app.DownloadManager)
                     getContext().getSystemService(android.content.Context.DOWNLOAD_SERVICE);
             if (dm == null) {
@@ -438,22 +539,34 @@ public class ScreenLingoPlugin extends Plugin {
             java.net.HttpURLConnection conn = null;
             java.io.InputStream in = null;
             java.io.OutputStream out = null;
+            androidx.documentfile.provider.DocumentFile created = null;
             try {
                 androidx.documentfile.provider.DocumentFile dir =
                         androidx.documentfile.provider.DocumentFile.fromTreeUri(getContext(), android.net.Uri.parse(tree));
                 if (dir == null || !dir.canWrite()) throw new Exception("文件夹不可写");
-                androidx.documentfile.provider.DocumentFile file = dir.findFile(fileName);
-                if (file == null) file = dir.createFile("application/octet-stream", fileName);
-                if (file == null) throw new Exception("无法创建文件");
 
                 conn = (java.net.HttpURLConnection) new java.net.URL(url).openConnection();
-                conn.setRequestProperty("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64)");
+                conn.setRequestProperty("User-Agent", DL_UA);
                 conn.setInstanceFollowRedirects(true);
                 conn.setConnectTimeout(20000);
                 conn.setReadTimeout(30000);
-                conn.connect();
+                int code = conn.getResponseCode();
+                if (code >= 400) throw new Exception("链接打不开（服务器返回 " + code + "）");
+                String ctype = conn.getContentType() == null ? "" : conn.getContentType().toLowerCase();
+                if (ctype.startsWith("text/html") || ctype.contains("application/xhtml")
+                        || ctype.startsWith("application/json")) {
+                    throw new Exception("这个链接打开是网页，不是可下载的文件");
+                }
                 long total = conn.getContentLengthLong();
                 in = conn.getInputStream();
+                // ★ 确认服务器真的在给文件之后才建文件：以前先建文件再请求，
+                //   链接是网页/404 时也会在文件夹里留下一个空文件或 HTML 文件
+                androidx.documentfile.provider.DocumentFile file = dir.findFile(fileName);
+                if (file == null) {
+                    file = dir.createFile("application/octet-stream", fileName);
+                    created = file;
+                }
+                if (file == null) throw new Exception("无法创建文件");
                 out = getContext().getContentResolver().openOutputStream(file.getUri(), "w");
                 if (out == null) throw new Exception("无法写入文件");
 
@@ -479,19 +592,26 @@ public class ScreenLingoPlugin extends Plugin {
                 notifyProgress(fileName, done, total);
             } catch (Throwable e) {
                 if (SAF_CANCEL.remove(id)) {
-                    // 用户主动取消：删掉半截文件，别把任务重新标成「失败」再冒出来
-                    try {
-                        androidx.documentfile.provider.DocumentFile dir2 =
-                                androidx.documentfile.provider.DocumentFile.fromTreeUri(getContext(), android.net.Uri.parse(tree));
-                        if (dir2 != null) {
-                            androidx.documentfile.provider.DocumentFile f3 = dir2.findFile(fileName);
-                            if (f3 != null) f3.delete();
-                        }
-                    } catch (Throwable ignored) {}
+                    // 用户主动取消/删记录：按 del 标记决定是否删掉半截文件，别把任务重新标成「失败」
+                    boolean keep = SAF_CANCEL_KEEP.remove(id) != null;
+                    if (!keep) {
+                        try {
+                            androidx.documentfile.provider.DocumentFile dir2 =
+                                    androidx.documentfile.provider.DocumentFile.fromTreeUri(getContext(), android.net.Uri.parse(tree));
+                            if (dir2 != null) {
+                                androidx.documentfile.provider.DocumentFile f3 = dir2.findFile(fileName);
+                                if (f3 != null) f3.delete();
+                            }
+                        } catch (Throwable ignored) {}
+                    }
                     SAF_STATE.remove(id);
                     SAF_NAME.remove(id);
                     persistSaf();
                 } else {
+                    // 失败：把这次新建的空/半截文件删掉，不留垃圾文件
+                    if (created != null) {
+                        try { created.delete(); } catch (Throwable ignored) {}
+                    }
                     SAF_STATE.put(id, new long[]{0, -1, 2});
                     persistSaf();
                     cancelProgressNotification();
@@ -653,21 +773,84 @@ public class ScreenLingoPlugin extends Plugin {
         } catch (Throwable ignored) {}
     }
 
-    /** 删除 / 停止一个下载 */
+    private static final String KEY_HIDDEN_DM = "hiddenDmIds";
+
+    /** 「只删记录」的 DownloadManager 记录 id：系统里的记录不动（文件也保留），只在 App 列表里隐藏 */
+    private java.util.Set<String> readHiddenDm() {
+        java.util.Set<String> set = new java.util.HashSet<>();
+        try {
+            String raw = getContext().getSharedPreferences(PREF_DL, android.content.Context.MODE_PRIVATE)
+                    .getString(KEY_HIDDEN_DM, "");
+            if (raw != null) {
+                for (String line : raw.split("\n")) {
+                    String s = line.trim();
+                    if (!s.isEmpty()) set.add(s);
+                }
+            }
+        } catch (Throwable ignored) {}
+        return set;
+    }
+
+    private void writeHiddenDm(java.util.Set<String> set) {
+        try {
+            StringBuilder sb = new StringBuilder();
+            int n = 0;
+            for (String s : set) {
+                if (n++ >= 200) break;
+                if (sb.length() > 0) sb.append('\n');
+                sb.append(s);
+            }
+            getContext().getSharedPreferences(PREF_DL, android.content.Context.MODE_PRIVATE)
+                    .edit().putString(KEY_HIDDEN_DM, sb.toString()).apply();
+        } catch (Throwable ignored) {}
+    }
+
+    /** 按本地 Uri 删磁盘上的下载文件（DownloadManager 记录用） */
+    private boolean deleteLocalUri(String localUri) {
+        if (localUri == null || localUri.isEmpty()) return false;
+        try {
+            android.net.Uri u = android.net.Uri.parse(localUri);
+            if ("file".equals(u.getScheme())) {
+                String p = u.getPath();
+                if (p != null) {
+                    java.io.File f = new java.io.File(p);
+                    if (f.exists()) return f.delete();
+                }
+                return false;
+            }
+            if ("content".equals(u.getScheme())) {
+                return getContext().getContentResolver().delete(u, null, null) > 0;
+            }
+        } catch (Throwable ignored) {}
+        return false;
+    }
+
+    /**
+     * 删除 / 停止一个下载。
+     * deleteFile=true（默认）：删记录 + 删本地文件；false：只删记录，文件留着。
+     */
     @PluginMethod
     public void removeDownload(PluginCall call) {
         String id = call.getString("id", "");
         if (id == null || id.isEmpty()) { call.reject("缺少 id"); return; }
+        Boolean delOpt = call.getBoolean("deleteFile", true);
+        boolean deleteFile = delOpt == null || delOpt;
         try {
             if (id.startsWith("saf-")) {
-                SAF_CANCEL.add(id);
                 String nm = SAF_NAME.get(id);
+                long[] st = SAF_STATE.get(id);
+                boolean active = st != null && st[2] == 0;
+                if (active) {
+                    // 正在下载：取消掉；keep=true 时线程会保留已写的半截文件
+                    SAF_CANCEL.add(id);
+                    if (!deleteFile) SAF_CANCEL_KEEP.put(id, true);
+                }
                 SAF_STATE.remove(id);
                 SAF_NAME.remove(id);
                 persistSaf();
                 cancelProgressNotification();
-                // 删掉已经下到文件夹里的文件
-                if (nm != null) {
+                // 删掉已经下到文件夹里的文件（只在 deleteFile=true 时）
+                if (deleteFile && nm != null) {
                     try {
                         String tree = getTreeUri();
                         if (tree != null && !tree.isEmpty()) {
@@ -682,19 +865,82 @@ public class ScreenLingoPlugin extends Plugin {
                 }
                 JSObject ret = new JSObject();
                 ret.put("ok", true);
+                ret.put("deletedFile", deleteFile);
+                call.resolve(ret);
+                return;
+            }
+            long dlId = Long.parseLong(id);
+            if (!deleteFile) {
+                // 只删记录：系统记录先留着（直接 dm.remove 可能会连文件一起删掉），
+                // 记进隐藏表，listDownloads 过滤掉；文件原地保留
+                java.util.Set<String> hidden = readHiddenDm();
+                hidden.add(String.valueOf(dlId));
+                writeHiddenDm(hidden);
+                JSObject ret = new JSObject();
+                ret.put("ok", true);
+                ret.put("deletedFile", false);
                 call.resolve(ret);
                 return;
             }
             android.app.DownloadManager dm = (android.app.DownloadManager)
                     getContext().getSystemService(android.content.Context.DOWNLOAD_SERVICE);
             if (dm == null) { call.reject("系统没有下载服务"); return; }
-            int removed = dm.remove(Long.parseLong(id));
+            // 先拿到本地文件位置并删掉文件，再删系统记录
+            boolean fileDeleted = false;
+            try {
+                android.app.DownloadManager.Query q = new android.app.DownloadManager.Query();
+                q.setFilterById(dlId);
+                android.database.Cursor c = dm.query(q);
+                if (c != null) {
+                    if (c.moveToFirst()) {
+                        int idx = c.getColumnIndex(android.app.DownloadManager.COLUMN_LOCAL_URI);
+                        if (idx >= 0) fileDeleted = deleteLocalUri(c.getString(idx));
+                    }
+                    c.close();
+                }
+            } catch (Throwable ignored) {}
+            int removed = dm.remove(dlId);
             JSObject ret = new JSObject();
-            ret.put("ok", removed > 0);
+            ret.put("ok", removed > 0 || fileDeleted);
+            ret.put("deletedFile", fileDeleted || removed > 0);
             call.resolve(ret);
         } catch (Throwable e) {
             call.reject("删除失败：" + e.getMessage());
         }
+    }
+
+    /** 按文件名删本地文件（本地记录条目「删文件」用）：先找 SAF 选的文件夹，再找「下载/<子目录>/」 */
+    @PluginMethod
+    public void deleteDownloadedFile(PluginCall call) {
+        String name = safeFileName(call.getString("name", ""));
+        String dir = safeDirPath(call.getString("dir", ""));
+        if (dir.isEmpty()) dir = getDownloadSubdir();
+        if (name.isEmpty()) { call.reject("缺少文件名"); return; }
+        boolean deleted = false;
+        // 1) SAF 文件夹
+        try {
+            String tree = getTreeUri();
+            if (tree != null && !tree.isEmpty()) {
+                androidx.documentfile.provider.DocumentFile d =
+                        androidx.documentfile.provider.DocumentFile.fromTreeUri(getContext(), android.net.Uri.parse(tree));
+                if (d != null) {
+                    androidx.documentfile.provider.DocumentFile f = d.findFile(name);
+                    if (f != null) deleted = f.delete() || deleted;
+                }
+            }
+        } catch (Throwable ignored) {}
+        // 2) 公共「下载」目录：下载/<子目录>/<文件名>，以及下载/<文件名>
+        try {
+            java.io.File base = android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_DOWNLOADS);
+            java.io.File f1 = new java.io.File(new java.io.File(base, dir), name);
+            if (f1.exists()) deleted = f1.delete() || deleted;
+            java.io.File f2 = new java.io.File(base, name);
+            if (f2.exists()) deleted = f2.delete() || deleted;
+        } catch (Throwable ignored) {}
+        JSObject ret = new JSObject();
+        ret.put("ok", true);
+        ret.put("deletedFile", deleted);
+        call.resolve(ret);
     }
 
     /** 撤掉「正在下载」的通知（取消 / 失败 / 删除时用） */
@@ -792,12 +1038,15 @@ public class ScreenLingoPlugin extends Plugin {
                     | android.app.DownloadManager.STATUS_SUCCESSFUL
                     | android.app.DownloadManager.STATUS_FAILED);
             com.getcapacitor.JSArray arr = new com.getcapacitor.JSArray();
+            java.util.Set<String> hiddenIds = readHiddenDm();
             android.database.Cursor c = dm.query(q);
             if (c != null) {
                 int limit = Math.min(c.getCount(), 20);
                 while (c.moveToNext() && arr.length() < limit) {
+                    long rowId = c.getLong(c.getColumnIndexOrThrow(android.app.DownloadManager.COLUMN_ID));
+                    if (hiddenIds.contains(String.valueOf(rowId))) continue;   // 「只删记录」隐藏掉的
                     JSObject o = new JSObject();
-                    o.put("id", c.getLong(c.getColumnIndexOrThrow(android.app.DownloadManager.COLUMN_ID)));
+                    o.put("id", rowId);
                     o.put("title", c.getString(c.getColumnIndexOrThrow(android.app.DownloadManager.COLUMN_TITLE)));
                     o.put("status", c.getInt(c.getColumnIndexOrThrow(android.app.DownloadManager.COLUMN_STATUS)));
                     long so = c.getLong(c.getColumnIndexOrThrow(android.app.DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR));

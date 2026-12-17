@@ -1693,16 +1693,14 @@
       // 不再强制弹「选择保存文件夹」：没选过文件夹就用系统 DownloadManager（后台也能下）；
       // 要换位置去下载中心点「更改位置」，选过之后原生会自动走 SAF。
       return C.Plugins.ScreenLingo.download({ url: url, name: name || '' }).then(function (r) {
-        // 自己记一份：系统下载记录有时查不到（换文件夹 / 重启 / 系统清记录），
-        // 记在本地，下载中心至少能看到「下过什么」
-        try { if (window.szRecordDownload) window.szRecordDownload(name, url); } catch (e) {}
+        // 下载完成后才记进本地记录（szTrackDownload 会等系统确认成功再落账）
+        try { if (r && r.id && window.szTrackDownload) window.szTrackDownload(r.id, name, url); } catch (e) {}
         // 详情页这里的下载不经过 szDownload：手动把进度条轮询叫起来
         try { if (window.szStartPolling) window.szStartPolling(); } catch (e) {}
         return r;
       });
     }
     window.open(url, '_blank');
-    try { if (window.szRecordDownload) window.szRecordDownload(name, url); } catch (e) {}
     return Promise.resolve({ ok: true, fallback: true });
   }
 

@@ -38,7 +38,7 @@
     // 2. 原生插件
     var p = plug();
     add('原生插件 ScreenLingo', !!p, p ? '已注入' : '没有注入（所有原生功能都会点了没反应）');
-    var methods = ['download', 'listDownloads', 'getDownloadDir', 'setDownloadDir', 'pickFolder', 'removeDownload', 'openWeb', 'closeWeb'];
+    var methods = ['download', 'listDownloads', 'getDownloadDir', 'setDownloadDir', 'pickFolder', 'removeDownload', 'deleteDownloadedFile', 'openWeb', 'closeWeb'];
     methods.forEach(function (m) {
       add('插件方法 ' + m, !!(p && typeof p[m] === 'function'), p ? (typeof p[m]) : '无插件');
     });
