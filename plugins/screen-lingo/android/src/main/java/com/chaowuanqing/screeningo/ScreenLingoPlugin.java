@@ -628,6 +628,23 @@ public class ScreenLingoPlugin extends Plugin {
 
     private android.app.Dialog webDialog = null;
 
+    private static String webEsc(String s) {
+        return String.valueOf(s == null ? "" : s).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;");
+    }
+
+    /** WebView 打不开页面时给一个能看懂的提示页，而不是一片白 */
+    private void showWebError(final android.webkit.WebView wv, final String url, final String msg) {
+        String html = "<!doctype html><html><head><meta charset='utf-8'>" +
+                "<meta name='viewport' content='width=device-width,initial-scale=1'></head>" +
+                "<body style='margin:0;padding:24px;background:#10141C;color:#E6EDF7;font-family:sans-serif'>" +
+                "<h3 style='color:#8CC6FF'>这个页面没打开</h3>" +
+                "<p style='line-height:1.6'>" + webEsc(msg) + "</p>" +
+                "<p style='font-size:12px;color:#8b96a8;word-break:break-all'>" + webEsc(url) + "</p>" +
+                "<p style='font-size:13px;color:#8b96a8'>点上面的「↗ 浏览器」可以在系统浏览器里打开。</p>" +
+                "</body></html>";
+        try { wv.loadDataWithBaseURL("about:blank", html, "text/html", "utf-8", null); } catch (Throwable ignored) {}
+    }
+
     /** 在 App 内打开网页（浮层 WebView），不再跳系统浏览器 */
     @PluginMethod
     public void openWeb(PluginCall call) {
@@ -646,15 +663,25 @@ public class ScreenLingoPlugin extends Plugin {
                     webDialog = null;
                 }
                 android.app.Dialog d = new android.app.Dialog(getActivity(), android.R.style.Theme_Black_NoTitleBar);
+                // 有的机型 Dialog 里的 WebView 不开硬件加速就是一片白
+                android.view.Window dw = d.getWindow();
+                if (dw != null) {
+                    dw.addFlags(android.view.WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED);
+                    dw.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(0xFF10141C));
+                }
                 android.widget.LinearLayout root = new android.widget.LinearLayout(getActivity());
                 root.setOrientation(android.widget.LinearLayout.VERTICAL);
                 root.setBackgroundColor(0xFF10141C);
+                root.setLayoutParams(new android.widget.LinearLayout.LayoutParams(
+                        android.widget.LinearLayout.LayoutParams.MATCH_PARENT,
+                        android.widget.LinearLayout.LayoutParams.MATCH_PARENT));
 
-                // 顶栏：返回 + 标题
+                // 顶栏：返回 + 标题 + 刷新 + 系统浏览器
                 android.widget.LinearLayout bar = new android.widget.LinearLayout(getActivity());
                 bar.setOrientation(android.widget.LinearLayout.HORIZONTAL);
                 bar.setBackgroundColor(0xFF151A24);
                 bar.setPadding(16, 24, 16, 24);
+                bar.setGravity(android.view.Gravity.CENTER_VERTICAL);
                 android.widget.TextView back = new android.widget.TextView(getActivity());
                 back.setText("← 关闭");
                 back.setTextColor(0xFF8CC6FF);
@@ -666,25 +693,85 @@ public class ScreenLingoPlugin extends Plugin {
                 tv.setTextSize(14);
                 tv.setSingleLine(true);
                 tv.setEllipsize(android.text.TextUtils.TruncateAt.END);
+                android.widget.TextView reload = new android.widget.TextView(getActivity());
+                reload.setText("⟳");
+                reload.setTextColor(0xFF8CC6FF);
+                reload.setTextSize(17);
+                reload.setPadding(16, 0, 16, 0);
+                android.widget.TextView openExt = new android.widget.TextView(getActivity());
+                openExt.setText("↗ 浏览器");
+                openExt.setTextColor(0xFF8CC6FF);
+                openExt.setTextSize(13);
+                openExt.setPadding(8, 0, 0, 0);
                 android.widget.LinearLayout.LayoutParams lp = new android.widget.LinearLayout.LayoutParams(
                         0, android.widget.LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
                 bar.addView(back);
                 bar.addView(tv, lp);
+                bar.addView(reload);
+                bar.addView(openExt);
 
                 final android.webkit.WebView wv = new android.webkit.WebView(getActivity());
-                wv.getSettings().setJavaScriptEnabled(true);
-                wv.getSettings().setDomStorageEnabled(true);
-                wv.getSettings().setLoadWithOverviewMode(true);
-                wv.getSettings().setUseWideViewPort(true);
-                wv.getSettings().setSupportZoom(true);
-                wv.getSettings().setBuiltInZoomControls(true);
-                wv.getSettings().setDisplayZoomControls(false);
-                wv.getSettings().setUserAgentString("Mozilla/5.0 (Linux; Android 12) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Mobile Safari/537.36");
+                final android.webkit.WebSettings ws = wv.getSettings();
+                ws.setJavaScriptEnabled(true);
+                ws.setDomStorageEnabled(true);
+                try { ws.setDatabaseEnabled(true); } catch (Throwable ignored) {}
+                ws.setLoadWithOverviewMode(true);
+                ws.setUseWideViewPort(true);
+                ws.setSupportZoom(true);
+                ws.setBuiltInZoomControls(true);
+                ws.setDisplayZoomControls(false);
+                ws.setJavaScriptCanOpenWindowsAutomatically(true);
+                try {
+                    ws.setMixedContentMode(android.webkit.WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE);
+                } catch (Throwable ignored) {}
+                // 不伪装 UA：老 WebView 冒充 Chrome 131 会被站点下发不兼容的页面
+                wv.setBackgroundColor(0xFFFFFFFF);
+                wv.setLayerType(android.view.View.LAYER_TYPE_HARDWARE, null);
+                try {
+                    android.webkit.CookieManager cm = android.webkit.CookieManager.getInstance();
+                    cm.setAcceptCookie(true);
+                    cm.setAcceptThirdPartyCookies(wv, true);
+                } catch (Throwable ignored) {}
+                wv.setWebChromeClient(new android.webkit.WebChromeClient());
                 wv.setWebViewClient(new android.webkit.WebViewClient() {
                     @Override
-                    public boolean shouldOverrideUrlLoading(android.webkit.WebView view, String u2) {
-                        view.loadUrl(u2);
+                    public boolean shouldOverrideUrlLoading(android.webkit.WebView view, android.webkit.WebResourceRequest req) {
+                        if (req == null || req.getUrl() == null) return false;
+                        String s = req.getUrl().toString();
+                        if (s.startsWith("http://") || s.startsWith("https://")) return false; // 交给 WebView 自己加载
+                        try {
+                            getActivity().startActivity(new android.content.Intent(android.content.Intent.ACTION_VIEW, req.getUrl()));
+                        } catch (Throwable ignored) {}
                         return true;
+                    }
+
+                    @Override
+                    public boolean shouldOverrideUrlLoading(android.webkit.WebView view, String u2) {
+                        if (u2 == null) return false;
+                        if (u2.startsWith("http://") || u2.startsWith("https://")) return false;
+                        try {
+                            getActivity().startActivity(new android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(u2)));
+                        } catch (Throwable ignored) {}
+                        return true;
+                    }
+
+                    @Override
+                    public void onReceivedError(android.webkit.WebView view, android.webkit.WebResourceRequest req, android.webkit.WebResourceError err) {
+                        try {
+                            if (req != null && req.isForMainFrame()) {
+                                String m = err == null ? "网络错误" : String.valueOf(err.getDescription());
+                                showWebError(view, String.valueOf(req.getUrl()), "网络错误：" + m);
+                            }
+                        } catch (Throwable ignored) {}
+                    }
+
+                    @Override
+                    public void onReceivedHttpError(android.webkit.WebView view, android.webkit.WebResourceRequest req, android.webkit.WebResourceResponse res) {
+                        try {
+                            if (req != null && req.isForMainFrame() && res != null && res.getStatusCode() >= 400) {
+                                showWebError(view, String.valueOf(req.getUrl()), "服务器返回 " + res.getStatusCode());
+                            }
+                        } catch (Throwable ignored) {}
                     }
 
                     @Override
@@ -702,7 +789,9 @@ public class ScreenLingoPlugin extends Plugin {
                     }
                 });
 
-                root.addView(bar);
+                root.addView(bar, new android.widget.LinearLayout.LayoutParams(
+                        android.widget.LinearLayout.LayoutParams.MATCH_PARENT,
+                        android.widget.LinearLayout.LayoutParams.WRAP_CONTENT));
                 root.addView(wv, new android.widget.LinearLayout.LayoutParams(
                         android.widget.LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
 
@@ -710,12 +799,24 @@ public class ScreenLingoPlugin extends Plugin {
                 back.setOnClickListener(v -> {
                     try { dd.dismiss(); } catch (Throwable ignored) {}
                 });
+                reload.setOnClickListener(v -> {
+                    try { wv.reload(); } catch (Throwable ignored) {}
+                });
+                openExt.setOnClickListener(v -> {
+                    try {
+                        getActivity().startActivity(new android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(U)));
+                    } catch (Throwable ignored) {}
+                });
                 d.setContentView(root);
                 d.setOnDismissListener(di -> {
                     try { wv.loadUrl("about:blank"); wv.destroy(); } catch (Throwable ignored) {}
                     webDialog = null;
                 });
                 d.show();
+                if (dw != null) {
+                    dw.setLayout(android.view.WindowManager.LayoutParams.MATCH_PARENT,
+                            android.view.WindowManager.LayoutParams.MATCH_PARENT);
+                }
                 webDialog = d;
                 wv.loadUrl(U);
                 JSObject ret = new JSObject();

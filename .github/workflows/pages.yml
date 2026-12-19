@@ -20,7 +20,7 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 50
+    timeout-minutes: 80
     steps:
       - uses: actions/checkout@v4
 
@@ -51,6 +51,7 @@ jobs:
             steam-lows-catalog-
 
       - name: 抓取一轮（失败自动重试一次）
+        timeout-minutes: 45
         run: |
           node scripts/refresh.mjs || (echo "第一次失败，等 90 秒重试" && sleep 90 && node scripts/refresh.mjs)
 
