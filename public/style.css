@@ -518,6 +518,65 @@ select#sort {
   font-size: 11.5px;
   color: var(--muted);
 }
+/* 识图：「按外貌去 VNDB 找角色」候选列表 */
+.img-cand-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  max-height: 400px;
+  overflow-y: auto;
+  padding: 2px;
+  margin-top: 6px;
+}
+.img-cand {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  padding: 6px;
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.03);
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+  font: inherit;
+  min-width: 0;
+}
+.img-cand:hover {
+  background: rgba(255, 255, 255, 0.07);
+}
+.img-cand img,
+.img-cand .img-noimg {
+  width: 48px;
+  height: 56px;
+  object-fit: cover;
+  border-radius: 6px;
+  flex: none;
+  background: rgba(255, 255, 255, 0.06);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--muted);
+}
+.img-cand-t {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.img-cand-t b {
+  font-size: 12.5px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.img-cand-t small {
+  font-size: 11px;
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 
 .off-sale-list {
   max-width: 560px;

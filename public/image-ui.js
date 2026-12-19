@@ -308,21 +308,62 @@
     });
   }
 
+  /** 合并多个中转的结果：命中列表去重合并，模型结论取信息最多的那个 */
+  function mergeRelays(list) {
+    if (list.length === 1) return list[0];
+    var out = {
+      matches: [], vision: null, errors: [], mode: list[0].mode, limited: false,
+      hasSauce: false, hasVision: false, _via: list[0]._via,
+      _ms: Math.min.apply(null, list.map(function (x) { return Number(x._ms) || 99999; })),
+    };
+    var seen = {};
+    var vs = 0;
+    list.forEach(function (r) {
+      (r.matches || []).forEach(function (m) {
+        var k = String(m.url || '') + '|' + String(m.title || '');
+        if (seen[k]) return;
+        seen[k] = 1;
+        out.matches.push(m);
+      });
+      (r.errors || []).forEach(function (e) {
+        if (out.errors.indexOf(e) < 0) out.errors.push(e);
+      });
+      if (r.limited) out.limited = true;
+      if (r.hasSauce) out.hasSauce = true;
+      if (r.hasVision) out.hasVision = true;
+      var v = r.vision;
+      if (v) {
+        var sc = (v.work ? 4 : 0) + (v.character ? 4 : 0) + (v.look ? 1 : 0) + (v.unknown ? 0 : 1);
+        if (!out.vision || sc > vs) { out.vision = v; vs = sc; }
+      }
+    });
+    out.matches.sort(function (a, b) { return (Number(b.similarity) || 0) - (Number(a.similarity) || 0); });
+    out.matches = out.matches.slice(0, 8);
+    return out;
+  }
+
+  // 两个默认中转并发都问一遍（主站 SauceNAO 的 key 限速 429 时，备用站的免 key 网页查询还能出结果；
+  // 以后哪个站升级了（例如加了 Yandex 以图搜图）不用改前端就能用上）
   function request(blob, mode) {
     var first = endpoint(mode).replace(/[\/]+$/, '');
-    var order = [first];
+    var urls = [first];
     RELAYS.forEach(function (u) {
-      if (u !== first && order.indexOf(u) < 0) order.push(u);
+      if (u !== first && urls.indexOf(u) < 0) urls.push(u);
     });
-    var errs = [];
-    function next(i) {
-      if (i >= order.length) throw new Error(errs.join(' / ') || '请求失败');
-      return postOnce(order[i], blob, mode).catch(function (e) {
-        errs.push(shortHost(order[i]) + ': ' + (e.message || e));
-        return next(i + 1);
+    return Promise.all(urls.map(function (u) {
+      return postOnce(u, blob, mode).then(function (j) {
+        return { ok: true, j: j };
+      }, function (e) {
+        return { ok: false, u: u, e: e };
       });
-    }
-    return Promise.resolve().then(function () { return next(0); });
+    })).then(function (list) {
+      var ok = list.filter(function (x) { return x.ok; });
+      var errs = list.filter(function (x) { return !x.ok; }).map(function (x) {
+        return shortHost(x.u) + ': ' + (x.e.message || x.e);
+      });
+      if (!ok.length) throw new Error(errs.join(' / ') || '请求失败');
+      return mergeRelays(ok.map(function (x) { return x.j; }));
+    });
   }
 
   function shortHost(u) {
@@ -728,6 +769,213 @@
     });
   }
 
+  // ---------- 外观特征 → VNDB 候选角色（图站没命中时的兜底） ----------
+  // VNDB API 有 CORS，前端可以直接查，不用中转。模型给的外观描述（发色/发型/瞳色/服装）
+  // 映射成 VNDB 的人物标签（trait），筛出候选角色（带头像和作品），点一下就能去作品库看。
+  var VNDB_LOOK_CACHE = {};
+  var VNDB_LOOK_TRAITS = {
+    hairColor: [
+      [/深色|黑/, ['i4']],
+      [/深蓝|藏青/, ['i4', 'i7', 'i9']],
+      [/蓝/, ['i7']],
+      [/紫/, ['i9']],
+      [/银|灰/, ['i956', 'i11']],
+      [/白/, ['i11']],
+      [/金|黄/, ['i5']],
+      [/粉|桃/, ['i8']],
+      [/红/, ['i10']],
+      [/绿/, ['i50']],
+      [/棕|褐|茶/, ['i6']],
+      [/橙|橘/, ['i1305']],
+    ],
+    eyes: [
+      [/紫/, ['i114']],
+      [/蓝/, ['i110']],
+      [/黑|深色/, ['i109']],
+      [/红/, ['i115']],
+      [/绿/, ['i112']],
+      [/金|黄|琥珀/, ['i108']],
+      [/粉/, ['i727']],
+      [/灰/, ['i111']],
+      [/棕|褐/, ['i53']],
+    ],
+    clothes: [
+      // 只把「制服/校服」当硬条件（领带/领结/衬衫放到打分里，不然会漏人）
+      [/制服|校服|水手服/, ['i62', 'i3377', 'i1723']],
+    ],
+    neck: [
+      // 「领带」和「领结」在 VNDB 里有好几种叫法（Necktie / Ribbon Tie / Loose ...），都算命中
+      [/领带|领结|蝴蝶结|缎带/, ['i157', 'i3378', 'i998', 'i999', 'i1463', 'i3376']],
+    ],
+  };
+
+  function parseLook(look) {
+    var parts = String(look || '').split(/[，,。;；、\/\n]+/).map(function (x) { return x.trim(); }).filter(Boolean);
+    function pick(re) {
+      return parts.filter(function (p) { return re.test(p); }).join(' ');
+    }
+    var hairT = pick(/头发|发型|发色|长发|短发|辫|马尾|卷发|直发|刘海/);
+    var eyeT = pick(/瞳孔|眼睛|眼眸/);
+    var clothT = pick(/制服|校服|水手服|衣服|衬衫|领带|领结|蝴蝶结|缎带|外套|连衣裙|裙/);
+    function collect(map, txt) {
+      var out = [];
+      map.forEach(function (pair) {
+        if (pair[0].test(txt)) pair[1].forEach(function (id) { if (out.indexOf(id) < 0) out.push(id); });
+      });
+      return out;
+    }
+    var hairStyle = [];
+    if (/双马尾|双尾|双尾辫/.test(hairT)) hairStyle.push('i19');
+    else if (/马尾/.test(hairT)) hairStyle.push('i18');
+    if (/辫|麻花/.test(hairT)) ['i426', 'i2401', 'i2350', 'i1437', 'i1436'].forEach(function (id) { hairStyle.push(id); });
+    if (/侧马尾/.test(hairT)) hairStyle.push('i850');
+    var length = '';
+    if (/长|腰|及腰|长发/.test(hairT)) length = 'long';
+    else if (/短发|短头/.test(hairT)) length = 'short';
+    return {
+      hairColor: collect(VNDB_LOOK_TRAITS.hairColor, hairT),
+      hairStyle: hairStyle,
+      length: length,
+      eyes: collect(VNDB_LOOK_TRAITS.eyes, eyeT),
+      clothes: collect(VNDB_LOOK_TRAITS.clothes, clothT),
+      neck: collect(VNDB_LOOK_TRAITS.neck, clothT),
+    };
+  }
+
+  function traitGroup(ids) {
+    if (ids.length === 1) return ['trait', '=', ids[0]];
+    return ['or'].concat(ids.map(function (id) { return ['trait', '=', id]; }));
+  }
+
+  function vndbLookup(look) {
+    if (VNDB_LOOK_CACHE[look]) return Promise.resolve(VNDB_LOOK_CACHE[look]);
+    var g = parseLook(look);
+    var base = [];
+    if (g.hairColor.length) base.push(traitGroup(g.hairColor));
+    if (g.hairStyle.length) base.push(traitGroup(g.hairStyle));
+    if (!base.length && g.clothes.length) base.push(traitGroup(g.clothes));
+    if (!base.length) return Promise.resolve([]);
+    var vnF = ['vn', '=', ['released', '>=', '2015-01-01']];
+    var plans = [];
+    if (g.clothes.length) plans.push(['and'].concat(base, [traitGroup(g.clothes), vnF]));
+    plans.push(['and'].concat(base, [vnF]));
+    if (g.hairColor.length) plans.push(['and', traitGroup(g.hairColor), vnF]);
+    if (g.hairStyle.length) plans.push(['and', traitGroup(g.hairStyle), vnF]);
+
+    function post(filters, page) {
+      return fetch('https://api.vndb.org/kana/character', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          filters: filters,
+          fields: 'id,name,original,image.url,vns{id,title,rating,released,role},traits{id}',
+          results: 100,
+          page: page || 1,
+        }),
+      }).then(function (r) {
+        if (!r.ok) throw new Error('VNDB HTTP ' + r.status);
+        return r.json();
+      });
+    }
+    function fetchAll(filters, page, acc) {
+      return post(filters, page).then(function (j) {
+        var list = acc.concat(j.results || []);
+        if (!(j.results || []).length) return list;
+        if (j.more && page < 3) return fetchAll(filters, page + 1, list);
+        return list;
+      });
+    }
+    function tryPlan(i) {
+      if (i >= plans.length) return Promise.resolve([]);
+      return fetchAll(plans[i], 1, []).then(function (list) {
+        if (!list.length) return tryPlan(i + 1);
+        return list;
+      }).catch(function () { return tryPlan(i + 1); });
+    }
+    return tryPlan(0).then(function (list) {
+      list.forEach(function (c) {
+        var tids = (c.traits || []).map(function (t) { return t.id; });
+        var eyeHit = g.eyes.filter(function (id) { return tids.indexOf(id) >= 0; }).length;
+        var neckHit = (g.neck || []).filter(function (id) { return tids.indexOf(id) >= 0; }).length;
+        var lenHit = 0;
+        if (g.length === 'long' && (tids.indexOf('i22') >= 0 || tids.indexOf('i23') >= 0)) lenHit = 1;
+        if (g.length === 'short' && tids.indexOf('i29') >= 0) lenHit = 1;
+        var maxR = 0, latest = 0, titles = [];
+        (c.vns || []).forEach(function (v) {
+          if ((v.rating || 0) > maxR) maxR = v.rating || 0;
+          var y = Number(String(v.released || '').slice(0, 4)) || 0;
+          if (y > latest) latest = y;
+          if (v.title && titles.indexOf(v.title) < 0) titles.push(v.title);
+        });
+        c._score = eyeHit * 3 + neckHit * 1.5 + lenHit * 0.8 + maxR / 30 +
+          Math.max(0, latest - 2015) * 0.12 + (c.image && c.image.url ? 0.3 : 0);
+        c._titles = titles.slice(0, 4);
+      });
+      list.sort(function (a, b) { return (b._score || 0) - (a._score || 0); });
+      VNDB_LOOK_CACHE[look] = list;
+      return list;
+    });
+  }
+
+  function runVndbLookup(data) {
+    var box = document.getElementById('img-vndb');
+    if (!box || box.getAttribute('data-done')) return;
+    var look = data && data.vision && data.vision.look ? String(data.vision.look) : '';
+    if (look.length < 3) return;
+    box.setAttribute('data-done', '1');
+    box.innerHTML = '<h3 class="img-h">按外貌去 VNDB 找角色</h3><p class="hint">图站没命中，正在用模型描述的发色/发型/服装筛候选…</p>';
+    vndbLookup(look).then(function (list) {
+      if (!list.length) {
+        box.innerHTML = '<h3 class="img-h">按外貌去 VNDB 找角色</h3><p class="hint">VNDB 里没找到外貌相近的角色。</p>';
+        return;
+      }
+      var html = '<h3 class="img-h">按外貌去 VNDB 找角色<i class="img-model">' + list.length + ' 个候选</i></h3>' +
+        '<p class="hint">这些人发色/发型/服装和这张图相近，长得一样的那个就是；点一下看她的作品。</p><div class="img-cand-grid">';
+      list.forEach(function (c, i) {
+        var img = c.image && c.image.url ? String(c.image.url) : '';
+        if (img.indexOf('//') === 0) img = 'https:' + img;
+        var name = c.name || c.original || '';
+        var work = (c._titles && c._titles[0]) || '';
+        html += '<button class="img-cand" type="button" data-ci="' + i + '">' +
+          (img ? '<img loading="lazy" decoding="async" src="' + esc(img) + '" alt="">' : '<span class="img-noimg">?</span>') +
+          '<span class="img-cand-t"><b>' + esc(name) + '</b><small>' + esc(work) + '</small></span></button>';
+      });
+      html += '</div><div id="img-cand-detail"></div>';
+      box.innerHTML = html;
+      Array.prototype.forEach.call(box.querySelectorAll('[data-ci]'), function (b) {
+        b.addEventListener('click', function () {
+          var c = list[Number(b.getAttribute('data-ci'))];
+          var d = box.querySelector('#img-cand-detail');
+          if (!d || !c) return;
+          var h = '<div class="img-vision"><div class="img-v-row"><span class="img-v-k">角色</span><b>' +
+            esc((c.name || '') + (c.original && c.original !== c.name ? ' / ' + c.original : '')) + '</b></div>';
+          if (c._titles && c._titles.length) {
+            h += '<div class="img-v-row"><span class="img-v-k">作品</span><b>' + esc(c._titles.join(' / ')) + '</b></div>';
+          }
+          h += '</div><div class="img-jump">';
+          (c._titles || []).slice(0, 4).forEach(function (t) {
+            h += '<button class="btn primary" type="button" data-cjump="' + esc(t) + '">雷达里看「' + esc(t) + '」</button>' +
+              '<button class="btn" type="button" data-cgal="' + esc(t) + '">作品资料「' + esc(t) + '」</button>';
+          });
+          h += '</div>';
+          d.innerHTML = h;
+          Array.prototype.forEach.call(d.querySelectorAll('[data-cjump]'), function (x) {
+            x.addEventListener('click', function () { gotoRadar(x.getAttribute('data-cjump')); });
+          });
+          Array.prototype.forEach.call(d.querySelectorAll('[data-cgal]'), function (x) {
+            x.addEventListener('click', function () {
+              var n = x.getAttribute('data-cgal');
+              if (window.szGotoGalgame) window.szGotoGalgame(n);
+              else setStatus('作品库还没准备好，稍后再试', true);
+            });
+          });
+        });
+      });
+    }).catch(function (e) {
+      box.innerHTML = '<h3 class="img-h">按外貌去 VNDB 找角色</h3><p class="hint">VNDB 暂时查不了：' + esc(e.message || e) + '</p>';
+    });
+  }
+
   function render(data) {
     var html = '';
     var matches = (data && data.matches) || [];
@@ -775,6 +1023,11 @@
       // 图站没这张图时，试试「认字」：OCR 台词 → 用台词去搜
       html += '<div class="tr-actions"><button class="btn primary" type="button" id="img-quote">用截图里的台词去搜</button></div>';
       html += '<div id="img-quote-box"></div>';
+    }
+
+    // 图站没命中：用模型给的外观特征去 VNDB 找候选角色
+    if (!matches.length && vision && vision.look) {
+      html += '<div id="img-vndb"></div>';
     }
 
     // 这次识别做了哪些「提高命中率」的动作
@@ -844,6 +1097,7 @@
         else setStatus('作品库还没准备好，稍后再试', true);
       });
     });
+    if (!matches.length) setTimeout(function () { runVndbLookup(data); }, 0);
   }
 
   goBtn.addEventListener('click', identify);
