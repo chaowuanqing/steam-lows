@@ -14,6 +14,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fetchFullCatalog, fetchTagCatalog } from '../lib/steam.mjs';
 import { loadConfig, ROOT } from '../lib/engine.mjs';
+import { filterJpOrigin } from '../lib/jp-filter.mjs';
 
 const DATA = path.join(ROOT, 'data');
 const args = process.argv.slice(2);
@@ -24,6 +25,8 @@ const arg = (k, d) => {
 const TAG = arg('tag', '');
 const MAX_PAGES = Number(arg('max-pages', TAG ? '400' : '2400')) || (TAG ? 400 : 2400);
 const SUPPORTED_LANG = arg('supported-lang', '');
+// --only-jp-origin：按开发商去掉台gal/国gal/韩gal/欧美视觉小说（vn-jp.json 用）
+const ONLY_JP_ORIGIN = args.includes('--only-jp-origin');
 const CONCURRENCY = Number(arg('concurrency', '3')) || 3;
 // --out 默认 data/catalog.json；抓 galgame 全库时写 data/vn.json（只给分区用，体积小）
 const FILE = path.join(DATA, arg('out', 'catalog.json'));
@@ -110,6 +113,10 @@ if (!TAG) {
     const r2 = await grab(fb);
     console.log(`  退回结果：${r2.items.length} 条`);
     if (r2.items.length > best.items.length) best = r2;
+  }
+  if (ONLY_JP_ORIGIN) {
+    best.items = await filterJpOrigin(best.items, { cacheFile: path.join(DATA, 'vn-jp-dev.json') });
+    best.total = best.items.length;
   }
   writeFile(best.items, { mode: 'tag:' + best.tag, total: best.total });
   console.log(`\n完成：${written} 条（tag=${best.tag}）· 用时 ${((Date.now() - t0) / 1000).toFixed(0)}s`);

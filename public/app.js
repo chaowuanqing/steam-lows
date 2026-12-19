@@ -862,7 +862,7 @@ let brandJobs = 0;
   }
 
   // 测试致谢名单：以后加人直接往这个数组里加昵称（按展示顺序）
-  const THANKS_NAMES = [];
+  const THANKS_NAMES = ['林虎三', '黑塔Sana转圈圈'];
   function renderThanks() {
     const ul = $('#thanks-list');
     if (!ul) return;
