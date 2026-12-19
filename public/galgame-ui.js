@@ -5,7 +5,7 @@
  *   - Steam 价格：本站自己的全库目录（/api/catalog-search，和雷达同一份数据）
  *   - 下载链接：留给「下载站」，地址模板存在 localStorage，站还没定就先空着
  *
- * 另外暴露 window.szGotoGalgame(name)：识图认出作品后可以跳过来直接看。
+ * 另外暴露 window.szGotoGalgame(name)：别处按作品名跳过来直接看。
  */
 (function () {
   'use strict';
@@ -389,9 +389,7 @@
   function showGal() {
     page.hidden = false;
     var tr = document.getElementById('tr-page');
-    var img = document.getElementById('img-page');
     if (tr) tr.hidden = true;
-    if (img) img.hidden = true;
     DEALS_NODES.forEach(function (sel) {
       var el = document.querySelector(sel);
       if (el) el.style.display = 'none';
@@ -2406,10 +2404,8 @@
   function showDetailScreen() {
     var gal = document.getElementById('gal-page');
     var rep = document.getElementById('report-page');
-    var img = document.getElementById('img-page');
     if (gal) gal.hidden = false;
     if (rep) rep.hidden = true;
-    if (img) img.hidden = true;
     if (brandPanel) brandPanel.hidden = true;
     if (brandView) brandView.hidden = true;
     if (brandOv) brandOv.hidden = true;
@@ -2830,14 +2826,14 @@
     openDetail(id);
   };
 
-  // 识图那边认出作品名后跳过来：当成「进入作品库」这一屏，返回能退回识图
+  // 按作品名跳过来：当成「进入作品库」这一屏，返回能退回上一屏
   window.szGotoGalgame = function (name) {
     name = String(name || '').trim();
     if (!name) return;
     var btn = switcher.querySelector('.mode-btn[data-mode="galgame"]');
     if (btn && window.__szMode !== 'galgame') btn.click();
     if (input) input.value = name;
-    // 子页切到作品库（记进返回栈，返回键能回识图）
+    // 子页切到作品库（记进返回栈）
     if (window.szGalsub) window.szGalsub('lib', true);
     search(name);
   };

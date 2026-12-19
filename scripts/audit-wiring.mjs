@@ -48,7 +48,7 @@ for (const [f, src] of Object.entries(allJs)) {
 }
 for (const m of calledPluginMethods) {
   if (!javaMethods.has(m)) {
-    const line = (allJs['app.js'] + allJs['galgame-ui.js'] + allJs['dl-ui.js'] + allJs['image-ui.js'] + allJs['translate-ui.js']);
+    const line = (allJs['app.js'] + allJs['galgame-ui.js'] + allJs['dl-ui.js'] + allJs['translate-ui.js']);
     const isPluginCall = new RegExp('(getPlug\\(\\)|Plugins\\.ScreenLingo|Capacitor\\.Plugins\\.ScreenLingo|plugin)\\.?' + m).test(line);
     if (isPluginCall) problems.push(`JS 调用了插件方法 ${m}()，但 Java 里没有 @PluginMethod`);
   }

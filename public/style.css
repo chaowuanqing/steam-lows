@@ -417,167 +417,6 @@ select#sort {
 .empty h3 { color: var(--text); margin: 0 0 8px; font-size: 16px; }
 .empty p { margin: 4px 0; font-size: 13px; line-height: 1.7; }
 
-/* ---------- 识图页 ---------- */
-.img-drop {
-  border: 1.5px dashed rgba(255, 255, 255, 0.18);
-  border-radius: 12px;
-  padding: 26px 16px;
-  text-align: center;
-  color: var(--muted);
-  cursor: pointer;
-  transition: border-color 0.15s, background 0.15s;
-  font-size: 13px;
-}
-.img-drop:hover,
-.img-drop.over {
-  border-color: var(--accent, #66c0f4);
-  background: rgba(102, 192, 244, 0.06);
-}
-.img-drop img {
-  max-width: 100%;
-  max-height: 300px;
-  border-radius: 8px;
-  display: block;
-  margin: 0 auto;
-}
-.img-h {
-  font-size: 13px;
-  color: var(--muted);
-  margin: 18px 0 8px;
-  font-weight: 600;
-}
-.img-model {
-  margin-left: 8px;
-  padding: 1px 7px;
-  border-radius: 999px;
-  background: rgba(120, 180, 255, 0.14);
-  border: 1px solid rgba(120, 180, 255, 0.28);
-  color: rgba(160, 200, 255, 0.95);
-  font-size: 11px;
-  font-style: normal;
-  font-weight: 500;
-}
-.img-list {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-.img-hit {
-  display: flex;
-  gap: 10px;
-  align-items: center;
-  padding: 8px;
-  border: 1px solid rgba(255, 255, 255, 0.09);
-  border-radius: 10px;
-  text-decoration: none;
-  color: var(--text);
-}
-.img-hit:hover {
-  background: rgba(255, 255, 255, 0.05);
-}
-.img-hit img,
-.img-noimg {
-  width: 56px;
-  height: 56px;
-  object-fit: cover;
-  border-radius: 6px;
-  flex: none;
-  background: rgba(255, 255, 255, 0.06);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  color: var(--muted);
-}
-.img-hit-body {
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-  min-width: 0;
-}
-.img-hit-body b {
-  font-size: 13px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.img-hit-body i {
-  font-style: normal;
-  font-size: 11.5px;
-  color: var(--muted);
-}
-.img-vision {
-  font-size: 13px;
-  line-height: 1.75;
-  padding: 12px 14px;
-  border-radius: 10px;
-  background: rgba(255, 255, 255, 0.04);
-  border: 1px solid rgba(255, 255, 255, 0.08);
-}
-.img-err pre {
-  white-space: pre-wrap;
-  font-size: 11.5px;
-  color: var(--muted);
-}
-/* 识图：「按外貌去 VNDB 找角色」候选列表 */
-.img-cand-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px;
-  max-height: 400px;
-  overflow-y: auto;
-  padding: 2px;
-  margin-top: 6px;
-}
-.img-cand {
-  display: flex;
-  gap: 8px;
-  align-items: center;
-  padding: 6px;
-  border: 1px solid rgba(255, 255, 255, 0.09);
-  border-radius: 10px;
-  background: rgba(255, 255, 255, 0.03);
-  color: var(--text);
-  text-align: left;
-  cursor: pointer;
-  font: inherit;
-  min-width: 0;
-}
-.img-cand:hover {
-  background: rgba(255, 255, 255, 0.07);
-}
-.img-cand img,
-.img-cand .img-noimg {
-  width: 48px;
-  height: 56px;
-  object-fit: cover;
-  border-radius: 6px;
-  flex: none;
-  background: rgba(255, 255, 255, 0.06);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  color: var(--muted);
-}
-.img-cand-t {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 0;
-}
-.img-cand-t b {
-  font-size: 12.5px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.img-cand-t small {
-  font-size: 11px;
-  color: var(--muted);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
 .off-sale-list {
   max-width: 560px;
   margin: 16px auto 0;
@@ -1229,19 +1068,6 @@ select#sort {
   word-break: break-all;
 }
 
-/* 识图结果 → 跳雷达看价格 */
-.img-jump {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin: 8px 0 14px;
-}
-.img-jump .btn {
-  white-space: normal;
-  text-align: left;
-  line-height: 1.35;
-}
-
 /* 「活动」页签：Steam 正在进行的特卖活动 */
 .ev-card {
   border: 1px solid var(--line, #23303d);
@@ -1655,20 +1481,6 @@ select#sort {
   background: rgba(120, 220, 150, 0.12);
 }
 
-/* 识图：模型结果分三行 */
-.img-v-row {
-  display: flex;
-  gap: 8px;
-  align-items: baseline;
-  padding: 2px 0;
-}
-.img-v-k {
-  flex: 0 0 auto;
-  font-size: 11.5px;
-  opacity: 0.65;
-  min-width: 2.2em;
-}
-
 /* 作品库：会社页 */
 .brand-view-head {
   display: flex;
@@ -2036,7 +1848,7 @@ select#sort {
 .gal-jump:active { background: rgba(255, 210, 120, 0.28); }
 
 
-/* Galgame 页签里的子导航（作品库 / 识图 / 下载） */
+/* Galgame 页签里的子导航（作品库 / 报告 / 下载） */
 .gal-subnav {
   display: flex;
   gap: 8px;

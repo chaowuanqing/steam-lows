@@ -540,7 +540,7 @@
 
   function closeCenter() {
     var m = document.getElementById('dl-modal');
-    // 统一走返回栈：关掉这一层，下面那屏（作品库 / 报告 / 识图…）原样回来
+    // 统一走返回栈：关掉这一层，下面那屏（作品库 / 报告…）原样回来
     if (window.szCloseScreen && window.szCloseScreen('dl')) return;
     if (!m || m.hidden) return;
     m.hidden = true;
@@ -647,19 +647,17 @@
     szOpenUrl(href, a.textContent || '');
   }, true);
 
-  // ---------- Galgame 子导航（作品库 / 识图 / 报告 / 下载） ----------
+  // ---------- Galgame 子导航（作品库 / 报告 / 下载） ----------
   // 子页只是「换一块内容」；返回栈统一在下面管理
   var RADAR_NODES = ['.tabs', '.toolbar', '.stats', '#grid', '#empty', '.sentinel', '#btn-more', '#notice', '.foot'];
   var TOP_NODES = ['#btn-export', '#btn-refresh', '#btn-settings'];
 
   function applyGalsub() {
     var gal = document.getElementById('gal-page');
-    var img = document.getElementById('img-page');
     var rep = document.getElementById('report-page');
-    if (!gal || !img) return;
+    if (!gal) return;
     var inGal = mode === 'galgame';
     gal.hidden = !inGal || galsub !== 'lib';
-    img.hidden = !inGal || galsub !== 'img';
     if (rep) rep.hidden = !inGal || galsub !== 'report';
     // 雷达那套列表块和 Galgame 不是一个页面，在 Galgame 里一律收着
     if (inGal) {
@@ -688,6 +686,7 @@
   /** 切子页。push=true 表示这是用户点的，要记进返回栈（返回键能退回上一子页） */
   function setGalsub(which, push) {
     if (which === 'dl') { try { openCenter(); } catch (e) {} return; }
+    if (which !== 'lib' && which !== 'report') return;
     // 切子页/回作品库先把上层收干净：详情、会社浮层、会社页
     closeGalOverlays();
     var dv0 = document.getElementById('gal-detail');

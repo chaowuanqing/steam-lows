@@ -285,14 +285,13 @@ html = html
   .replace(/src="\/splash\.js[^"]*"/, 'src="splash.js"')
   .replace(/src="\/query\.js[^"]*"/, 'src="query.js"')
   .replace(/src="\/translate-ui\.js[^"]*"/, 'src="translate-ui.js"')
-  .replace(/src="\/image-ui\.js[^"]*"/, 'src="image-ui.js"')
   .replace(/src="\/file-ui\.js[^"]*"/, 'src="file-ui.js"')
   .replace(/src="\/update-check\.js[^"]*"/, 'src="update-check.js"')
   .replace(/<link rel="icon" href="\/icons\/icon-192\.png">/g, '<link rel="icon" href="icons/icon-192.png">');
 
 // 兜底：把残留的绝对路径改成相对
 html = html.replace(
-  /"(?:\/)(style\.css|app\.js|query\.js|sw\.js|manifest\.webmanifest|translate-ui\.js|image-ui\.js|update-check\.js|file-ui\.js|icons\/)/g,
+  /"(?:\/)(style\.css|app\.js|query\.js|sw\.js|manifest\.webmanifest|translate-ui\.js|update-check\.js|file-ui\.js|icons\/)/g,
   '"$1"'
 );
 
