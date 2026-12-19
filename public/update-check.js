@@ -65,6 +65,8 @@
         if (!data || !data.name) return;
         // 已经有人先拿到结果并显示了就别重复改
         if (!bar.hidden) return;
+        // 只提示「已经做完发布」的版本：version.json 里 released 不为 true 的（开发中的版本）一律不提示
+        if (data.released !== true) return;
         if (newer(data.name, current)) show(data.name);
       })
       .catch(function () {
