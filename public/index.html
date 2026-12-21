@@ -18,7 +18,7 @@
 <link rel="apple-touch-icon" href="/icons/icon-192.png">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<link rel="stylesheet" href="/style.css?v=32">
+<link rel="stylesheet" href="/style.css?v=33">
 <script>
 /* 最早加载：把 JS 报错记下来，自检面板能直接看到（排查白屏/点了没反应用） */
 (function () {
@@ -388,17 +388,12 @@
         </label>
         <div class="settings-actions">
           <button class="btn primary" id="acc-save-name" type="button">保存昵称</button>
+          <button class="btn" id="acc-changepw-toggle" type="button">更改密码</button>
+          <button class="btn" id="acc-card-open" type="button">保存账号密码图片</button>
           <button class="btn ghost" id="acc-logout" type="button">退出登录</button>
         </div>
         <p class="hint" id="acc-login-msg"></p>
-        <h4 class="settings-h4">云同步（作品清单 / 星标 / 更新开关）</h4>
-        <div class="settings-actions">
-          <button class="btn" id="acc-cloud-pull" type="button">从云端同步</button>
-          <button class="btn" id="acc-cloud-push" type="button">上传到云端</button>
-        </div>
-        <p class="hint" id="acc-sync-msg"></p>
-        <details class="acc-forgot">
-          <summary>登录状态下改密码</summary>
+        <div id="acc-changepw-box" hidden>
           <label class="field">
             <span>原密码</span>
             <input id="acc-oldpw" type="password" autocomplete="off">
@@ -407,10 +402,40 @@
             <span>新密码（6~64 位）</span>
             <input id="acc-newpw" type="password" autocomplete="off">
           </label>
+          <label class="field">
+            <span>再输一次新密码</span>
+            <input id="acc-newpw2" type="password" autocomplete="off">
+          </label>
           <div class="settings-actions">
-            <button class="btn" id="acc-changepw" type="button">改密码</button>
+            <button class="btn primary" id="acc-changepw" type="button">确认改密码</button>
           </div>
-        </details>
+          <p class="hint">改完密码会退出登录，用新密码重新登录。</p>
+        </div>
+        <div id="acc-cardbox" hidden>
+          <label class="field">
+            <span>输入当前密码（只用来生成图片，不会保存）</span>
+            <input id="acc-card-pw" type="password" autocomplete="off">
+          </label>
+          <div class="settings-actions">
+            <button class="btn primary" id="acc-card-save2" type="button">生成并保存账号密码图片</button>
+          </div>
+          <p class="hint" id="acc-card-msg"></p>
+        </div>
+        <h4 class="settings-h4">云同步（作品清单 / 星标 / 更新开关）</h4>
+        <div class="settings-actions">
+          <button class="btn" id="acc-cloud-pull" type="button">从云端同步</button>
+          <button class="btn" id="acc-cloud-push" type="button">上传到云端</button>
+        </div>
+        <p class="hint" id="acc-sync-msg"></p>
+        <h4 class="settings-h4">注销账号</h4>
+        <p class="hint">注销会永久删除账号、云同步数据和头像，不能恢复；需要输入密码并再点一次确认。</p>
+        <label class="field">
+          <span>密码</span>
+          <input id="acc-del-pw" type="password" autocomplete="off">
+        </label>
+        <div class="settings-actions">
+          <button class="btn acc-danger" id="acc-delete" type="button">注销账号</button>
+        </div>
       </div>
     </div>
 
@@ -553,7 +578,7 @@
   <script src="/report-ui.js?v=5"></script>
   <script src="/file-ui.js?v=6"></script>
   <script src="/dl-ui.js?v=12"></script>
-<script src="/account-ui.js?v=4"></script>
+<script src="/account-ui.js?v=5"></script>
 <script src="/update-check.js?v=1"></script>
 </body>
 </html>

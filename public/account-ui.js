@@ -195,7 +195,7 @@
 
   // ---------- 注册时的账号卡图片（账号 + 密码，可保存） ----------
   var cardDataUrl = '', cardAccount = '';
-  function renderAccountCard(account, password, serial) {
+  function renderAccountCard(account, password, serial, name) {
     var W = 900, H = 560;
     var c = document.createElement('canvas');
     c.width = W; c.height = H;
@@ -217,14 +217,16 @@
     x.fillStyle = '#8b9bb0'; x.font = '18px "Microsoft YaHei", sans-serif'; x.fillText('编号', 640, 190);
     x.fillStyle = '#ffd479'; x.font = 'bold 34px "Microsoft YaHei", sans-serif'; x.fillText('#' + serial, 640, 236);
     x.fillStyle = '#8b9bb0'; x.font = '17px "Microsoft YaHei", sans-serif';
+    x.fillText('昵称：' + (name || '（未设置）'), 56, 424);
+    x.fillStyle = '#8b9bb0'; x.font = '17px "Microsoft YaHei", sans-serif';
     x.fillText('请妥善保存：忘记密码没法用邮箱找回，登录后可用原密码修改。', 56, 462);
     x.fillStyle = '#66788d'; x.font = '15px "Microsoft YaHei", sans-serif';
     x.fillText('穗织工坊 · ' + new Date().toLocaleDateString(), 56, 505);
     return c.toDataURL('image/png');
   }
-  function showAccountCardImage(account, password, serial) {
+  function showAccountCardImage(account, password, serial, name) {
     cardAccount = account;
-    cardDataUrl = renderAccountCard(account, password, serial);
+    cardDataUrl = renderAccountCard(account, password, serial, name);
     var img = $('#acc-card-img'); if (img) img.src = cardDataUrl;
     var m = $('#acc-img-modal'); if (m) m.hidden = false;
     setMsg('#acc-img-msg', '');
@@ -379,7 +381,7 @@
         var p1 = $('#acc-reg-password'); if (p1) p1.value = '';
         var p2 = $('#acc-reg-password2'); if (p2) p2.value = '';
         // 第一次注册：生成一张带账号密码的图片，用户可保存（没有邮箱找回）
-        showAccountCardImage(d.user.account, pw, d.user.serial || 0);
+        showAccountCardImage(d.user.account, pw, d.user.serial || 0, '');
         await afterLogin(d.user, d.token, '注册成功！账号 ' + d.user.account + '（编号 #' + d.user.serial + '）');
         var nm = $('#acc-name'); if (nm) nm.focus();
       } catch (e) {
@@ -440,15 +442,27 @@
       setMsg('#acc-login-msg', '');
     });
 
+    var cwToggle = $('#acc-changepw-toggle');
+    var cwBox = $('#acc-changepw-box');
+    if (cwToggle && cwBox) cwToggle.addEventListener('click', function () {
+      cwBox.hidden = !cwBox.hidden;
+      if (!cwBox.hidden) { var o = $('#acc-oldpw'); if (o) o.focus(); }
+    });
     var changePw = $('#acc-changepw');
     if (changePw) changePw.addEventListener('click', async function () {
       var oldPw = (($('#acc-oldpw') || {}).value || '');
       var newPw = (($('#acc-newpw') || {}).value || '');
+      var newPw2 = (($('#acc-newpw2') || {}).value || '');
       if (!oldPw) { setMsg('#acc-login-msg', '填原密码', true); return; }
       if (newPw.length < 6 || newPw.length > 64) { setMsg('#acc-login-msg', '新密码 6~64 位', true); return; }
+      if (newPw !== newPw2) { setMsg('#acc-login-msg', '两次新密码不一样', true); return; }
       changePw.disabled = true;
       try {
         var d = await api('/api/auth/changepw', 'POST', { oldPassword: oldPw, password: newPw });
+        var o = $('#acc-oldpw'); if (o) o.value = '';
+        var n1 = $('#acc-newpw'); if (n1) n1.value = '';
+        var n2 = $('#acc-newpw2'); if (n2) n2.value = '';
+        if (cwBox) cwBox.hidden = true;
         setAcc(null);
         render();
         reloadScopeUi();
@@ -456,6 +470,65 @@
       } catch (e) { setMsg('#acc-login-msg', e.message, true); }
       finally { changePw.disabled = false; }
     });
+
+    var cardOpen = $('#acc-card-open');
+    var cardBox = $('#acc-cardbox');
+    if (cardOpen && cardBox) cardOpen.addEventListener('click', function () {
+      cardBox.hidden = !cardBox.hidden;
+      if (!cardBox.hidden) { var p = $('#acc-card-pw'); if (p) p.focus(); }
+    });
+    var cardSave2 = $('#acc-card-save2');
+    if (cardSave2) cardSave2.addEventListener('click', async function () {
+      var pw = (($('#acc-card-pw') || {}).value || '');
+      if (!pw) { setMsg('#acc-card-msg', '先输入当前密码', true); return; }
+      cardSave2.disabled = true;
+      setMsg('#acc-card-msg', '正在生成…');
+      try {
+        await api('/api/auth/checkpw', 'POST', { password: pw });
+        var acc = getAcc(); if (!acc) throw new Error('还没登录');
+        showAccountCardImage(acc.user.account, pw, acc.user.serial || 0, acc.user.name || '');
+        saveAccountCardImage();
+        setMsg('#acc-card-msg', '已生成并开始保存（也可以在弹窗里再点保存图片）');
+      } catch (e) { setMsg('#acc-card-msg', e.message, true); }
+      finally { cardSave2.disabled = false; }
+    });
+
+    var delBtn = $('#acc-delete');
+    if (delBtn) {
+      var delArmed = false, delTimer = null;
+      delBtn.addEventListener('click', async function () {
+        var pw = (($('#acc-del-pw') || {}).value || '');
+        if (!delArmed) {
+          if (!pw) { setMsg('#acc-login-msg', '先输入密码', true); return; }
+          delArmed = true;
+          delBtn.textContent = '再点一次确认注销';
+          setMsg('#acc-login-msg', '注销后不可恢复：10 秒内再点一次确认');
+          clearTimeout(delTimer);
+          delTimer = setTimeout(function () { delArmed = false; delBtn.textContent = '注销账号'; }, 10000);
+          return;
+        }
+        clearTimeout(delTimer); delArmed = false; delBtn.textContent = '注销账号';
+        if (!pw) { setMsg('#acc-login-msg', '先输入密码', true); return; }
+        delBtn.disabled = true;
+        try {
+          await api('/api/auth/delete', 'POST', { password: pw });
+          var acc = getAcc();
+          if (acc && acc.user && acc.user.account) {
+            try {
+              localStorage.removeItem('steam-lows.galList.u:' + acc.user.account);
+              localStorage.removeItem('steam-lows.watch.v1.u:' + acc.user.account);
+            } catch (e) {}
+          }
+          setAcc(null);
+          render();
+          reloadScopeUi();
+          setMsg('#acc-msg', '账号已注销');
+          setMsg('#acc-login-msg', '');
+          var d = $('#acc-del-pw'); if (d) d.value = '';
+        } catch (e) { setMsg('#acc-login-msg', e.message, true); }
+        finally { delBtn.disabled = false; }
+      });
+    }
 
     var pull = $('#acc-cloud-pull');
     if (pull) pull.addEventListener('click', async function () {

@@ -690,6 +690,18 @@ function randAccount() {
   crypto.getRandomValues(a);
   return String(10000000 + (a[0] % 90000000));
 }
+// 注册编号规则：从 1 开始找最小的空闲号（被占用 / 已注销跳过，可以复用被注销的编号）
+async function nextFreeSerial(env) {
+  const r = await env.DB.prepare('SELECT id FROM users ORDER BY id').all();
+  let n = 1;
+  for (const row of (r.results || [])) {
+    const id = Number(row.id);
+    if (id === n) n++;
+    else if (id > n) break;
+  }
+  return n;
+}
+function nowIso() { return new Date().toISOString(); }
 async function createSession(env, userId) {
   const token = randHex(24);
   const now = Date.now();
@@ -770,7 +782,8 @@ async function sendMail(env, to, subject, text) {
 /** 处理账号/同步接口；不是这些路径返回 null */
 async function handleAuth(request, env, p) {
   const AUTH_PATHS = ['/api/auth/register', '/api/auth/login', '/api/auth/logout', '/api/auth/forgot',
-    '/api/auth/reset', '/api/auth/changepw', '/api/me', '/api/profile', '/api/avatar', '/api/email', '/api/sync'];
+    '/api/auth/reset', '/api/auth/changepw', '/api/auth/checkpw', '/api/auth/delete',
+    '/api/me', '/api/profile', '/api/avatar', '/api/email', '/api/sync'];
   if (!AUTH_PATHS.includes(p)) return null;
   if (!env.DB) return authJson({ error: '账号数据库还没绑定（D1 变量 DB）' }, 503);
   const method = request.method.toUpperCase();
@@ -791,11 +804,20 @@ async function handleAuth(request, env, p) {
       if (!ok) return authJson({ error: '生成账号失败，请再试一次' }, 500);
       const pass = await makePassHash(pw);
       const now = Date.now();
-      const res = await env.DB.prepare(
-        'INSERT INTO users (account, name, email, pass_hash, created_at, last_login_at) VALUES (?,?,?,?,?,?)'
-      ).bind(account, '', null, pass, now, now).run();
-      const userId = res.meta && res.meta.last_row_id;
-      if (!userId) return authJson({ error: '注册失败' }, 500);
+      // 编号：从 1 开始找最小空闲号（注销/没用的号会补上）；并发撞了最多重试 5 次
+      let userId = 0;
+      for (let attempt = 0; attempt < 5; attempt++) {
+        userId = await nextFreeSerial(env);
+        try {
+          await env.DB.prepare(
+            'INSERT INTO users (id, account, name, email, pass_hash, created_at, last_login_at) VALUES (?,?,?,?,?,?,?)'
+          ).bind(userId, account, '', null, pass, now, now).run();
+          break;
+        } catch (e) {
+          userId = 0;
+        }
+      }
+      if (!userId) return authJson({ error: '注册失败，请再试一次' }, 500);
       const token = await createSession(env, userId);
       return authJson({ ok: true, token, user: { account, serial: userId, name: '', email: '', avatar: '' } });
     }
@@ -871,6 +893,28 @@ async function handleAuth(request, env, p) {
       await env.DB.prepare('UPDATE users SET pass_hash=? WHERE id=?').bind(await makePassHash(pw), me.id).run();
       await env.DB.prepare('DELETE FROM sessions WHERE user_id=?').bind(me.id).run();
       return authJson({ ok: true, message: '密码已改，请重新登录' });
+    }
+
+    if (p === '/api/auth/checkpw' && method === 'POST') {
+      const me = await authUser(request, env);
+      if (!me) return authJson({ error: '还没登录' }, 401);
+      const b = await readJsonBody(request) || {};
+      const u = await env.DB.prepare('SELECT pass_hash FROM users WHERE id=?').bind(me.id).first();
+      if (!u || !(await verifyPassHash(String(b.password || ''), u.pass_hash))) return authJson({ error: '密码不对' }, 403);
+      return authJson({ ok: true });
+    }
+
+    if (p === '/api/auth/delete' && method === 'POST') {
+      const me = await authUser(request, env);
+      if (!me) return authJson({ error: '还没登录' }, 401);
+      const b = await readJsonBody(request) || {};
+      const u = await env.DB.prepare('SELECT pass_hash FROM users WHERE id=?').bind(me.id).first();
+      if (!u || !(await verifyPassHash(String(b.password || ''), u.pass_hash))) return authJson({ error: '密码不对，没法注销' }, 403);
+      await env.DB.prepare('DELETE FROM sessions WHERE user_id=?').bind(me.id).run();
+      await env.DB.prepare('DELETE FROM user_data WHERE user_id=?').bind(me.id).run();
+      await env.DB.prepare('DELETE FROM email_codes WHERE user_id=?').bind(me.id).run();
+      await env.DB.prepare('DELETE FROM users WHERE id=?').bind(me.id).run();
+      return authJson({ ok: true, message: '账号已注销' });
     }
 
     if (p === '/api/me' && method === 'GET') {
