@@ -25,6 +25,19 @@
       else localStorage.removeItem(KEY_ACC);
     } catch (e) {}
   }
+  // 每个账号的清单/星标分开：未登录用 guest，登录后用 u:<账号>
+  function dataScope() {
+    var a = getAcc();
+    if (a && a.user && a.user.account) return 'u:' + a.user.account;
+    return 'guest';
+  }
+  function galKey() { return 'steam-lows.galList.' + dataScope(); }
+  function watchKey() { return 'steam-lows.watch.v1.' + dataScope(); }
+  function reloadScopeUi() {
+    if (window.szReloadWatch) { try { window.szReloadWatch(); } catch (e) {} }
+    if (window.szGalReload) { try { window.szGalReload(); } catch (e) {} }
+    renderMePlays();
+  }
 
   function setMsg(sel, text, warn) {
     var el = $(sel);
@@ -71,8 +84,8 @@
   function collectLocal() {
     return {
       v: 1,
-      galList: readJson('steam-lows.galList'),
-      watch: readJson('steam-lows.watch.v1'),
+      galList: readJson(galKey()),
+      watch: readJson(watchKey()),
       flags: {
         wifiOnly: flagOn('steam-lows.wifiOnly'),
         dataSaver: flagOn('steam-lows.dataSaver'),
@@ -99,8 +112,8 @@
     var gal = mergeGal(local.galList, cloud.galList || {});
     // 星标按 appid：云端覆盖本地（新设备登录时云端就是全部）
     var watch = Object.assign({}, local.watch || {}, cloud.watch || {});
-    try { localStorage.setItem('steam-lows.galList', JSON.stringify(gal)); } catch (e) {}
-    try { localStorage.setItem('steam-lows.watch.v1', JSON.stringify(watch)); } catch (e) {}
+    try { localStorage.setItem(galKey(), JSON.stringify(gal)); } catch (e) {}
+    try { localStorage.setItem(watchKey(), JSON.stringify(watch)); } catch (e) {}
     if (cloud.flags) {
       setFlag('steam-lows.wifiOnly', !!cloud.flags.wifiOnly);
       setFlag('steam-lows.dataSaver', !!cloud.flags.dataSaver);
@@ -127,7 +140,7 @@
     } catch (e) {
       setMsg('#acc-sync-msg', '云同步失败：' + e.message, true);
     }
-    if (window.szPlaysRender) window.szPlaysRender();
+    reloadScopeUi();
   }
 
   function render() {
@@ -206,7 +219,7 @@
     if (msg) { msg.textContent = '已开始保存图片（浏览器可能问保存到哪）'; msg.className = 'hint'; }
   }
 
-  // ---------- 「我的」页：玩过记录（和作品库/云同步共用 steam-lows.galList） ----------
+  // ---------- 「我的」页：玩过记录（和作品库/云同步共用当前账号的 steam-lows.galList.u:<账号>） ----------
   function escAttr(s) {
     return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
       return ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c];
@@ -227,7 +240,7 @@
     var stats = $('#me-plays-stats');
     var box = $('#me-plays-recent');
     if (!stats || !box) return;
-    var all = readJson('steam-lows.galList');
+    var all = readJson(galKey());
     var ids = Object.keys(all || {});
     var cnt = { want: 0, playing: 0, done: 0 }, rates = [];
     ids.forEach(function (id) {
@@ -357,6 +370,7 @@
       try { await api('/api/auth/logout', 'POST', {}); } catch (e) {}
       setAcc(null);
       render();
+      reloadScopeUi();
       setMsg('#acc-msg', '已退出登录');
       setMsg('#acc-login-msg', '');
     });
@@ -372,6 +386,7 @@
         var d = await api('/api/auth/changepw', 'POST', { oldPassword: oldPw, password: newPw });
         setAcc(null);
         render();
+        reloadScopeUi();
         setMsg('#acc-msg', d.message || '密码已改，请重新登录');
       } catch (e) { setMsg('#acc-login-msg', e.message, true); }
       finally { changePw.disabled = false; }
@@ -386,7 +401,8 @@
         if (!r.data) { setMsg('#acc-sync-msg', '云端还没有数据，先点「上传到云端」'); return; }
         var merged = applyCloud(r.data);
         await api('/api/sync', 'PUT', { data: merged });
-        setMsg('#acc-sync-msg', '已同步：' + Object.keys(merged.galList || {}).length + ' 部作品清单、' + Object.keys(merged.watch || {}).length + ' 个星标（刷新页面后清单/星标会显示）');
+        reloadScopeUi();
+        setMsg('#acc-sync-msg', '已同步：' + Object.keys(merged.galList || {}).length + ' 部作品清单、' + Object.keys(merged.watch || {}).length + ' 个星标');
       } catch (e) { setMsg('#acc-sync-msg', '同步失败：' + e.message, true); }
       finally { pull.disabled = false; }
     });
@@ -420,6 +436,7 @@
         if (/还没登录|401|HTTP 401/.test(e.message)) {
           setAcc(null);
           render();
+          reloadScopeUi();
         }
       });
     }

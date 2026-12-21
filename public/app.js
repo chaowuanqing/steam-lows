@@ -34,20 +34,49 @@
     eventList: [],
   };
 
+  // 每个账号的清单/星标分开存：未登录用 guest，登录后用 u:<账号>
+  function accScope() {
+    try {
+      const a = JSON.parse(localStorage.getItem('steam-lows.account') || 'null');
+      if (a && a.token && a.user && a.user.account) return 'u:' + a.user.account;
+    } catch {}
+    return 'guest';
+  }
+  function scopedKey(base) { return base + '.' + accScope(); }
+  // 旧版只有一个全局 key：启动时把它迁到「当前身份」的 key，然后删掉旧 key，避免不同账号混用
+  ['steam-lows.galList', 'steam-lows.watch.v1'].forEach((base) => {
+    try {
+      const nk = scopedKey(base);
+      if (!localStorage.getItem(nk)) {
+        const old = localStorage.getItem(base);
+        if (old != null) localStorage.setItem(nk, old);
+      }
+      localStorage.removeItem(base);
+    } catch {}
+  });
   const LS_WATCH = 'steam-lows.watch.v1';
   const readWatch = () => {
     try {
-      return JSON.parse(localStorage.getItem(LS_WATCH) || '{}');
+      return JSON.parse(localStorage.getItem(scopedKey(LS_WATCH)) || '{}');
     } catch {
       return {};
     }
   };
   const writeWatch = (w) => {
     try {
-      localStorage.setItem(LS_WATCH, JSON.stringify(w));
+      localStorage.setItem(scopedKey(LS_WATCH), JSON.stringify(w));
     } catch {}
   };
   let watch = readWatch();
+  // 登录/退出/云同步后，让内存里的星标重新按当前账号读一遍
+  window.szReloadWatch = function () {
+    watch = readWatch();
+    try {
+      if (S.tab === 'watch') renderWatch();
+    } catch {}
+    const el = $('#c-watch');
+    if (el) el.textContent = Object.keys(watch).length;
+  };
 
   // ---------- 封面图降级：header 缺图时依次换 CDN/尺寸，最后显示占位 ----------
   // 数据里不再存 capsule URL（19k 条能省 2MB+），统一按 appid 拼 Steam 的老 CDN 地址

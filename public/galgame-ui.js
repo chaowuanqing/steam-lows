@@ -2456,14 +2456,22 @@
   }
 
   // ---------- 作品库：我的清单（想玩 / 在玩 / 玩过 + 评分，本地保存） ----------
-  var GAL_LIST_KEY = 'steam-lows.galList';
+  // ★ 每个用户单独一份：未登录用 guest，登录后用 u:<账号>（和账号云同步、其他账号互不相通）
   var GAL_STATUS_LABEL = { want: '想玩', playing: '在玩', done: '玩过' };
+  function galScope() {
+    try {
+      var a = JSON.parse(localStorage.getItem('steam-lows.account') || 'null');
+      if (a && a.token && a.user && a.user.account) return 'u:' + a.user.account;
+    } catch (e) {}
+    return 'guest';
+  }
+  function galListStorageKey() { return 'steam-lows.galList.' + galScope(); }
   function galListAll() {
-    var o = lsGetJson(GAL_LIST_KEY);
+    var o = lsGetJson(galListStorageKey());
     return o && typeof o === 'object' && !Array.isArray(o) ? o : {};
   }
   function galListSave(all) {
-    lsSetJson(GAL_LIST_KEY, all);
+    lsSetJson(galListStorageKey(), all);
   }
   function galVnInfo(vn, mainTitle) {
     return {
@@ -3033,6 +3041,13 @@
     id = String(id || '').trim();
     if (!id) return;
     openDetail(id);
+  };
+
+  // 切账号 / 云同步后，把作品库里的「我的清单」面板按当前账号重画（各账号互不相通）
+  window.szGalReload = function () {
+    try {
+      if (brandPanel && !brandPanel.hidden && brandPanel.getAttribute('data-mode') === 'mylist') renderMyListPanel();
+    } catch (e) {}
   };
 
   // 按作品名跳过来：当成「进入作品库」这一屏，返回能退回上一屏
