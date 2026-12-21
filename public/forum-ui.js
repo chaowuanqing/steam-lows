@@ -12,6 +12,28 @@
     me: null, role: 'user', loggedIn: false, notices: [], pendingCount: 0, reportCount: 0,
     files: [], report: null, composeCat: 'chat', replyTo: null,
   };
+  // 内存缓存：切页签/重进论坛/回列表先用上次内容渲染，再后台刷新；网络慢也不白屏
+  var cache = {
+    lists: {},          // tab -> { items, total, at }
+    details: {},        // postId -> { post, replies, at }
+    meData: null, meAt: 0, mePromise: null,
+  };
+  function clearForumCache(id) {
+    cache.lists = {};
+    if (id) delete cache.details[id];
+  }
+  function getMe(force) {
+    if (!force && cache.meData && Date.now() - cache.meAt < 20000) return Promise.resolve(cache.meData);
+    if (cache.mePromise) return cache.mePromise;
+    cache.mePromise = api('/api/forum/me', 'GET').then(function (d) {
+      cache.meData = d; cache.meAt = Date.now(); cache.mePromise = null; return d;
+    }).catch(function (e) {
+      cache.mePromise = null;
+      if (cache.meData) return cache.meData;
+      throw e;
+    });
+    return cache.mePromise;
+  }
   var $ = function (s) { return document.querySelector(s); };
   function esc(s) {
     return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
@@ -143,23 +165,26 @@
     if (state.view === 'detail') box.hidden = true;
   }
 
+  function applyMeData(d) {
+    state.loggedIn = !!d.loggedIn;
+    state.role = d.role || 'user';
+    state.me = d.user || null;
+    state.notices = d.notices || [];
+    state.pendingCount = Number(d.pendingCount || 0);
+    state.reportCount = Number(d.reportCount || 0);
+    setNavBadge(canMod() ? (state.pendingCount + state.reportCount) : 0);
+    // 同步「我的」页缓存的昵称/头像，管理员通过后不用重启也能看到
+    if (d.loggedIn && d.user) {
+      try {
+        var acc = getAcc();
+        if (acc && acc.token) { acc.user = d.user; localStorage.setItem('steam-lows.account', JSON.stringify(acc)); }
+      } catch (e) {}
+    }
+  }
   async function loadMe() {
     try {
-      var d = await api('/api/forum/me', 'GET');
-      state.loggedIn = !!d.loggedIn;
-      state.role = d.role || 'user';
-      state.me = d.user || null;
-      state.notices = d.notices || [];
-      state.pendingCount = Number(d.pendingCount || 0);
-      state.reportCount = Number(d.reportCount || 0);
-      setNavBadge(canMod() ? (state.pendingCount + state.reportCount) : 0);
-      // 同步「我的」页缓存的昵称/头像，管理员通过后不用重启也能看到
-      if (d.loggedIn && d.user) {
-        try {
-          var acc = getAcc();
-          if (acc && acc.token) { acc.user = d.user; localStorage.setItem('steam-lows.account', JSON.stringify(acc)); }
-        } catch (e) {}
-      }
+      var d = await getMe(false);
+      applyMeData(d);
     } catch (e) {
       state.loggedIn = false; state.role = 'user'; state.me = null;
       state.pendingCount = 0; state.reportCount = 0;
@@ -167,22 +192,14 @@
     }
     renderTop();
     renderNotice();
+    // 详情先渲染了（那时还没拿到登录态），登录态到了补一下回复框
+    if (state.view === 'detail' && state.post && state.loggedIn && !state.post.locked && !$('#forum-reply-text')) renderDetail();
   }
-  async function refreshBadge() {
+  async function refreshBadge(force) {
     if (!getAcc()) { setNavBadge(0); return; }
     try {
-      var d = await api('/api/forum/me', 'GET');
-      state.role = d.role || 'user';
-      state.pendingCount = Number(d.pendingCount || 0);
-      state.reportCount = Number(d.reportCount || 0);
-      if (d.loggedIn && d.user) {
-        state.me = d.user;
-        try {
-          var acc = getAcc();
-          if (acc && acc.token) { acc.user = d.user; localStorage.setItem('steam-lows.account', JSON.stringify(acc)); }
-        } catch (e) {}
-      }
-      setNavBadge(canMod() ? (state.pendingCount + state.reportCount) : 0);
+      var d = await getMe(!!force);
+      applyMeData(d);
       if (state.view !== 'detail') renderTop();
     } catch (e) {}
   }
@@ -201,27 +218,44 @@
       '<span class="forum-meta-dot">·</span><span>' + (p.reply_count || 0) + ' 回复</span><span class="forum-meta-dot">·</span><span>' + (p.views || 0) + ' 浏览</span></div>' +
       '</button>';
   }
+  function renderList() {
+    var body = $('#forum-body');
+    if (!body) return;
+    if (!state.items.length) {
+      body.innerHTML = '<div class="forum-empty"><p class="hint">这个分类还没有帖子。</p><button class="btn primary" type="button" data-fact="compose">＋ 发第一条</button></div>';
+    } else {
+      body.innerHTML = '<div class="forum-list">' + state.items.map(cardHTML).join('') + '</div>' +
+        (state.items.length < state.total ? '<button class="btn more" type="button" data-fact="more">加载更多（' + state.items.length + '/' + state.total + '）</button>' : '');
+    }
+  }
+  var listSeq = 0;
   async function loadList(reset) {
-    if (state.loading) return;
+    var seq = ++listSeq;
+    var tab = state.tab;
+    if (reset) {
+      state.page = 1; state.view = 'list'; state.report = null; state.replyTo = null;
+      var c = cache.lists[tab];
+      if (c) { state.items = c.items.slice(); state.total = c.total; }
+      else state.items = [];
+      renderTop();
+      // 有缓存先用缓存渲染，不白屏；没有缓存才显示“读取帖子…”
+      if (state.items.length) renderList();
+      else $('#forum-body').innerHTML = '<p class="hint">读取帖子…</p>';
+    } else {
+      renderTop();
+    }
     state.loading = true;
-    if (reset) { state.page = 1; state.items = []; state.view = 'list'; state.report = null; state.replyTo = null; }
-    renderTop();
-    if (reset) $('#forum-body').innerHTML = '<p class="hint">读取帖子…</p>';
     try {
-      var d = await api('/api/forum/posts?category=' + encodeURIComponent(state.tab) + '&page=' + state.page + '&limit=20');
+      var d = await api('/api/forum/posts?category=' + encodeURIComponent(tab) + '&page=' + state.page + '&limit=20');
+      if (seq !== listSeq || state.view !== 'list' || state.tab !== tab) return;
       state.total = d.total || 0;
       state.items = reset ? d.items : state.items.concat(d.items);
-      var body = $('#forum-body');
-      if (!state.items.length) {
-        body.innerHTML = '<div class="forum-empty"><p class="hint">这个分类还没有帖子。</p><button class="btn primary" type="button" data-fact="compose">＋ 发第一条</button></div>';
-      } else {
-        body.innerHTML = '<div class="forum-list">' + state.items.map(cardHTML).join('') + '</div>' +
-          (state.items.length < state.total ? '<button class="btn more" type="button" data-fact="more">加载更多（' + state.items.length + '/' + state.total + '）</button>' : '');
-      }
+      cache.lists[tab] = { items: state.items.slice(), total: state.total, at: Date.now() };
+      renderList();
     } catch (e) {
       setMsg('读取帖子失败：' + e.message, true);
-      $('#forum-body').innerHTML = '<p class="hint warn">读取失败：' + esc(e.message) + '</p>';
-    } finally { state.loading = false; }
+      if (seq === listSeq && !state.items.length) $('#forum-body').innerHTML = '<p class="hint warn">读取失败：' + esc(e.message) + '</p>';
+    } finally { if (seq === listSeq) state.loading = false; }
   }
 
   function replyTargetHTML() {
@@ -302,21 +336,42 @@
       '<button class="btn ghost" type="button" data-fact="report-cancel">取消</button>' +
       '<p class="hint">被 10 个不同用户举报会自动隐藏，等管理员审核。</p></div>';
   }
+  var detailSeq = 0;
   async function openDetail(id, keep) {
     var changed = state.view !== 'detail' || state.postId !== id;
     state.view = 'detail'; state.postId = id;
     if (changed) { state.files = []; state.replyTo = null; state.report = null; }
     if (!keep) setMsg('');
     renderTop();
-    $('#forum-body').innerHTML = '<p class="hint">读取帖子…</p>';
+    var c = cache.details[id];
+    if (changed) {
+      if (c) {
+        // 先显示上次打开的帖子/回复，再后台刷新
+        state.post = c.post; state.replies = c.replies || [];
+        renderDetail();
+      } else {
+        state.post = null; state.replies = [];
+        $('#forum-body').innerHTML = '<p class="hint">读取帖子…</p>';
+      }
+    }
+    if (c && Date.now() - c.at < 15000) return;
+    var seq = ++detailSeq;
     try {
       var d = await api('/api/forum/post?id=' + id);
+      if (seq !== detailSeq || state.view !== 'detail' || state.postId !== id) return;
+      cache.details[id] = { post: d.post, replies: d.replies || [], at: Date.now() };
       state.post = d.post; state.replies = d.replies || [];
-      renderDetail();
+      // 用户正在写回复/选了文件时，后台刷新只更新数据不重绘，免得把输入清掉
+      var ta = $('#forum-reply-text');
+      var hasDraft = !!(ta && ta.value && ta.value.trim()) || !!(state.files && state.files.length);
+      if (!hasDraft) renderDetail();
     } catch (e) {
-      setMsg('读取失败：' + e.message, true);
-      state.view = 'list';
-      loadList(true);
+      if (seq !== detailSeq || state.view !== 'detail' || state.postId !== id) return;
+      if (!state.post) {
+        setMsg('读取失败：' + e.message, true);
+        state.view = 'list';
+        loadList(true);
+      } else setMsg('刷新失败：' + e.message, true);
     }
   }
 
@@ -653,7 +708,10 @@
       try {
         var d = await api('/api/forum/admin/action', 'POST', { action: action, targetType: tt, targetId: id });
         setMsg(d.message || '已处理');
-        refreshBadge();
+        clearForumCache(state.postId);
+        cache.details = {};
+        cache.meAt = 0;
+        refreshBadge(true);
         if (state.view === 'admin') openAdmin();
         else if (state.view === 'detail' && (action === 'lock' || action === 'unlock' || action === 'pin' || action === 'unpin')) openDetail(state.postId);
         else if (state.view === 'detail' && (action === 'hide' || action === 'delete')) { state.view = 'list'; loadList(true); }
@@ -672,6 +730,8 @@
     try {
       var d = await api('/api/forum/delete', 'POST', { targetType: tt, targetId: id });
       setMsg(d.message || '已删除');
+      clearForumCache(state.postId);
+      cache.details = {};
       if (tt === 'post') { state.view = 'list'; loadList(true); }
       else openDetail(state.postId);
     } catch (e) { setMsg(e.message, true); }
@@ -718,6 +778,7 @@
           var d = await api('/api/forum/report', 'POST', { targetType: state.report.type, targetId: state.report.id, reason: reasonEl ? reasonEl.value : '其他' });
           state.report = null;
           setMsg(d.message || '已举报');
+          clearForumCache(state.postId);
           if (d.hidden && state.view === 'detail') { state.view = 'list'; loadList(true); }
           else if (state.view === 'detail') openDetail(state.postId);
         } catch (ex) { setMsg(ex.message, true); }
@@ -736,6 +797,8 @@
           var d = await api('/api/forum/reply', 'POST', payload);
           state.files = []; state.replyTo = null; if (tx) tx.value = '';
           var keepMsg = d.message || (d.status === 'pending' ? '回复已提交审核，通过后显示' : '已回复');
+          clearForumCache(state.postId);
+          cache.meAt = 0;
           await openDetail(state.postId, true);
           setMsg(keepMsg);
         } catch (ex) { setMsg('回复失败：' + ex.message, true); }
@@ -755,6 +818,9 @@
           var d = await api('/api/forum/post', 'POST', { category: cat, title: title, content: content, media: media });
           state.files = [];
           setMsg(d.message || '已发布');
+          clearForumCache();
+          cache.details = {};
+          cache.meAt = 0;
           if (d.status === 'published' && d.id) { openDetail(d.id, true); }
           else { await renderMine(); setMsg(d.message || '已提交，等待管理员审核，可在「我的发布」查看'); }
         } catch (ex) { setMsg('发布失败：' + ex.message, true); }
@@ -797,7 +863,8 @@
         try {
           var d = await api('/api/forum/admin/user', 'POST', body);
           setMsg(d.message || '已执行');
-          refreshBadge();
+          cache.meAt = 0;
+          refreshBadge(true);
           openAdmin();
         } catch (ex) { setMsg('操作失败：' + ex.message, true); }
         finally { t.disabled = false; }
@@ -847,14 +914,23 @@
     });
   }
 
-  window.szForumShow = async function () {
-    // 我的信息和帖子列表并行请求，更快
+  window.szForumShow = function () {
+    // 不先等 /me 回来：有缓存时立刻渲染上次的列表/帖子，网络请求在后台刷新
     var meP = loadMe();
-    if (state.view === 'detail' && state.postId) { await meP; await openDetail(state.postId, true); }
-    else if (state.view === 'compose') { await meP; renderCompose(); }
-    else if (state.view === 'admin') { await meP; await openAdmin(); }
-    else if (state.view === 'mine') { await meP; await renderMine(); }
-    else { await Promise.all([meP, loadList(true)]); }
+    if (state.view === 'detail' && state.postId) {
+      openDetail(state.postId, true);
+    } else if (state.view === 'compose') {
+      meP.then(function () { if (state.view === 'compose') renderCompose(); });
+    } else if (state.view === 'admin') {
+      openAdmin();
+      meP.then(function () { if (state.view === 'admin') renderTop(); });
+    } else if (state.view === 'mine') {
+      renderMine();
+      meP.then(function () { if (state.view === 'mine') renderTop(); });
+    } else {
+      loadList(true);
+    }
+    return meP;
   };
   // 版主/超管：未审核时有红点提醒（进 App 和每 60 秒刷新一次）
   try {

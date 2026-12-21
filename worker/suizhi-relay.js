@@ -716,7 +716,9 @@ async function authUser(request, env) {
   if (!m) return null;
   const token = m[1].toLowerCase();
   const row = await env.DB.prepare(
-    'SELECT u.id,u.account,u.name,u.email,u.avatar,u.avatar_pending,u.pending_name,u.role,u.muted_until,u.banned_until,u.warn_count,u.created_at,u.last_login_at,s.expires_at FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token=?'
+    'SELECT u.id,u.account,u.name,u.email,u.pending_name,u.role,u.muted_until,u.banned_until,u.warn_count,u.created_at,u.last_login_at,s.expires_at,' +
+    ' length(u.avatar) AS avatar_len, hex(substr(u.avatar,-8)) AS avatar_tail, length(u.avatar_pending) AS avatar_pending_len' +
+    ' FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token=?'
   ).bind(token).first();
   if (!row) return null;
   const now = Date.now();
@@ -730,16 +732,32 @@ async function authUser(request, env) {
   }
   return {
     id: row.id, account: row.account, name: row.name || '',
-    email: row.email || '', avatar: row.avatar || '', avatar_pending: row.avatar_pending || '',
+    email: row.email || '',
+    avatar: avatarPath(row.id, row.avatar_len, row.avatar_tail, false),
+    avatar_pending: row.avatar_pending_len ? '1' : '',
     pending_name: row.pending_name || '', serial: row.id, token,
     role: row.role || 'user', muted_until: Number(row.muted_until || 0),
     banned_until: Number(row.banned_until || 0), warn_count: Number(row.warn_count || 0),
   };
 }
+// 头像不再以 base64 塞进每个 JSON 响应（帖子列表/详情/me 会涨到几 MB）：
+// 统一改成短 URL，浏览器按 URL 里的版本号长期缓存，图片请求才由 worker 读出二进制
+const RELAY_BASE = 'https://suizhi-relay.pages.dev';
+function avatarPath(id, len, tail, pending) {
+  if (!len) return '';
+  return '/api/forum/avatar?id=' + id + (pending ? '&pending=1' : '') + '&v=' + len + (tail ? '-' + tail : '');
+}
+function publicAvatarUrl(av) {
+  av = String(av || '');
+  if (!av) return '';
+  if (av.indexOf('data:') === 0) return '';
+  if (av.charAt(0) === '/') return RELAY_BASE + av;
+  return av;
+}
 function publicUser(u) {
   return {
     account: u.account, serial: u.serial, name: u.name || '', email: u.email || '',
-    avatar: u.avatar || '', avatarPending: !!u.avatar_pending, pendingName: u.pending_name || '',
+    avatar: publicAvatarUrl(u.avatar), avatarPending: !!u.avatar_pending, pendingName: u.pending_name || '',
     role: u.role || 'user',
     mutedUntil: u.muted_until || 0, bannedUntil: u.banned_until || 0, warnCount: u.warn_count || 0,
   };
@@ -839,7 +857,12 @@ async function handleAuth(request, env, p) {
       const account = String(b.account || '').trim();
       const pw = String(b.password || '');
       if (!/^\d{6,12}$/.test(account) || !pw) return authJson({ error: '账号或密码不对' }, 403);
-      const u = await env.DB.prepare('SELECT * FROM users WHERE account=?').bind(account).first();
+      const u = await env.DB.prepare(
+        'SELECT id,account,name,email,pass_hash,created_at,last_login_at,pending_name,role,muted_until,banned_until,warn_count,' +
+        ' length(avatar) AS avatar_len, hex(substr(avatar,-8)) AS avatar_tail,' +
+        " (CASE WHEN avatar_pending IS NOT NULL AND avatar_pending!='' THEN 1 ELSE 0 END) AS avatar_pending_flag" +
+        ' FROM users WHERE account=?'
+      ).bind(account).first();
       if (!u || !(await verifyPassHash(pw, u.pass_hash))) return authJson({ error: '账号或密码不对' }, 403);
       if (Number(u.banned_until || 0) > Date.now()) {
         return authJson({ error: '账号已被封禁，如有疑问请加 QQ 群 913371373 申诉' }, 403);
@@ -847,7 +870,7 @@ async function handleAuth(request, env, p) {
       const now = Date.now();
       await env.DB.prepare('UPDATE users SET last_login_at=? WHERE id=?').bind(now, u.id).run();
       const token = await createSession(env, u.id);
-      return authJson({ ok: true, token, user: publicUser({ account: u.account, serial: u.id, name: u.name, email: u.email, avatar: u.avatar, avatar_pending: u.avatar_pending, pending_name: u.pending_name, role: u.role, muted_until: u.muted_until, banned_until: u.banned_until, warn_count: u.warn_count }) });
+      return authJson({ ok: true, token, user: publicUser({ account: u.account, serial: u.id, name: u.name, email: u.email, avatar: avatarPath(u.id, u.avatar_len, u.avatar_tail, false), avatar_pending: u.avatar_pending_flag, pending_name: u.pending_name, role: u.role, muted_until: u.muted_until, banned_until: u.banned_until, warn_count: u.warn_count }) });
     }
 
     if (p === '/api/auth/logout' && method === 'POST') {
@@ -985,7 +1008,7 @@ async function handleAuth(request, env, p) {
       if (!/^data:image\/[a-z0-9.+-]+;base64,[A-Za-z0-9+/=\s]+$/i.test(avatar)) return authJson({ error: '头像要是图片（base64 data URL）' }, 400);
       // 头像也要审核：先存 avatar_pending，管理员通过后才替换展示头像
       await env.DB.prepare('UPDATE users SET avatar_pending=? WHERE id=?').bind(avatar, me.id).run();
-      me.avatar_pending = avatar;
+      me.avatar_pending = '1';
       return authJson({ ok: true, pending: true, user: publicUser(me), message: '头像已提交审核，通过后显示' });
     }
 
@@ -1031,6 +1054,8 @@ async function handleAuth(request, env, p) {
 // ================= 论坛系统（/api/forum/*） =================
 const FORUM_CATS = ['chat', 'help', 'dl', 'show', 'appeal', 'announce'];
 const FORUM_MEDIA_RE = /^https:\/\/suizhi-forum-media\.pages\.dev\/media\/[A-Za-z0-9._-]+$/;
+// 头像只传短 URL（不传 base64），带版本号方便浏览器缓存；头像是 users 表里的当前头像
+const FORUM_AVATAR_SQL = "CASE WHEN u.avatar IS NOT NULL AND u.avatar!='' THEN '/api/forum/avatar?id='||u.id||'&v='||length(u.avatar)||'-'||hex(substr(u.avatar,-8)) ELSE '' END AS author_avatar";
 const FORUM_BLOCK_WORDS = [
   // 广告 / 诈骗 / 引流
   '办理证件', '代开发票', '刷单', '兼职日结', '兼职刷单', '返利', '跑分', '代付', '洗钱', '黑产',
@@ -1108,7 +1133,7 @@ function parseMedia(raw) {
 function forumAuthor(u) {
   return {
     serial: u.user_id || u.id || 0, name: u.author_name || u.name || '',
-    avatar: u.author_avatar || u.avatar || '', role: u.author_role || u.role || 'user',
+    avatar: publicAvatarUrl(u.author_avatar || ''), role: u.author_role || u.role || 'user',
   };
 }
 async function forumLog(env, actorId, action, targetType, targetId, detail) {
@@ -1189,6 +1214,25 @@ async function handleForum(request, env, p) {
   if (!env.DB) return authJson({ error: '数据库还没绑定' }, 503);
   const method = request.method.toUpperCase();
   try {
+    // 头像图片：GET /api/forum/avatar?id=<用户编号>&v=<版本>[&pending=1]
+    // 只返回图片二进制；JSON 接口里只放短 URL，避免 base64 把列表/详情/me 撑大
+    if (p === '/api/forum/avatar' && method === 'GET') {
+      const vu = new URL(request.url);
+      const uid = parseInt(vu.searchParams.get('id') || '0', 10) || 0;
+      const pending = vu.searchParams.get('pending') === '1';
+      if (!uid) return new Response('not found', { status: 404, headers: CORS });
+      const row = await env.DB.prepare('SELECT avatar, avatar_pending FROM users WHERE id=?').bind(uid).first();
+      const data = row ? (pending ? row.avatar_pending : row.avatar) : '';
+      const m = /^data:(image\/[a-z0-9.+-]+);base64,([\s\S]+)$/i.exec(String(data || ''));
+      if (!m) return new Response('not found', { status: 404, headers: CORS });
+      const bin = atob(m[2].replace(/\s+/g, ''));
+      const bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      return new Response(bytes, {
+        status: 200,
+        headers: { ...CORS, 'Content-Type': m[1], 'Cache-Control': 'public, max-age=31536000, immutable' },
+      });
+    }
     let me = null;
     // 公开的帖子列表不查登录态（少一次 D1 查询，列表更快）
     if (p !== '/api/forum/posts' || method !== 'GET') me = await authUser(request, env);
@@ -1202,9 +1246,8 @@ async function handleForum(request, env, p) {
       let where = "p.status='published'";
       const args = [];
       if (cat !== 'all' && FORUM_CATS.includes(cat)) { where += ' AND p.category=?'; args.push(cat); }
-      const count = await env.DB.prepare('SELECT COUNT(*) AS n FROM forum_posts p WHERE ' + where).bind(...args).first();
       const rows = await env.DB.prepare(
-        'SELECT p.*, u.name AS author_name, u.avatar AS author_avatar, u.role AS author_role, ' +
+        'SELECT p.*, u.name AS author_name, ' + FORUM_AVATAR_SQL + ', u.role AS author_role, ' +
         "(SELECT COUNT(*) FROM forum_replies r WHERE r.post_id=p.id AND r.status='published') AS reply_count " +
         'FROM forum_posts p JOIN users u ON u.id=p.user_id WHERE ' + where +
         ' ORDER BY p.pinned DESC, p.created_at DESC LIMIT ? OFFSET ?'
@@ -1214,7 +1257,13 @@ async function handleForum(request, env, p) {
         media: parseMedia(x.media), pinned: !!x.pinned, locked: !!x.locked, views: x.views,
         created_at: x.created_at, reply_count: x.reply_count, author: forumAuthor(x),
       }));
-      return authJson({ ok: true, items, total: Number((count && count.n) || 0), page, limit });
+      // 一页都没满说明后面没数据，不用再 COUNT 一次（少一次 D1 查询）
+      let total = offset + items.length;
+      if (items.length >= limit) {
+        const count = await env.DB.prepare('SELECT COUNT(*) AS n FROM forum_posts p WHERE ' + where).bind(...args).first();
+        total = Number((count && count.n) || 0);
+      }
+      return authJson({ ok: true, items, total, page, limit });
     }
 
     if (p === '/api/forum/post' && method === 'GET') {
@@ -1222,7 +1271,7 @@ async function handleForum(request, env, p) {
       const id = parseInt(u.searchParams.get('id') || '0', 10) || 0;
       if (!id) return authJson({ error: '缺少帖子 id' }, 400);
       const post = await env.DB.prepare(
-        'SELECT p.*, u.name AS author_name, u.avatar AS author_avatar, u.role AS author_role FROM forum_posts p JOIN users u ON u.id=p.user_id WHERE p.id=?'
+        'SELECT p.*, u.name AS author_name, ' + FORUM_AVATAR_SQL + ', u.role AS author_role FROM forum_posts p JOIN users u ON u.id=p.user_id WHERE p.id=?'
       ).bind(id).first();
       if (!post || post.status === 'deleted') return authJson({ error: '帖子不存在或已删除' }, 404);
       const isMod = me && forumRole(me) !== 'user';
@@ -1231,7 +1280,7 @@ async function handleForum(request, env, p) {
       const rbind = (isMod || !me) ? [id] : [id, me.id];
       const rwhere = isMod ? "r.status!='deleted'" : (me ? "(r.status='published' OR r.user_id=?)" : "r.status='published'");
       const repliesRows = await env.DB.prepare(
-        'SELECT r.*, u.name AS author_name, u.avatar AS author_avatar, u.role AS author_role FROM forum_replies r JOIN users u ON u.id=r.user_id WHERE r.post_id=? AND ' +
+        'SELECT r.*, u.name AS author_name, ' + FORUM_AVATAR_SQL + ', u.role AS author_role FROM forum_replies r JOIN users u ON u.id=r.user_id WHERE r.post_id=? AND ' +
         rwhere + ' ORDER BY r.created_at ASC LIMIT 300'
       ).bind(...rbind).all();
       const replies = (repliesRows.results || []).map((x) => ({
@@ -1418,16 +1467,19 @@ async function handleForum(request, env, p) {
       if (!me) return authJson({ error: '请先登录' }, 401);
       if (forumRole(me) === 'user') return authJson({ error: '没有权限' }, 403);
       const pendingPosts = await env.DB.prepare(
-        "SELECT p.*, u.name AS author_name, u.avatar AS author_avatar, u.role AS author_role FROM forum_posts p JOIN users u ON u.id=p.user_id WHERE p.status='pending' ORDER BY p.id DESC LIMIT 50"
+        "SELECT p.*, u.name AS author_name, " + FORUM_AVATAR_SQL + ", u.role AS author_role FROM forum_posts p JOIN users u ON u.id=p.user_id WHERE p.status='pending' ORDER BY p.id DESC LIMIT 50"
       ).all();
       const pendingReplies = await env.DB.prepare(
-        "SELECT r.*, u.name AS author_name, u.avatar AS author_avatar, u.role AS author_role FROM forum_replies r JOIN users u ON u.id=r.user_id WHERE r.status='pending' ORDER BY r.id DESC LIMIT 50"
+        "SELECT r.*, u.name AS author_name, " + FORUM_AVATAR_SQL + ", u.role AS author_role FROM forum_replies r JOIN users u ON u.id=r.user_id WHERE r.status='pending' ORDER BY r.id DESC LIMIT 50"
       ).all();
       const pendingNames = await env.DB.prepare(
         "SELECT id,account,name,pending_name FROM users WHERE pending_name!='' ORDER BY id ASC LIMIT 100"
       ).all();
       const pendingAvatars = await env.DB.prepare(
-        "SELECT id,account,name,avatar,avatar_pending FROM users WHERE avatar_pending IS NOT NULL AND avatar_pending!='' ORDER BY id ASC LIMIT 50"
+        "SELECT id,account,name," +
+        " CASE WHEN avatar IS NOT NULL AND avatar!='' THEN '/api/forum/avatar?id='||id||'&v='||length(avatar)||'-'||hex(substr(avatar,-8)) ELSE '' END AS avatar_url," +
+        " CASE WHEN avatar_pending IS NOT NULL AND avatar_pending!='' THEN '/api/forum/avatar?id='||id||'&pending=1&v='||length(avatar_pending)||'-'||hex(substr(avatar_pending,-8)) ELSE '' END AS pending_avatar_url" +
+        " FROM users WHERE avatar_pending IS NOT NULL AND avatar_pending!='' ORDER BY id ASC LIMIT 50"
       ).all();
       const repRows = await env.DB.prepare(
         "SELECT target_type, target_id, COUNT(*) AS n, GROUP_CONCAT(DISTINCT reason) AS reasons FROM forum_reports WHERE status='open' GROUP BY target_type, target_id ORDER BY n DESC LIMIT 50"
@@ -1435,7 +1487,7 @@ async function handleForum(request, env, p) {
       const reported = [];
       for (const rp of (repRows.results || [])) {
         const table = rp.target_type === 'reply' ? 'forum_replies' : 'forum_posts';
-        const row = await env.DB.prepare('SELECT t.*, u.name AS author_name, u.avatar AS author_avatar, u.role AS author_role FROM ' + table + ' t JOIN users u ON u.id=t.user_id WHERE t.id=?').bind(rp.target_id).first();
+        const row = await env.DB.prepare('SELECT t.*, u.name AS author_name, ' + FORUM_AVATAR_SQL + ', u.role AS author_role FROM ' + table + ' t JOIN users u ON u.id=t.user_id WHERE t.id=?').bind(rp.target_id).first();
         if (!row) continue;
         reported.push({
           targetType: rp.target_type, targetId: rp.target_id, reports: Number(rp.n), reasons: rp.reasons || '',
@@ -1459,7 +1511,7 @@ async function handleForum(request, env, p) {
           replyToId: x.reply_to_id || 0, replyToName: x.reply_to_name || '',
         })),
         pendingNames: (pendingNames.results || []).map((x) => ({ id: x.id, account: x.account, name: x.name || '', pendingName: x.pending_name || '' })),
-        pendingAvatars: (pendingAvatars.results || []).map((x) => ({ id: x.id, account: x.account, name: x.name || '', avatar: x.avatar || '', pendingAvatar: x.avatar_pending || '' })),
+        pendingAvatars: (pendingAvatars.results || []).map((x) => ({ id: x.id, account: x.account, name: x.name || '', avatar: publicAvatarUrl(x.avatar_url), pendingAvatar: publicAvatarUrl(x.pending_avatar_url) })),
         reported,
       });
     }
