@@ -546,9 +546,8 @@ const TRANSLATE = __translateModule();
 
 const CORS = {
   'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Methods': 'POST, GET, OPTIONS',
-  'Access-Control-Allow-Headers': 'Content-Type',
-  'Content-Type': 'application/json; charset=utf-8',
+  'Access-Control-Allow-Methods': 'GET, POST, PUT, DELETE, OPTIONS',
+  'Access-Control-Allow-Headers': 'Content-Type, Authorization',
 };
 
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
@@ -668,7 +667,7 @@ async function pbkdf2Hex(password, saltHex, iterations) {
 }
 async function makePassHash(pw) {
   const salt = bytesToHex(crypto.getRandomValues(new Uint8Array(16)));
-  const it = 120000;
+  const it = 100000;   // Cloudflare Workers 的 WebCrypto PBKDF2 上限就是 100000
   return 'pbkdf2$' + it + '$' + salt + '$' + (await pbkdf2Hex(pw, salt, it));
 }
 function safeEq(a, b) {
@@ -680,7 +679,7 @@ function safeEq(a, b) {
 async function verifyPassHash(pw, stored) {
   const parts = String(stored || '').split('$');
   if (parts.length !== 4 || parts[0] !== 'pbkdf2') return false;
-  const h = await pbkdf2Hex(pw, parts[2], Number(parts[1]) || 120000);
+  const h = await pbkdf2Hex(pw, parts[2], Number(parts[1]) || 100000);
   return safeEq(h, parts[3]);
 }
 function randHex(n) {
