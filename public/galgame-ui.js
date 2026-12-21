@@ -2450,6 +2450,123 @@
       });
   }
 
+  // ---------- 作品库：我的清单（想玩 / 在玩 / 玩过 + 评分，本地保存） ----------
+  var GAL_LIST_KEY = 'steam-lows.galList';
+  var GAL_STATUS_LABEL = { want: '想玩', playing: '在玩', done: '玩过' };
+  function galListAll() {
+    var o = lsGetJson(GAL_LIST_KEY);
+    return o && typeof o === 'object' && !Array.isArray(o) ? o : {};
+  }
+  function galListSave(all) {
+    lsSetJson(GAL_LIST_KEY, all);
+  }
+  function galVnInfo(vn, mainTitle) {
+    return {
+      id: String(vn.id),
+      title: vn.title || '',
+      zh: mainTitle || vn.title || '',
+      cover: vn.image && vn.image.url ? vn.image.url : '',
+    };
+  }
+  function galSetStatus(vn, mainTitle, status) {
+    var all = galListAll();
+    var id = String(vn.id);
+    if (!status) {
+      delete all[id];
+      galListSave(all);
+      return;
+    }
+    var old = all[id] || {};
+    var info = galVnInfo(vn, mainTitle);
+    all[id] = {
+      id: info.id, title: info.title, zh: info.zh, cover: info.cover,
+      status: status, rating: old.rating || 0, at: Date.now(),
+    };
+    galListSave(all);
+  }
+  function galSetRating(vn, mainTitle, n) {
+    var all = galListAll();
+    var id = String(vn.id);
+    var old = all[id];
+    if (!old) {
+      if (!n) return;
+      galSetStatus(vn, mainTitle, 'want');
+      old = all[id] = galListAll()[id];
+      if (!old) return;
+    }
+    old.rating = (old.rating === n) ? 0 : n;   // 再点一次同一颗星取消
+    old.at = Date.now();
+    galListSave(all);
+  }
+  function renderMyListBtns(vn, mainTitle) {
+    var box = document.getElementById('gal-mylist-btns');
+    if (!box) return;
+    function paint() {
+      var it = galListAll()[String(vn.id)] || null;
+      var st = it && it.status ? it.status : '';
+      var rating = it && Number(it.rating) ? Number(it.rating) : 0;
+      var html = '<div class="tr-actions gal-list-btns">' +
+        [['want', '想玩'], ['playing', '在玩'], ['done', '玩过']].map(function (x) {
+          return '<button class="btn ' + (st === x[0] ? 'primary' : 'ghost') + ' gal-list-btn" type="button" data-galstatus="' + x[0] + '">' + x[1] + '</button>';
+        }).join(' ') +
+        (st ? ' <button class="btn ghost gal-list-btn" type="button" data-galstatus="">移除</button>' : '') +
+        '</div>' +
+        '<div class="gal-stars">评分：' +
+        [1, 2, 3, 4, 5].map(function (n) {
+          return '<button class="gal-star' + (n <= rating ? ' on' : '') + '" type="button" data-galrate="' + n + '" aria-label="' + n + '星">★</button>';
+        }).join('') +
+        (rating ? ' <span class="hint">' + rating + ' 星</span>' : ' <span class="hint">（点星打分；再点一次取消）</span>') +
+        '</div>';
+      box.innerHTML = html;
+      Array.prototype.forEach.call(box.querySelectorAll('[data-galstatus]'), function (b) {
+        b.addEventListener('click', function () {
+          galSetStatus(vn, mainTitle, b.getAttribute('data-galstatus'));
+          paint();
+          setStatus(b.getAttribute('data-galstatus') ? '已加入我的清单：' + GAL_STATUS_LABEL[b.getAttribute('data-galstatus')] : '已从我的清单移除');
+        });
+      });
+      Array.prototype.forEach.call(box.querySelectorAll('[data-galrate]'), function (b) {
+        b.addEventListener('click', function () {
+          galSetRating(vn, mainTitle, Number(b.getAttribute('data-galrate')));
+          paint();
+        });
+      });
+    }
+    paint();
+  }
+  function renderMyListPanel() {
+    if (!brandPanel) return;
+    var all = galListAll();
+    var ids = Object.keys(all).sort(function (a, b) { return (all[b].at || 0) - (all[a].at || 0); });
+    if (!ids.length) {
+      brandPanel.innerHTML = '<div class="gal-brand-group"><b>我的清单</b><p class="hint">清单还是空的。打开一部作品，点「想玩 / 在玩 / 玩过」就会出现在这里。</p></div>';
+      return;
+    }
+    var cnt = { want: 0, playing: 0, done: 0 };
+    ids.forEach(function (id) { var s = all[id].status; if (cnt[s] != null) cnt[s]++; });
+    var html = '<div class="gal-brand-group"><b>我的清单 <small class="hint">' + ids.length + ' 部（想玩 ' + cnt.want + ' · 在玩 ' + cnt.playing + ' · 玩过 ' + cnt.done + '）</small></b><div class="gal-mylist">';
+    ids.forEach(function (id) {
+      var it = all[id] || {};
+      var cover = it.cover ? esc(imgProxy(it.cover)) : '';
+      var label = GAL_STATUS_LABEL[it.status] || '';
+      html += '<button class="gal-mylist-item" type="button" data-mylist-id="' + esc(id) + '">' +
+        (cover ? '<img decoding="async" loading="lazy" src="' + cover + '" alt="">' : '<span class="gal-mylist-noimg">?</span>') +
+        '<span class="gal-mylist-body"><b>' + esc(it.zh || it.title || id) + '</b>' +
+        (it.title && it.title !== it.zh ? '<small>' + esc(it.title) + '</small>' : '') +
+        '<i>' + esc(label) + (it.rating ? ' · ' + it.rating + ' 星' : '') + '</i></span></button>';
+    });
+    html += '</div></div>';
+    brandPanel.innerHTML = html;
+    Array.prototype.forEach.call(brandPanel.querySelectorAll('[data-mylist-id]'), function (b) {
+      b.addEventListener('click', function () {
+        brandPanel.hidden = true;
+        var mt = document.getElementById('gal-mylist-toggle');
+        if (mt) mt.textContent = '我的清单';
+        openDetail(b.getAttribute('data-mylist-id'));
+      });
+    });
+  }
+
   function renderDetail(vn) {
     var titles = vn.titles || [];
     var zh = '';
@@ -2490,6 +2607,9 @@
       }).join('') + '</div>';
     }
     html += '</div></div>';
+
+    // 我的清单（想玩 / 在玩 / 玩过 + 评分）
+    html += '<div class="gal-section"><h4>我的清单</h4><div id="gal-mylist-btns"></div></div>';
 
     // Steam 价格
     html += '<div class="gal-section"><h4>Steam 价格</h4><div id="gal-steam"><p class="hint">查价格…</p></div></div>';
@@ -2568,6 +2688,7 @@
     html += '<div class="gal-section"><h4>链接</h4><div class="tr-actions">' + links + '</div></div>';
 
     detailEl.innerHTML = detailBarHTML() + html;
+    renderMyListBtns(vn, mainTitle);
 
     // 类型标签：点一下按这个类型列作品（走「类型一览」那套标签 id）
     Array.prototype.forEach.call(detailEl.querySelectorAll('[data-genre]'), function (b) {
@@ -2781,16 +2902,22 @@
   var brandPanel = document.getElementById('gal-brand-panel');
   var brandToggleBtn = document.getElementById('gal-brand-toggle');
   var genreToggleBtn = document.getElementById('gal-genre-toggle');
+  var mylistToggleBtn = document.getElementById('gal-mylist-toggle');
+  function resetOtherPanelBtns(which) {
+    if (brandToggleBtn && which !== 'brand') brandToggleBtn.textContent = '会社一览';
+    if (genreToggleBtn && which !== 'genre') genreToggleBtn.textContent = '类型一览';
+    if (mylistToggleBtn && which !== 'mylist') mylistToggleBtn.textContent = '我的清单';
+  }
   if (genreToggleBtn) {
     genreToggleBtn.addEventListener('click', function () {
       if (!brandPanel) return;
       var willShow = brandPanel.hidden || brandPanel.getAttribute('data-mode') !== 'genre';
+      resetOtherPanelBtns('genre');
       if (willShow) {
         renderGenrePanel();
         brandPanel.setAttribute('data-mode', 'genre');
       }
       brandPanel.hidden = !willShow;
-      brandToggleBtn && (brandToggleBtn.textContent = '会社一览');
       genreToggleBtn.textContent = willShow ? '收起类型' : '类型一览';
     });
   }
@@ -2798,10 +2925,25 @@
   if (brandToggleBtn) {
     brandToggleBtn.addEventListener('click', function () {
       if (!brandPanel) return;
-      var willShow = brandPanel.hidden || brandPanel.getAttribute('data-mode') === 'genre';
+      var willShow = brandPanel.hidden || brandPanel.getAttribute('data-mode') !== 'brand';
+      resetOtherPanelBtns('brand');
       if (willShow) { renderBrandPanel(); brandPanel.setAttribute('data-mode', 'brand'); }
       brandPanel.hidden = !willShow;
       brandToggleBtn.textContent = willShow ? '收起会社一览' : '会社一览';
+    });
+  }
+
+  if (mylistToggleBtn) {
+    mylistToggleBtn.addEventListener('click', function () {
+      if (!brandPanel) return;
+      var willShow = brandPanel.hidden || brandPanel.getAttribute('data-mode') !== 'mylist';
+      resetOtherPanelBtns('mylist');
+      if (willShow) {
+        renderMyListPanel();
+        brandPanel.setAttribute('data-mode', 'mylist');
+      }
+      brandPanel.hidden = !willShow;
+      mylistToggleBtn.textContent = willShow ? '收起我的清单' : '我的清单';
     });
   }
 

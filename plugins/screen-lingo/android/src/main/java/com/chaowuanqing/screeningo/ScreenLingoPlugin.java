@@ -492,6 +492,35 @@ public class ScreenLingoPlugin extends Plugin {
                 .getString(KEY_DL_SUBDIR, "穗织工坊");
     }
 
+    /** 当前是不是 Wi-Fi / 以太网（「仅 Wi-Fi 自动更新数据」用；判断不了按 Wi-Fi 算） */
+    @PluginMethod
+    public void isWifi(PluginCall call) {
+        boolean wifi = true;
+        String type = "unknown";
+        try {
+            android.net.ConnectivityManager cm = (android.net.ConnectivityManager)
+                    getContext().getSystemService(android.content.Context.CONNECTIVITY_SERVICE);
+            if (cm != null) {
+                android.net.Network net = cm.getActiveNetwork();
+                android.net.NetworkCapabilities caps = net == null ? null : cm.getNetworkCapabilities(net);
+                if (caps != null) {
+                    if (caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI)
+                            || caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_ETHERNET)) {
+                        wifi = true;
+                        type = "wifi";
+                    } else if (caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_CELLULAR)) {
+                        wifi = false;
+                        type = "cellular";
+                    }
+                }
+            }
+        } catch (Throwable ignored) {}
+        JSObject ret = new JSObject();
+        ret.put("wifi", wifi);
+        ret.put("type", type);
+        call.resolve(ret);
+    }
+
     @PluginMethod
     public void getDownloadDir(PluginCall call) {
         JSObject ret = new JSObject();

@@ -661,14 +661,49 @@
     if (rep) rep.hidden = !inGal || galsub !== 'report';
     // 雷达那套列表块和 Galgame 不是一个页面，在 Galgame 里一律收着
     if (inGal) {
+      var trPage = document.getElementById('tr-page');
+      if (trPage) trPage.hidden = true;
+      var filesPage = document.getElementById('files-page');
+      if (filesPage) filesPage.hidden = true;
       RADAR_NODES.forEach(function (sel) {
         var el = document.querySelector(sel);
         if (el) el.style.display = 'none';
+      });
+      TOP_NODES.forEach(function (sel) {
+        var el = document.querySelector(sel);
+        if (el) el.style.display = '';
       });
     }
     var btns = document.querySelectorAll('[data-galsub]');
     for (var i = 0; i < btns.length; i++) {
       btns[i].classList.toggle('active', btns[i].getAttribute('data-galsub') === galsub);
+    }
+  }
+
+  /** 「我的」页：显示设置/数据/缓存，其它页签收起来 */
+  function applyMe() {
+    var me = document.getElementById('me-page');
+    if (me) me.hidden = mode !== 'me';
+    if (mode === 'me') {
+      var tr = document.getElementById('tr-page');
+      if (tr) tr.hidden = true;
+      var filesPage = document.getElementById('files-page');
+      if (filesPage) filesPage.hidden = true;
+      RADAR_NODES.forEach(function (sel) {
+        var el = document.querySelector(sel);
+        if (el) el.style.display = 'none';
+      });
+      TOP_NODES.forEach(function (sel) {
+        var el = document.querySelector(sel);
+        if (el) el.style.display = 'none';
+      });
+      if (window.szMeShow) {
+        try { window.szMeShow(); } catch (e) {}
+      }
+    } else if (mode === 'tools' && tool !== 'files') {
+      // 「我的」页把页脚也藏了，回工具箱时放出来（translate-ui 的恢复列表里没有 .foot）
+      var foot = document.querySelector('.foot');
+      if (foot) foot.style.display = '';
     }
   }
 
@@ -854,7 +889,7 @@
   // ---------- 统一导航栈：返回 / × 都回到「点进来之前那一屏」 ----------
   // 每进入一个新界面 = 栈里压一层 + 浏览器历史压一格；
   // 关闭（× / 返回键 / 右滑）= 弹掉最上面一层，把下面那层原样放回来。
-  var MODES = ['tools', 'galgame'];
+  var MODES = ['tools', 'galgame', 'me'];
   var mode = 'tools';
   var galsub = 'lib';
   var tool = 'deals';
@@ -964,6 +999,7 @@
     window.__szMode = name;
     applyTool();
     applyGalsub();
+    applyMe();
     applyModeActive();
     if (push) {
       openScreen('tab:' + name,
@@ -990,6 +1026,7 @@
     }
     applyTool();
     applyGalsub();
+    applyMe();
     applyModeActive();
     if (mode === 'galgame' && galsub === 'lib') {
       var dv = document.getElementById('gal-detail');
@@ -1052,6 +1089,7 @@
       // 已经在这个页签上再点一次：把子页重新摆好（否则报告页会和作品库叠在一起）
       if (mode === 'galgame') applyGalsub();
       if (mode === 'tools') applyTool();
+      if (mode === 'me') applyMe();
       return;
     }
     ensureFilesClosed();
@@ -1061,6 +1099,7 @@
     window.__szMode = mode;
     applyTool();
     applyGalsub();
+    applyMe();
     applyModeActive();
     openScreen('tab:' + mode,
       function () { switchMode(mode, false); } ,

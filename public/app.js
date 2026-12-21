@@ -147,6 +147,7 @@
     $('#c-watch').textContent = Object.keys(watch).length;
 
     $('#subtitle').textContent = `档案第 ${a.days || 0} 天 · ${timeAgo(st.updatedAt)}`;
+    renderFreshness(st.updatedAt);
     $('#foot-first').textContent = a.firstAt ? fmtFull(a.firstAt) : '今天';
     $('#foot-hours').textContent = (st.config && st.config.refreshHours) || 6;
     if (st.lanUrls && st.lanUrls.length) {
@@ -852,14 +853,9 @@ let brandJobs = 0;
     }
   }
 
-  // ---------- 设置 ----------
-  let settingsScreenOpen = false;
-
-  function hideSettings() {
-    $('#settings').hidden = true;
-    document.body.style.overflow = '';
-    settingsScreenOpen = false;
-  }
+  // ---------- 我的页（设置 / 数据更新 / 存储占用 / 致谢） ----------
+  const LS_WIFI = 'steam-lows.wifiOnly';
+  const LS_SAVER = 'steam-lows.dataSaver';
 
   // 测试致谢名单：以后加人直接往这个数组里加昵称（按展示顺序）
   const THANKS_NAMES = ['林虎三', '黑塔Sana转圈圈'];
@@ -868,42 +864,130 @@ let brandJobs = 0;
     if (!ul) return;
     ul.innerHTML = THANKS_NAMES.map((n) => `<li>${esc(n)}</li>`).join('');
   }
-  renderThanks();
 
-  async function openSettings() {
-    renderThanks();
-    const m = $('#settings');
-    if (!settingsScreenOpen && window.szOpenScreen) {
-      settingsScreenOpen = true;
-      window.szOpenScreen(
-        'settings',
-        function () {
-          const el = $('#settings');
-          if (el) el.hidden = false;
-          document.body.style.overflow = 'hidden';
-        },
-        hideSettings
-      );
+  function fmtWhen(ts) {
+    if (!ts) return '–';
+    const d = new Date(ts);
+    const p = (n) => String(n).padStart(2, '0');
+    return `${d.getMonth() + 1}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
+  }
+
+  function renderFreshness(updatedAt) {
+    const stale = !updatedAt || Date.now() - updatedAt > 12 * 3600 * 1000;
+    const text = updatedAt ? `数据更新于 ${fmtWhen(updatedAt)}（${timeAgo(updatedAt)}）` : '数据更新时间未知';
+    const a = $('#data-freshness');
+    if (a) {
+      a.textContent = text;
+      a.className = stale ? 'hint warn' : '';
     }
-    m.hidden = false;
-    document.body.style.overflow = 'hidden';
+    const b = $('#me-data-status');
+    if (b) {
+      b.textContent = text + (stale ? ' —— 超过 12 小时没更新了' : '');
+      b.className = 'hint' + (stale ? ' warn' : '');
+    }
+  }
+
+  function fmtStorage(n) {
+    n = Number(n) || 0;
+    if (n <= 0) return '0 KB';
+    if (n >= 1048576) return (n / 1048576).toFixed(2) + ' MB';
+    return Math.round(n / 1024) + ' KB';
+  }
+
+  function localStorageUsage() {
+    let total = 0;
+    const d = { detail: 0, report: 0, other: 0 };
+    try {
+      for (let i = 0; i < localStorage.length; i++) {
+        const k = localStorage.key(i) || '';
+        const v = localStorage.getItem(k) || '';
+        const n = (k.length + v.length) * 2;
+        total += n;
+        if (k.indexOf('steam-lows.titleZh:') === 0 || k.indexOf('steam-lows.descZh:') === 0 ||
+            k.indexOf('steam-lows.tagzh') === 0 || k.indexOf('steam-lows.steam:') === 0 ||
+            k.indexOf('steam-lows.steamdesc:') === 0 || k.indexOf('steam-lows.vn:') === 0 ||
+            k.indexOf('steam-lows.brand:') === 0 || k.indexOf('steam-lows.producerId:') === 0) d.detail += n;
+        else if (k.indexOf('steam-lows.weekly:') === 0 || k.indexOf('steam-lows.collab:') === 0) d.report += n;
+        else d.other += n;
+      }
+    } catch (e) {}
+    return { total, d };
+  }
+
+  async function loadMeStorage() {
+    const box = $('#me-storage');
+    if (!box) return;
+    const u = localStorageUsage();
+    let line = `本地记录约 ${fmtStorage(u.total)}（翻译/详情缓存 ${fmtStorage(u.d.detail)}，报告缓存 ${fmtStorage(u.d.report)}，其它 ${fmtStorage(u.d.other)}）`;
+    try {
+      if (navigator.storage && navigator.storage.estimate) {
+        const est = await navigator.storage.estimate();
+        if (est && est.usage != null) line += ` · 应用缓存约 ${fmtStorage(est.usage)}`;
+      }
+    } catch (e) {}
+    box.textContent = line;
+  }
+
+  function clearAppCache() {
+    const prefixes = [
+      'steam-lows.titleZh:', 'steam-lows.descZh:', 'steam-lows.tagzh', 'steam-lows.steam:',
+      'steam-lows.steamdesc:', 'steam-lows.vn:', 'steam-lows.brand:', 'steam-lows.producerId:',
+      'steam-lows.weekly:', 'steam-lows.collab:',
+    ];
+    let n = 0;
+    try {
+      const keys = [];
+      for (let i = 0; i < localStorage.length; i++) {
+        const k = localStorage.key(i) || '';
+        if (prefixes.some((p) => k.indexOf(p) === 0)) keys.push(k);
+      }
+      keys.forEach((k) => { localStorage.removeItem(k); n++; });
+    } catch (e) {}
+    try {
+      if ('caches' in window) caches.keys().then((ks) => Promise.all(ks.map((k) => caches.delete(k)))).catch(() => {});
+    } catch (e) {}
+    toast(`已清理 ${n} 项缓存`);
+    loadMeStorage();
+  }
+
+  function clearDlRecords() {
+    try {
+      localStorage.removeItem('steam-lows.dlLog');
+      localStorage.removeItem('steam-lows.dlPending');
+    } catch (e) {}
+    toast('已清空本地下载记录（下载的文件没删）');
+    loadMeStorage();
+  }
+
+  async function loadMe() {
+    renderThanks();
+    try {
+      const w = $('#me-wifi-only');
+      if (w) w.checked = localStorage.getItem(LS_WIFI) === '1';
+      const s = $('#me-data-saver');
+      if (s) s.checked = localStorage.getItem(LS_SAVER) === '1';
+    } catch (e) {}
+    renderFreshness(S.state && S.state.updatedAt);
+    loadMeStorage();
     try {
       const c = await api('/api/config');
-      $('#itad-key').value = '';
-      $('#itad-key').placeholder = c.itadKey ? '已保存（***），重新粘贴可覆盖' : '粘贴 key（留空 = 只用本地档案）';
-      $('#itad-country').value = (c.itadCountry || c.cc || 'cn').toLowerCase();
-      $('#settings-status').textContent = c.itad && c.itad.hasKey
+      const keyEl = $('#itad-key');
+      if (keyEl) {
+        keyEl.value = '';
+        keyEl.placeholder = c.itadKey ? '已保存（***），重新粘贴可覆盖' : '粘贴 key（留空 = 只用本地档案）';
+      }
+      const cty = $('#itad-country');
+      if (cty) cty.value = (c.itadCountry || c.cc || 'cn').toLowerCase();
+      const st = $('#settings-status');
+      if (st) st.textContent = c.itad && c.itad.hasKey
         ? `已启用 ITAD · 地区 ${(c.itad.country || '').toUpperCase()} · 已拿到 ${c.itad.gamesWithLow || 0} 款游戏的权威史低`
         : '还没启用 ITAD。填 key 保存后，打开游戏详情或在下面点「补一轮史低」即可生效。';
     } catch (e) {
-      $('#settings-status').textContent = '读取设置失败：' + e.message;
+      const st = $('#settings-status');
+      if (st) st.textContent = '读取设置失败：' + e.message;
     }
   }
-
-  function closeSettings() {
-    if (window.szCloseScreen && window.szCloseScreen('settings')) return;
-    hideSettings();
-  }
+  window.szMeShow = loadMe;
 
   async function saveSettings() {
     const key = $('#itad-key').value.trim();
@@ -1055,16 +1139,35 @@ let brandJobs = 0;
     $('#modal').addEventListener('click', (e) => {
       if (e.target.closest('[data-close]')) closeDetail();
     });
-    $('#settings').addEventListener('click', (e) => {
-      if (e.target.closest('[data-close-settings]')) closeSettings();
-    });
-    $('#btn-settings').addEventListener('click', openSettings);
     $('#settings-save').addEventListener('click', saveSettings);
     $('#settings-enrich').addEventListener('click', enrichBatch);
+    const wifiCb = $('#me-wifi-only');
+    if (wifiCb) {
+      wifiCb.addEventListener('change', () => {
+        try {
+          if (wifiCb.checked) localStorage.setItem(LS_WIFI, '1');
+          else localStorage.removeItem(LS_WIFI);
+        } catch (e) {}
+        toast('已保存，下次启动生效');
+      });
+    }
+    const saverCb = $('#me-data-saver');
+    if (saverCb) {
+      saverCb.addEventListener('change', () => {
+        try {
+          if (saverCb.checked) localStorage.setItem(LS_SAVER, '1');
+          else localStorage.removeItem(LS_SAVER);
+        } catch (e) {}
+        toast('已保存，下次启动生效');
+      });
+    }
+    const clearCacheBtn = $('#me-clear-cache');
+    if (clearCacheBtn) clearCacheBtn.addEventListener('click', clearAppCache);
+    const clearDlBtn = $('#me-clear-dl');
+    if (clearDlBtn) clearDlBtn.addEventListener('click', clearDlRecords);
     document.addEventListener('keydown', (e) => {
       if (e.key === 'Escape') {
-        if (!$('#settings').hidden) closeSettings();
-        else if (!$('#modal').hidden) closeDetail();
+        if (!$('#modal').hidden) closeDetail();
       }
     });
 

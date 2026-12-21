@@ -1007,14 +1007,25 @@ select#sort {
   }
 }
 
-.mode-switch {
+/* 底部导航：工具箱 / Galgame / 我的 */
+.mode-switch.bottom-nav {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 60;
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   gap: 6px;
-  padding: 8px 16px 0;
-  max-width: 1100px;
-  margin: 0 auto;
+  padding: 8px 12px calc(8px + env(safe-area-inset-bottom, 0px));
+  max-width: none;
+  margin: 0;
+  background: rgba(10, 14, 19, .94);
+  backdrop-filter: blur(14px);
+  border-top: 1px solid var(--line);
 }
+.bottom-nav .mode-btn { padding: 10px 8px; }
+body { padding-bottom: calc(60px + env(safe-area-inset-bottom, 0px)); }
 
 .mode-btn {
   flex: 1 1 0;
@@ -2265,6 +2276,77 @@ button.gal-genre:active { background: rgba(255, 210, 120, 0.22); }
   font-size: 13px;
   line-height: 1.8;
 }
+/* 「我的」页 */
+.me-card {
+  max-width: 760px;
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 18px 18px 20px;
+  margin: 8px 0 20px;
+}
+.me-card h3 { margin: 0 0 8px; font-size: 16px; }
+.me-toggle {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 13px;
+  padding: 6px 0;
+  cursor: pointer;
+}
+.me-toggle input { width: 18px; height: 18px; accent-color: var(--accent); }
+#me-clear-cache, #me-clear-dl { min-width: 110px; }
+
+/* 作品库：我的清单 */
+.gal-list-btns .btn { padding: 5px 12px; font-size: 12.5px; }
+.gal-stars { margin-top: 8px; font-size: 12.5px; color: var(--muted); }
+.gal-star {
+  border: 0;
+  background: transparent;
+  color: #44566a;
+  font-size: 19px;
+  line-height: 1;
+  padding: 0 2px;
+  cursor: pointer;
+}
+.gal-star.on { color: #ffd479; }
+.gal-mylist {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+  gap: 8px;
+  margin-top: 8px;
+}
+.gal-mylist-item {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  padding: 6px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--bg-soft);
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+  font: inherit;
+  min-width: 0;
+}
+.gal-mylist-item:hover { border-color: #35506a; }
+.gal-mylist-item img, .gal-mylist-noimg {
+  width: 46px;
+  height: 56px;
+  object-fit: cover;
+  border-radius: 6px;
+  flex: none;
+  background: rgba(255, 255, 255, .06);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--muted);
+}
+.gal-mylist-body { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.gal-mylist-body b { font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gal-mylist-body small { font-size: 11px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gal-mylist-body i { font-style: normal; font-size: 11px; color: #ffd479; }
 /* 下载源一行（一起萌：直链 / 网盘 + 提取码） */
 .gal-file-sub {
   padding-left: 22px;

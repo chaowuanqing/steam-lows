@@ -18,6 +18,29 @@
   var DATA_BASE = (IN_APP || location.hostname === 'app.local') ? REMOTE_BASE : './';
   // 周报要用绝对地址去 Pages 拉 data/weekly.json（GitHub Pages 带 CORS *）
   try { window.szDataBase = DATA_BASE; } catch (e) {}
+
+  // 「我的」页里的数据更新开关（localStorage，启动时读）
+  function lsOn(k) {
+    try { return localStorage.getItem(k) === '1'; } catch (e) { return false; }
+  }
+  function fallbackWifi() {
+    try {
+      var c = navigator.connection || navigator.mozConnection || navigator.webkitConnection;
+      if (!c) return true;
+      if (c.type) return c.type === 'wifi' || c.type === 'ethernet';
+      return true;  // effectiveType 在 Wi-Fi 下也常是 4g，区分不了，不拦
+    } catch (e) { return true; }
+  }
+  function checkWifi(cb) {
+    try {
+      var p = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.ScreenLingo;
+      if (p && p.isWifi) {
+        p.isWifi().then(function (r) { cb(!(r && r.wifi === false)); }).catch(function () { cb(fallbackWifi()); });
+        return;
+      }
+    } catch (e) {}
+    cb(fallbackWifi());
+  }
   var RANK = { newLow: 0, tieLow: 1, nearLow: 2, first: 3, normal: 4 };
   var WEEK = 7 * 86400000;
 
@@ -421,8 +444,6 @@
         btn.title = '静态版：数据由 GitHub Actions 每 6 小时更新一次';
         btn.innerHTML = '<span class="dot"></span>自动更新';
       }
-      var settings = document.getElementById('btn-settings');
-      if (settings) settings.style.display = 'none';
       var exportBtn = document.getElementById('btn-export');
       if (exportBtn) exportBtn.style.display = 'none';
     } catch (e) {}
@@ -450,8 +471,8 @@
     return fullPromise;
   }
 
-  function loadFast() {
-    return fetch(DATA_BASE + 'data/deals.json', { cache: 'default' })
+  function loadFast(cacheMode) {
+    return fetch(DATA_BASE + 'data/deals.json', { cache: cacheMode || 'default' })
       .then(function (r) {
         if (!r.ok) throw new Error('HTTP ' + r.status);
         return r.json();
@@ -462,24 +483,39 @@
   }
 
   // 先把快数据装上，再在后台补全量
+  // 数据更新策略（在「我的」页里切换，下次启动生效）：
+  //   - 仅 Wi-Fi 自动更新：当前不是 Wi-Fi 时，快数据用缓存，不自动拉全量
+  //   - 省流量模式：永远不自动拉全量，等用户搜索 / 进作品库时再按需加载
   function bootStatic(resolve) {
-    return loadFast().then(function (fast) {
-      if (fast && fast.items && fast.items.length) {
-        DATA = fast;
-        DATA.partial = true;
-        mode = 'static';
-        resolve('static');
-        markStaticUiSoon(0);
-        try { window.dispatchEvent(new Event('static-ready')); } catch (e) {}
-        ensureFull();
-        return;
-      }
-      // 没有快数据（老版本产物）→ 老老实实等全量
-      return ensureFull().then(function () {
-        mode = 'static';
-        resolve('static');
-        markStaticUiSoon(0);
-        try { window.dispatchEvent(new Event('static-ready')); } catch (e) {}
+    var wifiOnly = lsOn('steam-lows.wifiOnly');
+    var saver = lsOn('steam-lows.dataSaver');
+    return new Promise(function (done) {
+      if (!wifiOnly || saver) done(true);
+      else checkWifi(done);
+    }).then(function (isWifi) {
+      var mobile = wifiOnly && !isWifi;
+      var allowFull = !saver && !mobile;
+      return loadFast(mobile ? 'force-cache' : 'default').then(function (fast) {
+        if (fast && fast.items && fast.items.length) {
+          DATA = fast;
+          DATA.partial = true;
+          mode = 'static';
+          resolve('static');
+          markStaticUiSoon(0);
+          try { window.dispatchEvent(new Event('static-ready')); } catch (e) {}
+          if (allowFull) ensureFull();
+          else {
+            try { window.dispatchEvent(new Event('data-saver-on')); } catch (e) {}
+          }
+          return;
+        }
+        // 没有快数据（老版本产物）→ 老老实实等全量
+        return ensureFull().then(function () {
+          mode = 'static';
+          resolve('static');
+          markStaticUiSoon(0);
+          try { window.dispatchEvent(new Event('static-ready')); } catch (e) {}
+        });
       });
     });
   }

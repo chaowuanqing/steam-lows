@@ -18,7 +18,7 @@
 <link rel="apple-touch-icon" href="/icons/icon-192.png">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<link rel="stylesheet" href="/style.css?v=28">
+<link rel="stylesheet" href="/style.css?v=29">
 <script>
 /* 最早加载：把 JS 报错记下来，自检面板能直接看到（排查白屏/点了没反应用） */
 (function () {
@@ -71,18 +71,12 @@
       </div>
     </div>
     <div class="top-actions">
-      <button class="btn ghost" id="btn-settings" title="设置（史低数据源）">⚙</button>
       <button class="btn ghost" id="btn-export" title="导出 CSV">导出</button>
       <button class="btn primary" id="btn-refresh"><span class="dot"></span>刷新</button>
     </div>
   </div>
   <div class="progress"><div class="progress-bar" id="progress-bar"></div></div>
 </header>
-
-<nav class="mode-switch" id="mode-switch">
-  <button class="mode-btn active" data-mode="tools">工具箱</button>
-  <button class="mode-btn" data-mode="galgame">Galgame</button>
-</nav>
 
 <div class="update-bar" id="update-bar" hidden></div>
 
@@ -310,6 +304,7 @@
     <div class="gal-brand-bar">
       <button class="btn ghost" id="gal-brand-toggle" type="button">会社一览</button>
       <button class="btn ghost" id="gal-genre-toggle" type="button">类型一览</button>
+      <button class="btn ghost" id="gal-mylist-toggle" type="button">我的清单</button>
       <span class="hint">不用搜作品 —— 直接按会社翻全部作品</span>
     </div>
     <div class="gal-brand-panel" id="gal-brand-panel" hidden></div>
@@ -330,6 +325,59 @@
 
   </section>
 
+  <section class="tr-page" id="me-page" hidden>
+    <h2 class="tr-title">我的</h2>
+    <p class="tr-sub">设置、数据更新、缓存清理。</p>
+
+    <div class="me-card">
+      <h3>设置</h3>
+      <h4 class="settings-h4">史低数据源</h4>
+      <p class="hint">
+        本机档案只能从今天开始攒。想立刻看到<strong>真·历史最低</strong>，填一个
+        <a href="https://isthereanydeal.com/apps/my/" target="_blank" rel="noopener">IsThereAnyDeal</a> 的免费 API key
+        （注册 → 创建 app → 复制 key），我会按国区、Steam 商店查它记录的历史最低价。
+      </p>
+      <label class="field">
+        <span>ITAD API Key</span>
+        <input id="itad-key" type="text" placeholder="粘贴 key（留空 = 只用本地档案）" autocomplete="off" spellcheck="false">
+      </label>
+      <label class="field">
+        <span>地区（决定币种）</span>
+        <select id="itad-country">
+          <option value="cn">中国 / CNY</option>
+          <option value="us">美国 / USD</option>
+          <option value="hk">香港 / HKD</option>
+          <option value="tw">台湾 / TWD</option>
+          <option value="jp">日本 / JPY</option>
+          <option value="gb">英国 / GBP</option>
+          <option value="de">德国 / EUR</option>
+        </select>
+      </label>
+      <div class="settings-actions">
+        <button class="btn primary" id="settings-save">保存</button>
+        <button class="btn" id="settings-enrich">补一轮史低（当前榜单前 60）</button>
+      </div>
+      <p class="hint" id="settings-status"></p>
+
+      <h4 class="settings-h4">数据更新</h4>
+      <label class="me-toggle"><input type="checkbox" id="me-wifi-only"><span>仅 Wi-Fi 自动更新数据</span></label>
+      <p class="hint">在流量下不自动拉新数据，先用已有缓存；手动搜索 / 打开作品库时仍会加载完整数据。下次启动生效。</p>
+      <label class="me-toggle"><input type="checkbox" id="me-data-saver"><span>省流量模式</span></label>
+      <p class="hint">启动时只拉首屏数据（很小），搜索、进作品库或活动时再按需加载完整数据。下次启动生效。</p>
+      <p class="hint" id="me-data-status">数据更新时间：读取中…</p>
+
+      <h4 class="settings-h4">存储占用</h4>
+      <p class="hint" id="me-storage">读取中…</p>
+      <div class="settings-actions">
+        <button class="btn" id="me-clear-cache" type="button">清理缓存</button>
+        <button class="btn" id="me-clear-dl" type="button">清空下载记录</button>
+      </div>
+      <p class="hint" id="me-storage-status"></p>
+
+      <h4 class="settings-h4">测试致谢名单</h4>
+      <ul class="thanks-list" id="thanks-list"></ul>
+    </div>
+  </section>
 
 </main>
 
@@ -370,48 +418,10 @@
   </div>
 </div>
 
-<div class="modal" id="settings" hidden>
-  <div class="modal-backdrop" data-close-settings></div>
-  <div class="modal-card settings-card" role="dialog" aria-modal="true" aria-label="设置">
-    <button class="modal-close" data-close-settings aria-label="关闭">×</button>
-    <div class="settings-body">
-      <h3>设置</h3>
-      <h4 class="settings-h4">史低数据源</h4>
-      <p class="hint">
-        本机档案只能从今天开始攒。想立刻看到<strong>真·历史最低</strong>，填一个
-        <a href="https://isthereanydeal.com/apps/my/" target="_blank" rel="noopener">IsThereAnyDeal</a> 的免费 API key
-        （注册 → 创建 app → 复制 key），我会按国区、Steam 商店查它记录的历史最低价。
-      </p>
-      <label class="field">
-        <span>ITAD API Key</span>
-        <input id="itad-key" type="text" placeholder="粘贴 key（留空 = 只用本地档案）" autocomplete="off" spellcheck="false">
-      </label>
-      <label class="field">
-        <span>地区（决定币种）</span>
-        <select id="itad-country">
-          <option value="cn">中国 / CNY</option>
-          <option value="us">美国 / USD</option>
-          <option value="hk">香港 / HKD</option>
-          <option value="tw">台湾 / TWD</option>
-          <option value="jp">日本 / JPY</option>
-          <option value="gb">英国 / GBP</option>
-          <option value="de">德国 / EUR</option>
-        </select>
-      </label>
-      <div class="settings-actions">
-        <button class="btn primary" id="settings-save">保存</button>
-        <button class="btn" id="settings-enrich">补一轮史低（当前榜单前 60）</button>
-      </div>
-      <p class="hint" id="settings-status"></p>
-      <h4 class="settings-h4">测试致谢名单</h4>
-      <ul class="thanks-list" id="thanks-list"></ul>
-    </div>
-  </div>
-</div>
-
 <footer class="foot">
   <p>数据来自 Steam 商店公开特惠接口 +（可选）IsThereAnyDeal API，每 <span id="foot-hours">12</span> 小时自动刷新一次。
      史低判定基于本地价格档案（<span id="foot-first">–</span> 起），档案越久越准。</p>
+  <p class="muted"><span id="data-freshness">数据更新于 –</span></p>
   <p class="muted" id="foot-lan"></p>
   <img id="foot-qr" hidden alt="手机访问二维码" style="width:140px;height:140px;border-radius:10px;margin:10px 0 0;background:#fff;padding:6px">
   <p class="muted">穗织工坊 <b>v1.00.00</b> · 手机与电脑同一个 WiFi 时，用上面这个局域网地址访问即可；可「添加到主屏幕」。</p>
@@ -420,15 +430,21 @@
 
 
 
+<nav class="mode-switch bottom-nav" id="mode-switch">
+  <button class="mode-btn active" data-mode="tools">工具箱</button>
+  <button class="mode-btn" data-mode="galgame">Galgame</button>
+  <button class="mode-btn" data-mode="me">我的</button>
+</nav>
+
 <script src="/splash.js?v=2"></script>
 <script src="/query.js?v=2"></script>
-<script src="/app.js?v=22"></script>
+<script src="/app.js?v=23"></script>
 <script src="/translate-ui.js?v=1"></script>
-<script src="/galgame-ui.js?v=14"></script>
+<script src="/galgame-ui.js?v=15"></script>
 <script src="/selftest.js?v=2"></script>
   <script src="/report-ui.js?v=5"></script>
   <script src="/file-ui.js?v=6"></script>
-  <script src="/dl-ui.js?v=11"></script>
+  <script src="/dl-ui.js?v=12"></script>
 <script src="/update-check.js?v=1"></script>
 </body>
 </html>
