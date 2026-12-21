@@ -1001,6 +1001,9 @@ let brandJobs = 0;
     if (window.szPlaysRender) {
       try { window.szPlaysRender(); } catch (e) {}
     }
+    if (window.szAccRefresh) {
+      try { window.szAccRefresh(); } catch (e) {}
+    }
     try {
       const c = await api('/api/config');
       const keyEl = $('#itad-key');

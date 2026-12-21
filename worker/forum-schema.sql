@@ -31,8 +31,15 @@ CREATE TABLE IF NOT EXISTS forum_replies (
   media TEXT NOT NULL DEFAULT '[]',
   status TEXT NOT NULL DEFAULT 'published',
   mod_flags TEXT NOT NULL DEFAULT '',
-  created_at INTEGER NOT NULL
+  created_at INTEGER NOT NULL,
+  reply_to_id INTEGER NOT NULL DEFAULT 0,
+  reply_to_name TEXT NOT NULL DEFAULT '',
+  reply_to_snippet TEXT NOT NULL DEFAULT ''
 );
+-- 已有库迁移（2026-12-22 楼中楼回复）：
+-- ALTER TABLE forum_replies ADD COLUMN reply_to_id INTEGER NOT NULL DEFAULT 0;
+-- ALTER TABLE forum_replies ADD COLUMN reply_to_name TEXT NOT NULL DEFAULT '';
+-- ALTER TABLE forum_replies ADD COLUMN reply_to_snippet TEXT NOT NULL DEFAULT '';
 
 CREATE TABLE IF NOT EXISTS forum_words (
   id INTEGER PRIMARY KEY AUTOINCREMENT,

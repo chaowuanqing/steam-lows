@@ -1,4 +1,4 @@
-/* 论坛页（/api/forum/*）：发帖/回帖/图片视频/举报/审核后台/申诉 */
+/* 论坛页（/api/forum/*）：发帖/回帖/回复回复/图片视频/举报/审核后台/申诉 */
 (function () {
   'use strict';
   var API = 'https://suizhi-relay.pages.dev';
@@ -10,7 +10,7 @@
     tab: 'all', page: 1, items: [], total: 0, loading: false,
     view: 'list', postId: 0, post: null, replies: [],
     me: null, role: 'user', loggedIn: false, notices: [], pendingCount: 0, reportCount: 0,
-    files: [], report: null, composeCat: 'chat', replyPostId: 0,
+    files: [], report: null, composeCat: 'chat', replyTo: null,
   };
   var $ = function (s) { return document.querySelector(s); };
   function esc(s) {
@@ -26,7 +26,9 @@
     if (d < 86400000) return Math.floor(d / 3600000) + ' 小时前';
     if (d < 30 * 86400000) return Math.floor(d / 86400000) + ' 天前';
     var x = new Date(ts);
-    return (x.getMonth() + 1) + '-' + x.getDate();
+    var y = new Date();
+    if (x.getFullYear() === y.getFullYear()) return (x.getMonth() + 1) + '-' + x.getDate();
+    return x.getFullYear() + '-' + (x.getMonth() + 1) + '-' + x.getDate();
   }
   function getAcc() {
     try { var o = JSON.parse(localStorage.getItem('steam-lows.account') || 'null'); return o && o.token ? o : null; } catch (e) { return null; }
@@ -66,16 +68,18 @@
   function avatarHTML(a) {
     if (!a) return '';
     if (a.avatar) return '<img class="forum-avatar" src="' + esc(a.avatar) + '" alt="">';
-    return '<span class="forum-avatar forum-avatar-empty">' + esc(String(authorName(a)).slice(0, 1)) + '</span>';
+    return '<span class="forum-avatar forum-avatar-empty">' + esc(String(authorName(a)).slice(0, 1).toUpperCase()) + '</span>';
   }
+  /* 图片用按钮包起来，点开走站内看图器（不跳外链、不变大图撑破版面） */
   function mediaHTML(media) {
     if (!media || !media.length) return '';
     var imgs = media.filter(function (m) { return m.type !== 'video'; });
     var vids = media.filter(function (m) { return m.type === 'video'; });
     var h = '';
     if (imgs.length) {
-      h += '<div class="forum-media-grid">' + imgs.map(function (m) {
-        return '<a href="' + esc(m.url) + '" target="_blank" rel="noopener"><img loading="lazy" src="' + esc(m.url) + '" alt=""></a>';
+      h += '<div class="forum-media-grid' + (imgs.length === 1 ? ' forum-media-single' : '') + '">' + imgs.map(function (m, i) {
+        return '<button class="forum-media-btn" type="button" data-fimg="' + i + '" aria-label="查看图片">' +
+          '<img loading="lazy" src="' + esc(m.url) + '" alt=""></button>';
       }).join('') + '</div>';
     }
     vids.forEach(function (m) {
@@ -89,18 +93,25 @@
   function renderTop() {
     var top = $('#forum-top');
     if (!top) return;
-    var h = '<div class="forum-tabs">';
+    var detail = state.view === 'detail';
+    top.hidden = detail;
+    var notice = $('#forum-notice');
+    if (notice) notice.hidden = detail;
+    if (detail) return;
+    var h = '<div class="forum-bar"><div class="forum-tabs">';
     CATS.forEach(function (c) {
       h += '<button class="btn ' + (state.view === 'list' && state.tab === c[0] ? 'primary' : 'ghost') + '" type="button" data-fcat="' + c[0] + '">' + c[1] + '</button>';
     });
+    h += '</div><div class="forum-bar-actions">';
+    if (state.loggedIn) h += '<button class="btn ghost" type="button" data-fact="profile">我的账号</button>';
     if (state.loggedIn) h += '<button class="btn ' + (state.view === 'mine' ? 'primary' : 'ghost') + '" type="button" data-fact="mine">我的发布</button>';
-    h += '<button class="btn ' + (state.view === 'compose' ? 'primary' : 'ghost') + '" type="button" data-fact="compose">发帖</button>';
+    h += '<button class="btn ' + (state.view === 'compose' ? 'primary' : 'ghost') + '" type="button" data-fact="compose">＋ 发帖</button>';
     if (canMod()) {
       var n = Number(state.pendingCount || 0) + Number(state.reportCount || 0);
       h += '<button class="btn ' + (state.view === 'admin' ? 'primary' : 'ghost') + '" type="button" data-fact="admin">审核后台' +
         (n > 0 ? ' <span class="forum-badge">' + n + '</span>' : '') + '</button>';
     }
-    h += '</div>';
+    h += '</div></div>';
     top.innerHTML = h;
   }
   function setNavBadge(n) {
@@ -129,6 +140,7 @@
       }).join('') + '</div>';
     }
     box.innerHTML = h;
+    if (state.view === 'detail') box.hidden = true;
   }
 
   async function loadMe() {
@@ -141,6 +153,13 @@
       state.pendingCount = Number(d.pendingCount || 0);
       state.reportCount = Number(d.reportCount || 0);
       setNavBadge(canMod() ? (state.pendingCount + state.reportCount) : 0);
+      // 同步「我的」页缓存的昵称/头像，管理员通过后不用重启也能看到
+      if (d.loggedIn && d.user) {
+        try {
+          var acc = getAcc();
+          if (acc && acc.token) { acc.user = d.user; localStorage.setItem('steam-lows.account', JSON.stringify(acc)); }
+        } catch (e) {}
+      }
     } catch (e) {
       state.loggedIn = false; state.role = 'user'; state.me = null;
       state.pendingCount = 0; state.reportCount = 0;
@@ -156,8 +175,15 @@
       state.role = d.role || 'user';
       state.pendingCount = Number(d.pendingCount || 0);
       state.reportCount = Number(d.reportCount || 0);
+      if (d.loggedIn && d.user) {
+        state.me = d.user;
+        try {
+          var acc = getAcc();
+          if (acc && acc.token) { acc.user = d.user; localStorage.setItem('steam-lows.account', JSON.stringify(acc)); }
+        } catch (e) {}
+      }
       setNavBadge(canMod() ? (state.pendingCount + state.reportCount) : 0);
-      if (state.view === 'list') renderTop();
+      if (state.view !== 'detail') renderTop();
     } catch (e) {}
   }
   function cardHTML(p) {
@@ -170,20 +196,24 @@
       '<b class="forum-card-title">' + esc(p.title) + '</b></div>' +
       '<p class="forum-card-text">' + esc(p.content || '') + '</p>' +
       (imgs.length ? '<div class="forum-thumbs">' + imgs.map(function (m) { return '<img loading="lazy" src="' + esc(m.url) + '" alt="">'; }).join('') + (hasVid ? '<span class="forum-vid-tag">视频</span>' : '') + '</div>' : (hasVid ? '<span class="forum-vid-tag">视频</span>' : '')) +
-      '<div class="forum-card-meta">' + avatarHTML(p.author) + '<span>' + esc(authorName(p.author)) + roleBadge(p.author) + '</span><span>' + timeAgo(p.created_at) + '</span><span>' + (p.reply_count || 0) + ' 回复</span><span>' + (p.views || 0) + ' 浏览</span></div>' +
+      '<div class="forum-card-meta">' + avatarHTML(p.author) + '<span class="forum-author">' + esc(authorName(p.author)) + roleBadge(p.author) + '</span>' +
+      '<span class="forum-meta-dot">·</span><span>' + timeAgo(p.created_at) + '</span>' +
+      '<span class="forum-meta-dot">·</span><span>' + (p.reply_count || 0) + ' 回复</span><span class="forum-meta-dot">·</span><span>' + (p.views || 0) + ' 浏览</span></div>' +
       '</button>';
   }
   async function loadList(reset) {
     if (state.loading) return;
     state.loading = true;
-    if (reset) { state.page = 1; state.items = []; state.view = 'list'; }
+    if (reset) { state.page = 1; state.items = []; state.view = 'list'; state.report = null; state.replyTo = null; }
+    renderTop();
+    if (reset) $('#forum-body').innerHTML = '<p class="hint">读取帖子…</p>';
     try {
       var d = await api('/api/forum/posts?category=' + encodeURIComponent(state.tab) + '&page=' + state.page + '&limit=20');
       state.total = d.total || 0;
       state.items = reset ? d.items : state.items.concat(d.items);
       var body = $('#forum-body');
       if (!state.items.length) {
-        body.innerHTML = '<p class="hint">这个分类还没有帖子，点上面「发帖」来发第一条吧。</p>';
+        body.innerHTML = '<div class="forum-empty"><p class="hint">这个分类还没有帖子。</p><button class="btn primary" type="button" data-fact="compose">＋ 发第一条</button></div>';
       } else {
         body.innerHTML = '<div class="forum-list">' + state.items.map(cardHTML).join('') + '</div>' +
           (state.items.length < state.total ? '<button class="btn more" type="button" data-fact="more">加载更多（' + state.items.length + '/' + state.total + '）</button>' : '');
@@ -194,18 +224,34 @@
     } finally { state.loading = false; }
   }
 
+  function replyTargetHTML() {
+    var rt = state.replyTo;
+    if (!rt) return '';
+    return '<div class="forum-reply-target"><span>回复 <b>@' + esc(rt.name) + '</b></span>' +
+      '<button class="btn ghost" type="button" data-fact="reply-cancel">取消</button></div>';
+  }
+  function renderReplyTarget() {
+    var box = $('#forum-reply-target');
+    if (box) {
+      box.innerHTML = replyTargetHTML();
+      box.hidden = !state.replyTo;
+    }
+    var tx = $('#forum-reply-text');
+    if (tx) tx.placeholder = state.replyTo ? ('回复 @' + state.replyTo.name + '…（可加图片/视频）') : '写回复…（可加图片/视频）';
+  }
   function renderDetail() {
     var p = state.post;
     var body = $('#forum-body');
+    if (!body) return;
     if (!p) { body.innerHTML = ''; return; }
     var acc = getAcc();
     var mine = acc && acc.user && acc.user.serial === p.author.serial;
     var mod = canMod();
-    var h = '<button class="btn ghost" type="button" data-fact="back">← 返回列表</button>';
+    var h = '<div class="forum-detail-bar"><button class="btn ghost" type="button" data-fact="back">← 返回列表</button></div>';
     h += '<article class="forum-post">';
     h += '<div class="forum-post-head"><span class="forum-cat">' + esc(CATNAME[p.category] || p.category) + '</span>' + (p.pinned ? '<span class="forum-pin">置顶</span>' : '') + (p.locked ? '<span class="forum-pin">已锁</span>' : '') + (p.status !== 'published' ? '<span class="forum-pin">' + esc(p.status) + '</span>' : '') + '</div>';
-    h += '<h3>' + esc(p.title) + '</h3>';
-    h += '<div class="forum-card-meta">' + avatarHTML(p.author) + '<span>' + esc(authorName(p.author)) + roleBadge(p.author) + '</span><span>' + timeAgo(p.created_at) + '</span><span>' + (p.views || 0) + ' 浏览</span></div>';
+    h += '<h3 class="forum-post-title">' + esc(p.title) + '</h3>';
+    h += '<div class="forum-card-meta">' + avatarHTML(p.author) + '<span class="forum-author">' + esc(authorName(p.author)) + roleBadge(p.author) + '</span><span class="forum-meta-dot">·</span><span>' + timeAgo(p.created_at) + '</span><span class="forum-meta-dot">·</span><span>' + (p.views || 0) + ' 浏览</span></div>';
     h += '<div class="forum-text">' + contentHTML(p.content) + '</div>' + mediaHTML(p.media);
     h += '<div class="forum-actions">';
     if (state.loggedIn && !mine) h += '<button class="btn ghost" type="button" data-freport="post:' + p.id + '">举报</button>';
@@ -219,21 +265,33 @@
     if (state.report) h += reportBoxHTML();
     h += '</article>';
     h += '<h4 class="forum-replies-title">回复（' + state.replies.length + '）</h4>';
-    if (!state.replies.length) h += '<p class="hint">还没有回复。</p>';
+    if (!state.replies.length) h += '<p class="hint forum-no-reply">还没有回复，来抢沙发吧。</p>';
     state.replies.forEach(function (r) {
       var rMine = acc && acc.user && acc.user.serial === r.author.serial;
+      var rt = r.replyTo;
       h += '<div class="forum-reply" data-reply-id="' + r.id + '">' +
-        '<div class="forum-card-meta">' + avatarHTML(r.author) + '<span>' + esc(authorName(r.author)) + roleBadge(r.author) + '</span><span>' + timeAgo(r.created_at) + '</span>' + (r.status !== 'published' ? '<span class="forum-pin">' + esc(r.status) + '</span>' : '') + '</div>' +
+        '<div class="forum-reply-head">' + avatarHTML(r.author) + '<b class="forum-author">' + esc(authorName(r.author)) + '</b>' + roleBadge(r.author) +
+        '<span class="forum-meta-dot">·</span><span>' + timeAgo(r.created_at) + '</span>' +
+        (r.status !== 'published' ? '<span class="forum-pin">' + esc(r.status) + '</span>' : '') + '</div>' +
+        (rt ? '<div class="forum-reply-to">回复 <b>@' + esc(rt.name || ('用户 #' + rt.id)) + '</b>' + (rt.snippet ? '：<span>' + esc(rt.snippet) + '</span>' : '') + '</div>' : '') +
         '<div class="forum-text">' + contentHTML(r.content) + '</div>' + mediaHTML(r.media) +
-        '<div class="forum-actions">' + (state.loggedIn && !rMine ? '<button class="btn ghost" type="button" data-freport="reply:' + r.id + '">举报</button>' : '') + ((rMine || mod) ? '<button class="btn ghost" type="button" data-fdel="reply:' + r.id + '">删除</button>' : '') + (mod && r.status !== 'published' ? '<button class="btn ghost" type="button" data-fadm="reply:' + r.id + ':approve">通过</button>' : '') + '</div></div>';
+        '<div class="forum-actions">' +
+        (state.loggedIn && !p.locked && r.status === 'published' ? '<button class="btn ghost" type="button" data-freply="' + r.id + '">回复</button>' : '') +
+        (state.loggedIn && !rMine ? '<button class="btn ghost" type="button" data-freport="reply:' + r.id + '">举报</button>' : '') +
+        ((rMine || mod) ? '<button class="btn ghost" type="button" data-fdel="reply:' + r.id + '">删除</button>' : '') +
+        (mod && r.status !== 'published' ? '<button class="btn ghost" type="button" data-fadm="reply:' + r.id + ':approve">通过</button>' : '') + '</div></div>';
     });
     if (p.locked) h += '<p class="hint">这个帖子已锁定，不能回帖。</p>';
     else if (!state.loggedIn) h += '<p class="hint">登录后才能回帖。<button class="btn ghost" type="button" data-fact="gologin">去登录</button></p>';
-    else h += '<div class="forum-compose-box"><textarea id="forum-reply-text" maxlength="3000" placeholder="写回复…（可加图片/视频）"></textarea>' +
-      '<div class="forum-file-row"><input type="file" id="forum-reply-files" accept="image/*,video/*" multiple><span class="hint">图片≤5MB · 视频≤15MB · 最多 1 个视频</span></div>' +
+    else h += '<div class="forum-compose-box forum-reply-box" id="forum-reply-box">' +
+      '<div class="forum-reply-target" id="forum-reply-target" hidden></div>' +
+      '<textarea id="forum-reply-text" maxlength="3000" placeholder="写回复…（可加图片/视频）"></textarea>' +
+      '<div class="forum-file-row"><label class="forum-pick"><input type="file" id="forum-reply-files" accept="image/*,video/*" multiple><span>＋ 图片 / 视频</span></label><span class="hint">图片≤5MB · 视频≤15MB · 最多 1 个视频</span></div>' +
       '<div id="forum-reply-preview" class="forum-preview"></div>' +
-      '<div class="forum-actions"><button class="btn primary" type="button" data-fact="reply">回复</button></div></div>';
+      '<div class="forum-actions"><button class="btn primary" type="button" data-fact="reply">发表回复</button></div></div>';
+    if (state.replyTo && !state.replies.some(function (x) { return x.id === state.replyTo.id; })) state.replyTo = null;
     body.innerHTML = h;
+    renderReplyTarget();
     renderPreviews('#forum-reply-preview');
   }
   function reportBoxHTML() {
@@ -242,12 +300,12 @@
       '<select id="forum-report-reason"><option>广告/引流</option><option>辱骂攻击</option><option>色情</option><option>政治敏感</option><option>诈骗</option><option>其他</option></select>' +
       '<button class="btn primary" type="button" data-fact="report-do">确认举报</button>' +
       '<button class="btn ghost" type="button" data-fact="report-cancel">取消</button>' +
-      '<p class="hint">被 3 个不同用户举报会自动隐藏，等管理员审核。</p></div>';
+      '<p class="hint">被 10 个不同用户举报会自动隐藏，等管理员审核。</p></div>';
   }
   async function openDetail(id, keep) {
     var changed = state.view !== 'detail' || state.postId !== id;
-    state.view = 'detail'; state.postId = id; state.report = null;
-    if (changed) state.files = [];
+    state.view = 'detail'; state.postId = id;
+    if (changed) { state.files = []; state.replyTo = null; state.report = null; }
     if (!keep) setMsg('');
     renderTop();
     $('#forum-body').innerHTML = '<p class="hint">读取帖子…</p>';
@@ -260,6 +318,117 @@
       state.view = 'list';
       loadList(true);
     }
+  }
+
+  /* ---------- 站内看图器 ---------- */
+  var viewer = { list: [], index: 0, scale: 1, x: 0, y: 0, pinchStart: 0, pinchScale: 1, pointers: {} };
+  function viewerEl() { return document.getElementById('forum-viewer'); }
+  function applyViewerTransform() {
+    var img = document.getElementById('forum-viewer-img');
+    if (img) img.style.transform = 'translate(' + viewer.x + 'px,' + viewer.y + 'px) scale(' + viewer.scale + ')';
+    var c = document.getElementById('forum-viewer-count');
+    if (c) c.textContent = viewer.list.length ? ((viewer.index + 1) + ' / ' + viewer.list.length) : '';
+    var prev = document.querySelector('[data-fvprev]');
+    var next = document.querySelector('[data-fvnext]');
+    if (prev) prev.hidden = viewer.list.length <= 1;
+    if (next) next.hidden = viewer.list.length <= 1;
+  }
+  function showViewerImage() {
+    var img = document.getElementById('forum-viewer-img');
+    if (!img) return;
+    viewer.scale = 1; viewer.x = 0; viewer.y = 0; viewer.pointers = {}; viewer.pinchStart = 0;
+    img.src = viewer.list[viewer.index] || '';
+    img.style.transform = '';
+    applyViewerTransform();
+  }
+  function openViewer(list, index) {
+    if (!list || !list.length) return;
+    viewer.list = list; viewer.index = index || 0;
+    var el = viewerEl(); if (!el) return;
+    el.hidden = false;
+    document.body.classList.add('forum-viewer-open');
+    showViewerImage();
+  }
+  function closeViewer() {
+    var el = viewerEl(); if (el) el.hidden = true;
+    document.body.classList.remove('forum-viewer-open');
+    var img = document.getElementById('forum-viewer-img'); if (img) img.removeAttribute('src');
+  }
+  function viewerNav(d) {
+    if (viewer.list.length < 2) return;
+    viewer.index = (viewer.index + d + viewer.list.length) % viewer.list.length;
+    showViewerImage();
+  }
+  function viewerZoom(f) {
+    viewer.scale = Math.max(1, Math.min(5, viewer.scale * f));
+    if (viewer.scale === 1) { viewer.x = 0; viewer.y = 0; }
+    applyViewerTransform();
+  }
+  function bindViewer() {
+    var el = viewerEl();
+    if (!el) return;
+    el.addEventListener('click', function (e) {
+      var t = e.target;
+      if (t === el || (t.closest && t.closest('[data-fvclose]'))) { closeViewer(); return; }
+      if (t.closest && t.closest('[data-fvprev]')) { viewerNav(-1); return; }
+      if (t.closest && t.closest('[data-fvnext]')) { viewerNav(1); return; }
+      if (t.closest && t.closest('[data-fvzoomin]')) { viewerZoom(1.4); return; }
+      if (t.closest && t.closest('[data-fvzoomout]')) { viewerZoom(1 / 1.4); return; }
+      if (t.closest && t.closest('[data-fvreset]')) { viewer.scale = 1; viewer.x = 0; viewer.y = 0; applyViewerTransform(); return; }
+    });
+    var img = document.getElementById('forum-viewer-img');
+    if (!img) return;
+    img.addEventListener('dblclick', function () {
+      if (viewer.scale > 1) { viewer.scale = 1; viewer.x = 0; viewer.y = 0; }
+      else { viewer.scale = 2; }
+      applyViewerTransform();
+    });
+    function dist() {
+      var k = Object.keys(viewer.pointers);
+      if (k.length < 2) return 0;
+      var a = viewer.pointers[k[0]], b = viewer.pointers[k[1]];
+      return Math.sqrt(Math.pow(a.x - b.x, 2) + Math.pow(a.y - b.y, 2));
+    }
+    img.addEventListener('pointerdown', function (e) {
+      viewer.pointers[e.pointerId] = { x: e.clientX, y: e.clientY };
+      try { img.setPointerCapture(e.pointerId); } catch (er) {}
+      if (Object.keys(viewer.pointers).length === 2) { viewer.pinchStart = dist(); viewer.pinchScale = viewer.scale; }
+      e.preventDefault();
+    });
+    img.addEventListener('pointermove', function (e) {
+      if (!viewer.pointers[e.pointerId]) return;
+      var prev = viewer.pointers[e.pointerId];
+      var dx = e.clientX - prev.x, dy = e.clientY - prev.y;
+      viewer.pointers[e.pointerId] = { x: e.clientX, y: e.clientY };
+      var n = Object.keys(viewer.pointers).length;
+      if (n === 2 && viewer.pinchStart) {
+        var d = dist();
+        if (d > 0) {
+          viewer.scale = Math.max(1, Math.min(5, viewer.pinchScale * (d / viewer.pinchStart)));
+          if (viewer.scale === 1) { viewer.x = 0; viewer.y = 0; }
+          applyViewerTransform();
+        }
+      } else if (n === 1 && viewer.scale > 1) {
+        viewer.x += dx; viewer.y += dy;
+        applyViewerTransform();
+      }
+    });
+    function up(e) {
+      delete viewer.pointers[e.pointerId];
+      if (Object.keys(viewer.pointers).length < 2) viewer.pinchStart = 0;
+    }
+    img.addEventListener('pointerup', up);
+    img.addEventListener('pointercancel', up);
+    img.addEventListener('wheel', function (e) {
+      e.preventDefault();
+      viewerZoom(e.deltaY < 0 ? 1.15 : 1 / 1.15);
+    }, { passive: false });
+    document.addEventListener('keydown', function (e) {
+      if (el.hidden) return;
+      if (e.key === 'Escape') closeViewer();
+      else if (e.key === 'ArrowLeft') viewerNav(-1);
+      else if (e.key === 'ArrowRight') viewerNav(1);
+    });
   }
 
   /* ---------- 发帖 / 文件预览 ---------- */
@@ -350,6 +519,7 @@
       d.replies.forEach(function (r) {
         h += '<div class="forum-admin-item"><div class="forum-card-meta"><span class="forum-cat">' + esc(r.postTitle || '帖子已删除') + '</span>' +
           '<span class="forum-pin">' + statusLabel(r.status) + '</span><span>' + timeAgo(r.created_at) + '</span></div>' +
+          (r.replyToName ? '<div class="forum-reply-to">回复 <b>@' + esc(r.replyToName) + '</b></div>' : '') +
           '<div class="forum-text">' + contentHTML(r.content) + '</div>' + mediaHTML(r.media) +
           '<div class="forum-actions"><button class="btn ghost" type="button" data-fopen="' + r.postId + '">查看帖子</button>' +
           '<button class="btn ghost" type="button" data-fdel="reply:' + r.id + '">删除</button></div></div>';
@@ -363,6 +533,7 @@
 
   function renderCompose() {
     state.view = 'compose';
+    state.replyTo = null;
     renderTop();
     var body = $('#forum-body');
     if (!state.loggedIn) {
@@ -376,7 +547,7 @@
       '<label class="field"><span>分类</span><select id="forum-compose-cat">' + opts + '</select></label>' +
       '<label class="field"><span>标题（最多 80 字）</span><input id="forum-compose-title" type="text" maxlength="80" placeholder="标题"></label>' +
       '<label class="field"><span>内容（支持换行，最多 5000 字）</span><textarea id="forum-compose-text" maxlength="5000" placeholder="写点什么…"></textarea></label>' +
-      '<div class="forum-file-row"><input type="file" id="forum-compose-files" accept="image/*,video/*" multiple><span class="hint">图片≤5MB · 视频≤15MB · 最多 1 个视频 · 带链接/联系方式会先转审核</span></div>' +
+      '<div class="forum-file-row"><label class="forum-pick"><input type="file" id="forum-compose-files" accept="image/*,video/*" multiple><span>＋ 图片 / 视频</span></label><span class="hint">图片≤5MB · 视频≤15MB · 最多 1 个视频 · 带链接/联系方式会先转审核</span></div>' +
       '<div id="forum-compose-preview" class="forum-preview"></div>' +
       '<div class="forum-actions"><button class="btn primary" type="button" data-fact="submit-post">发布</button><button class="btn ghost" type="button" data-fact="back">取消</button></div>' +
       '<p class="hint">被禁言时只能在「申诉」区发帖；申诉帖需要管理员通过。</p></div>';
@@ -391,7 +562,8 @@
     var h = '<div class="forum-admin-item">';
     h += '<div class="forum-card-meta">' + avatarHTML(row.author) + '<span>' + esc(authorName(row.author)) + roleBadge(row.author) + '</span><span>' + timeAgo(row.created_at) + '</span>' +
       (reports ? '<span class="forum-pin">被举报 ' + reports + ' 次</span>' : '') + (row.modFlags ? '<span class="forum-pin">机审：' + esc(row.modFlags) + '</span>' : '') + '<span class="forum-pin">' + esc(row.status) + '</span></div>';
-    h += '<b>' + esc(title) + '</b><div class="forum-text">' + contentHTML(content) + '</div>' + mediaHTML(row.media);
+    h += '<b>' + esc(title) + '</b>' + (row.replyToName ? '<div class="forum-reply-to">回复 <b>@' + esc(row.replyToName) + '</b></div>' : '') +
+      '<div class="forum-text">' + contentHTML(content) + '</div>' + mediaHTML(row.media);
     h += '<div class="forum-actions">';
     h += '<button class="btn primary" type="button" data-fadm="' + kind + ':' + row.id + ':approve">通过/恢复</button>';
     h += '<button class="btn ghost" type="button" data-fadm="' + kind + ':' + row.id + ':hide">隐藏</button>';
@@ -412,7 +584,9 @@
       var logs = await api('/api/forum/admin/logs', 'GET');
       var words = await api('/api/forum/admin/words', 'GET');
       var h = '';
-      if (!q.pendingPosts.length && !q.pendingReplies.length && !q.reported.length) h += '<p class="hint">当前没有待审核或待处理举报。</p>';
+      if (!q.pendingPosts.length && !q.pendingReplies.length && !q.reported.length && !(q.pendingNames || []).length && !(q.pendingAvatars || []).length) {
+        h += '<p class="hint">当前没有待审核或待处理举报。</p>';
+      }
       h += '<h4 class="forum-replies-title">待审核帖子（' + q.pendingPosts.length + '）</h4>' + (q.pendingPosts.length ? q.pendingPosts.map(function (x) { return adminItemHTML('post', x, 0); }).join('') : '<p class="hint">无</p>');
       h += '<h4 class="forum-replies-title">待审核回复（' + q.pendingReplies.length + '）</h4>' + (q.pendingReplies.length ? q.pendingReplies.map(function (x) { return adminItemHTML('reply', x, 0); }).join('') : '<p class="hint">无</p>');
       h += '<h4 class="forum-replies-title">待审核昵称（' + ((q.pendingNames || []).length) + '）</h4>';
@@ -503,13 +677,23 @@
     } catch (e) { setMsg(e.message, true); }
   }
 
-  document.addEventListener('DOMContentLoaded', bind);
+  document.addEventListener('DOMContentLoaded', function () { bind(); bindViewer(); });
   function bind() {
     var page = $('#forum-page');
     if (!page) return;
     page.addEventListener('click', async function (e) {
       var t = e.target.closest ? e.target.closest('button, a') : null;
       if (!t) return;
+      // 看图
+      if (t.hasAttribute('data-fimg')) {
+        var grid = t.closest('.forum-media-grid');
+        if (grid) {
+          var urls = [];
+          Array.prototype.forEach.call(grid.querySelectorAll('img'), function (im) { urls.push(im.getAttribute('src')); });
+          openViewer(urls, Number(t.getAttribute('data-fimg')) || 0);
+        }
+        return;
+      }
       if (t.hasAttribute('data-fcat')) {
         state.tab = t.getAttribute('data-fcat'); state.report = null; state.view = 'list'; setMsg(''); renderTop(); loadList(true); return;
       }
@@ -517,9 +701,15 @@
       if (act === 'compose') { state.files = []; state.composeCat = 'chat'; setMsg(''); renderCompose(); return; }
       if (act === 'mine') { setMsg(''); renderMine(); return; }
       if (act === 'admin') { openAdmin(); return; }
-      if (act === 'back') { state.view = 'list'; state.report = null; setMsg(''); loadList(true); return; }
+      if (act === 'back') { state.view = 'list'; state.report = null; state.replyTo = null; setMsg(''); loadList(true); return; }
       if (act === 'gologin') { var mb = document.querySelector('.mode-btn[data-mode="me"]'); if (mb) mb.click(); return; }
+      if (act === 'profile') {
+        var mb2 = document.querySelector('.mode-btn[data-mode="me"]'); if (mb2) mb2.click();
+        var card = document.querySelector('#acc-card'); if (card && card.scrollIntoView) card.scrollIntoView({ block: 'start', behavior: 'smooth' });
+        return;
+      }
       if (act === 'more') { state.page++; loadList(false); return; }
+      if (act === 'reply-cancel') { state.replyTo = null; renderReplyTarget(); return; }
       if (act === 'report-cancel') { state.report = null; if (state.view === 'detail') openDetail(state.postId); return; }
       if (act === 'report-do') {
         if (!state.report) return;
@@ -541,8 +731,10 @@
         try {
           var media = state.files.length ? await uploadPicked() : [];
           setMsg('提交中…');
-          var d = await api('/api/forum/reply', 'POST', { postId: state.postId, content: content, media: media });
-          state.files = []; if (tx) tx.value = '';
+          var payload = { postId: state.postId, content: content, media: media };
+          if (state.replyTo) payload.replyTo = state.replyTo.id;
+          var d = await api('/api/forum/reply', 'POST', payload);
+          state.files = []; state.replyTo = null; if (tx) tx.value = '';
           var keepMsg = d.message || (d.status === 'pending' ? '回复已提交审核，通过后显示' : '已回复');
           await openDetail(state.postId, true);
           setMsg(keepMsg);
@@ -574,7 +766,7 @@
         var wk = (($('#forum-word-kind') || {}).value || 'block');
         if (!wi) { setMsg('先输入敏感词', true); return; }
         try {
-          var wd = await api('/api/forum/admin/words', 'POST', { action: 'add', word: wi, kind: wk });
+          await api('/api/forum/admin/words', 'POST', { action: 'add', word: wi, kind: wk });
           setMsg('已添加：' + wi);
           openAdmin();
         } catch (ex) { setMsg('添加失败：' + ex.message, true); }
@@ -611,6 +803,18 @@
         finally { t.disabled = false; }
         return;
       }
+      if (t.hasAttribute('data-freply')) {
+        var rid = Number(t.getAttribute('data-freply'));
+        var target = null;
+        for (var ri = 0; ri < state.replies.length; ri++) { if (state.replies[ri].id === rid) { target = state.replies[ri]; break; } }
+        if (target) {
+          state.replyTo = { id: target.id, name: authorName(target.author) };
+          renderReplyTarget();
+          var box = $('#forum-reply-box'); if (box && box.scrollIntoView) box.scrollIntoView({ block: 'center', behavior: 'smooth' });
+          var ta = $('#forum-reply-text'); if (ta) ta.focus();
+        }
+        return;
+      }
       if (t.hasAttribute('data-fopen')) { openDetail(Number(t.getAttribute('data-fopen'))); return; }
       if (t.hasAttribute('data-freport')) {
         var p = t.getAttribute('data-freport').split(':');
@@ -628,6 +832,7 @@
         var idx = Number(t.getAttribute('data-fremove'));
         state.files.splice(idx, 1);
         renderPreviews(state.view === 'detail' ? '#forum-reply-preview' : '#forum-compose-preview');
+        renderReplyTarget();
         return;
       }
     });

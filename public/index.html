@@ -18,7 +18,7 @@
 <link rel="apple-touch-icon" href="/icons/icon-192.png">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<link rel="stylesheet" href="/style.css?v=36">
+<link rel="stylesheet" href="/style.css?v=37">
 <script>
 /* 最早加载：把 JS 报错记下来，自检面板能直接看到（排查白屏/点了没反应用） */
 (function () {
@@ -53,7 +53,7 @@
     <p class="splash-sub">本软件由 <b>朝武安晴</b> 与 <b>丛鱼AI</b> 制作</p>
     <p class="splash-warn">切勿用于商务</p>
     <p class="splash-qq">有问题请加 QQ 群 <b>913371373</b> 询问</p>
-    <p class="splash-ver">v1.00.00</p>
+    <p class="splash-ver">v1.01.22</p>
     <div class="splash-bar"><i></i></div>
   </div>
   <p class="splash-skip">点击任意处继续</p>
@@ -66,7 +66,7 @@
         <img src="/icons/icon-192.png?v=2" alt="穗织工坊" width="42" height="42">
       </span>
       <div class="brand-text">
-        <h1>穗织工坊<small class="ver">v1.00.00</small></h1>
+        <h1>穗织工坊<small class="ver">v1.01.22</small></h1>
         <p id="subtitle">正在读取档案…</p>
       </div>
     </div>
@@ -295,7 +295,7 @@
       <button class="gsub" type="button" data-galsub="dl">下载</button>
     </nav>
     <h2 class="tr-title">Galgame 作品库</h2>
-    <p class="tr-sub">搜作品名 → 作品信息（VNDB）+ Steam 价格 + 下载入口。<span class="hint" id="sz-build" style="display:block;opacity:.55;font-size:11px">__SZ_BUILD__</span></p>
+    <p class="tr-sub">搜作品名 → 作品信息（VNDB）+ Steam 价格 + 下载入口。<span class="hint" id="sz-build" style="display:block;opacity:.55;font-size:11px">build 12-21 19:33</span></p>
 
     <div class="gal-search">
       <input id="gal-q" type="search" placeholder="千恋万花 / Senren Banka / v19073" autocomplete="off" spellcheck="false">
@@ -327,7 +327,7 @@
 
   <section class="tr-page" id="forum-page" hidden>
     <h2 class="tr-title">论坛</h2>
-    <p class="tr-sub">发帖 / 回帖 / 图片视频；帖子、回复、昵称、头像都要管理员审核，被举报 3 次会自动隐藏待审核。</p>
+    <p class="tr-sub">发帖 / 回帖 / 图片视频；帖子、回复、昵称、头像需管理员审核，被 10 个不同用户举报会自动隐藏待审核。</p>
     <div id="forum-top"></div>
     <div id="forum-notice"></div>
     <p class="hint" id="forum-msg"></p>
@@ -398,6 +398,7 @@
         <p class="hint" id="acc-name-msg"></p>
         <div class="settings-actions">
           <button class="btn primary" id="acc-save-name" type="button">保存昵称</button>
+          <button class="btn ghost" id="acc-name-cancel" type="button" hidden>撤回昵称申请</button>
           <button class="btn" id="acc-changepw-toggle" type="button">更改密码</button>
           <button class="btn" id="acc-card-open" type="button">保存账号密码图片</button>
           <button class="btn ghost" id="acc-logout" type="button">退出登录</button>
@@ -527,6 +528,19 @@
   <div class="brand-ov-body" id="brand-ov-list"></div>
 </div>
 
+<div class="forum-viewer" id="forum-viewer" hidden>
+  <button class="forum-viewer-close" type="button" data-fvclose aria-label="关闭">×</button>
+  <button class="forum-viewer-nav forum-viewer-prev" type="button" data-fvprev aria-label="上一张">‹</button>
+  <img id="forum-viewer-img" alt="">
+  <button class="forum-viewer-nav forum-viewer-next" type="button" data-fvnext aria-label="下一张">›</button>
+  <div class="forum-viewer-bar">
+    <span id="forum-viewer-count"></span>
+    <button type="button" data-fvzoomout>－</button>
+    <button type="button" data-fvzoomin>＋</button>
+    <button type="button" data-fvreset>还原</button>
+  </div>
+</div>
+
 <div class="modal" id="acc-avatar-crop" hidden>
   <div class="modal-backdrop" data-close-crop></div>
   <div class="modal-card" style="width:min(440px,100%)">
@@ -585,7 +599,7 @@
   <p class="muted"><span id="data-freshness">数据更新于 –</span></p>
   <p class="muted" id="foot-lan"></p>
   <img id="foot-qr" hidden alt="手机访问二维码" style="width:140px;height:140px;border-radius:10px;margin:10px 0 0;background:#fff;padding:6px">
-  <p class="muted">穗织工坊 <b>v1.00.00</b> · 手机与电脑同一个 WiFi 时，用上面这个局域网地址访问即可；可「添加到主屏幕」。</p>
+  <p class="muted">穗织工坊 <b>v1.01.22</b> · 手机与电脑同一个 WiFi 时，用上面这个局域网地址访问即可；可「添加到主屏幕」。</p>
 </footer>
 
 
@@ -600,15 +614,15 @@
 
 <script src="/splash.js?v=2"></script>
 <script src="/query.js?v=2"></script>
-<script src="/app.js?v=25"></script>
+<script src="/app.js?v=26"></script>
 <script src="/translate-ui.js?v=1"></script>
 <script src="/galgame-ui.js?v=17"></script>
 <script src="/selftest.js?v=2"></script>
   <script src="/report-ui.js?v=5"></script>
   <script src="/file-ui.js?v=6"></script>
   <script src="/dl-ui.js?v=13"></script>
-<script src="/forum-ui.js?v=3"></script>
-<script src="/account-ui.js?v=6"></script>
+<script src="/forum-ui.js?v=4"></script>
+<script src="/account-ui.js?v=7"></script>
 <script src="/update-check.js?v=1"></script>
 </body>
 </html>

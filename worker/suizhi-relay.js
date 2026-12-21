@@ -945,12 +945,26 @@ async function handleAuth(request, env, p) {
       if (!me) return authJson({ error: '还没登录' }, 401);
       const b = await readJsonBody(request) || {};
       const name = String(b.name == null ? '' : b.name).replace(/\s+/g, ' ').trim().slice(0, 24);
-      if (!name) return authJson({ error: '昵称不能为空' }, 400);
-      if (name === (me.name || '')) return authJson({ ok: true, user: publicUser(me), message: '昵称没变' });
+      if (!name) {
+        if (me.pending_name) {
+          await env.DB.prepare("UPDATE users SET pending_name='' WHERE id=?").bind(me.id).run();
+          me.pending_name = '';
+          return authJson({ ok: true, user: publicUser(me), message: '已撤回待审核的昵称' });
+        }
+        return authJson({ error: '昵称不能为空' }, 400);
+      }
+      if (name === (me.name || '')) {
+        // 填回当前昵称 = 撤回还在待审的昵称申请（有些用户以为卡在审核里改不了）
+        if (me.pending_name) {
+          await env.DB.prepare("UPDATE users SET pending_name='' WHERE id=?").bind(me.id).run();
+          me.pending_name = '';
+          return authJson({ ok: true, user: publicUser(me), message: '已撤回待审核的昵称，当前昵称不变' });
+        }
+        return authJson({ ok: true, user: publicUser(me), message: '昵称没变' });
+      }
       const nmMod = await forumModerate(env, name);
       if (nmMod.block) return authJson({ error: '昵称' + nmMod.block }, 400);
-      if (nmMod.pending) return authJson({ error: '昵称含有敏感内容，请换一个' }, 400);
-      // 昵称也要审核：先存 pending_name，管理员通过后才生效
+      // 昵称里的链接/数字/引流词不再直接拒绝，只交给管理员人工审核（避免正常昵称被误拦）
       await env.DB.prepare('UPDATE users SET pending_name=? WHERE id=?').bind(name, me.id).run();
       me.pending_name = name;
       return authJson({ ok: true, pending: true, user: publicUser(me), message: '昵称已提交审核，通过后生效' });
@@ -967,8 +981,8 @@ async function handleAuth(request, env, p) {
         me.avatar = ''; me.avatar_pending = '';
         return authJson({ ok: true, user: publicUser(me), message: '头像已移除' });
       }
-      if (avatar.length > 200000) return authJson({ error: '头像太大（压缩后不能超过约 200KB）' }, 413);
-      if (!/^data:image\/(png|jpe?g|webp);base64,[A-Za-z0-9+/=\s]+$/.test(avatar)) return authJson({ error: '头像要是 png / jpg / webp 图片' }, 400);
+      if (avatar.length > 400000) return authJson({ error: '头像太大（压缩后不能超过约 300KB）' }, 413);
+      if (!/^data:image\/[a-z0-9.+-]+;base64,[A-Za-z0-9+/=\s]+$/i.test(avatar)) return authJson({ error: '头像要是图片（base64 data URL）' }, 400);
       // 头像也要审核：先存 avatar_pending，管理员通过后才替换展示头像
       await env.DB.prepare('UPDATE users SET avatar_pending=? WHERE id=?').bind(avatar, me.id).run();
       me.avatar_pending = avatar;
@@ -1037,7 +1051,7 @@ const FORUM_BLOCK_WORDS = [
   '法轮功', '蒋介石', '汪精卫', '国民党', '反共', '颠覆政权', '分裂国家',
 ];
 const FORUM_REVIEW_WORDS = ['加群', '群号', '私聊', '转账', '二维码', '扫码领', '低价出', '出售', '资源群', '点我头像', '提取码', '下载地址', '优惠券', '垃圾', '废物'];
-const FORUM_REPORT_THRESHOLD = 3;
+const FORUM_REPORT_THRESHOLD = 10;
 
 function forumRole(u) {
   return u && (u.role === 'owner' || u.role === 'mod') ? u.role : 'user';
@@ -1223,6 +1237,11 @@ async function handleForum(request, env, p) {
       const replies = (repliesRows.results || []).map((x) => ({
         id: x.id, content: x.content, media: parseMedia(x.media), status: x.status,
         created_at: x.created_at, author: forumAuthor(x),
+        replyTo: x.reply_to_id ? {
+          id: x.reply_to_id,
+          name: x.reply_to_name || '',
+          snippet: x.reply_to_snippet || '',
+        } : null,
       }));
       return authJson({
         ok: true,
@@ -1271,6 +1290,7 @@ async function handleForum(request, env, p) {
         replies: (replies.results || []).map((x) => ({
           id: x.id, postId: x.post_id, postTitle: x.post_title || '', content: String(x.content || '').slice(0, 120),
           media: parseMedia(x.media), status: x.status, created_at: x.created_at,
+          replyToId: x.reply_to_id || 0, replyToName: x.reply_to_name || '',
         })),
       });
     }
@@ -1316,6 +1336,17 @@ async function handleForum(request, env, p) {
       const media = parseMedia(b.media);
       if (!content && !media.length) return authJson({ error: '写点内容再回帖' }, 400);
       if (media.filter((m) => m.type === 'video').length > 1) return authJson({ error: '一个回复最多 1 个视频' }, 400);
+      // 回复某一条回复（楼中楼）：记录被回复的回复 id + 当时昵称/内容摘录
+      const replyToId = parseInt(b.replyTo || 0, 10) || 0;
+      let replyToName = '', replyToSnippet = '';
+      if (replyToId) {
+        const tr = await env.DB.prepare(
+          'SELECT r.id, r.post_id, r.content, r.status, r.user_id, u.name AS author_name FROM forum_replies r JOIN users u ON u.id=r.user_id WHERE r.id=?'
+        ).bind(replyToId).first();
+        if (!tr || tr.post_id !== postId || tr.status === 'deleted') return authJson({ error: '要回复的那条回复不存在或已删除' }, 404);
+        replyToName = tr.author_name || ('用户 #' + tr.user_id);
+        replyToSnippet = String(tr.content || '').replace(/\s+/g, ' ').trim().slice(0, 80);
+      }
       const mod = await forumModerate(env, content);
       if (mod.block) return authJson({ error: mod.block }, 400);
       const now = Date.now();
@@ -1325,8 +1356,8 @@ async function handleForum(request, env, p) {
       // 普通用户回帖也要先审；版主/超管一般免审，但机审标记也要转人工
       const status = (forumRole(me) === 'user' || mod.pending) ? 'pending' : 'published';
       const modFlags = mod.flags.join('；');
-      const r = await env.DB.prepare('INSERT INTO forum_replies (post_id, user_id, content, media, status, mod_flags, created_at) VALUES (?,?,?,?,?,?,?)')
-        .bind(postId, me.id, content, JSON.stringify(media), status, modFlags, now).run();
+      const r = await env.DB.prepare('INSERT INTO forum_replies (post_id, user_id, content, media, status, mod_flags, created_at, reply_to_id, reply_to_name, reply_to_snippet) VALUES (?,?,?,?,?,?,?,?,?,?)')
+        .bind(postId, me.id, content, JSON.stringify(media), status, modFlags, now, replyToId, replyToName, replyToSnippet).run();
       const msg = status === 'published' ? '已回复' : (modFlags ? '机审标记：' + modFlags + '，已转人工审核' : '已提交，等待管理员审核');
       return authJson({ ok: true, id: r.meta && r.meta.last_row_id, status, modFlags, message: msg });
     }
@@ -1393,10 +1424,10 @@ async function handleForum(request, env, p) {
         "SELECT r.*, u.name AS author_name, u.avatar AS author_avatar, u.role AS author_role FROM forum_replies r JOIN users u ON u.id=r.user_id WHERE r.status='pending' ORDER BY r.id DESC LIMIT 50"
       ).all();
       const pendingNames = await env.DB.prepare(
-        "SELECT id,account,name,pending_name FROM users WHERE pending_name!='' ORDER BY id DESC LIMIT 50"
+        "SELECT id,account,name,pending_name FROM users WHERE pending_name!='' ORDER BY id ASC LIMIT 100"
       ).all();
       const pendingAvatars = await env.DB.prepare(
-        "SELECT id,account,name,avatar,avatar_pending FROM users WHERE avatar_pending IS NOT NULL AND avatar_pending!='' ORDER BY id DESC LIMIT 50"
+        "SELECT id,account,name,avatar,avatar_pending FROM users WHERE avatar_pending IS NOT NULL AND avatar_pending!='' ORDER BY id ASC LIMIT 50"
       ).all();
       const repRows = await env.DB.prepare(
         "SELECT target_type, target_id, COUNT(*) AS n, GROUP_CONCAT(DISTINCT reason) AS reasons FROM forum_reports WHERE status='open' GROUP BY target_type, target_id ORDER BY n DESC LIMIT 50"
@@ -1412,6 +1443,7 @@ async function handleForum(request, env, p) {
             id: row.id, postId: row.post_id || 0, title: row.title || '', content: row.content || '',
             media: parseMedia(row.media), status: row.status, category: row.category || '',
             modFlags: row.mod_flags || '', created_at: row.created_at, author: forumAuthor(row),
+            replyToId: row.reply_to_id || 0, replyToName: row.reply_to_name || '',
           },
         });
       }
@@ -1424,6 +1456,7 @@ async function handleForum(request, env, p) {
         pendingReplies: (pendingReplies.results || []).map((x) => ({
           id: x.id, postId: x.post_id, content: x.content, media: parseMedia(x.media),
           status: x.status, modFlags: x.mod_flags || '', created_at: x.created_at, author: forumAuthor(x),
+          replyToId: x.reply_to_id || 0, replyToName: x.reply_to_name || '',
         })),
         pendingNames: (pendingNames.results || []).map((x) => ({ id: x.id, account: x.account, name: x.name || '', pendingName: x.pending_name || '' })),
         pendingAvatars: (pendingAvatars.results || []).map((x) => ({ id: x.id, account: x.account, name: x.name || '', avatar: x.avatar || '', pendingAvatar: x.avatar_pending || '' })),

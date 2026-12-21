@@ -156,23 +156,50 @@
     var s = $('#acc-show-serial'); if (s) s.textContent = u.serial ? '编号 #' + u.serial + '（按注册顺序）' : '';
     var n = $('#acc-name'); if (n && document.activeElement !== n) n.value = u.name || '';
     var nm = $('#acc-name-msg');
-    if (nm) nm.textContent = u.pendingName ? '昵称审核中：' + u.pendingName + '（通过后生效）' : '';
+    if (nm) nm.textContent = u.pendingName ? '昵称审核中：' + u.pendingName + '（通过后生效；点「撤回昵称申请」可取消）' : '';
+    var nc = $('#acc-name-cancel'); if (nc) nc.hidden = !u.pendingName;
     var av = u.avatar || '';
     var img = $('#acc-avatar-img'), empty = $('#acc-avatar-empty');
     if (img && empty) {
       if (av) {
-        img.src = av; img.hidden = false; empty.hidden = true;
+        if (img.getAttribute('src') !== av) img.src = av;
+        img.hidden = false; empty.hidden = true;
       } else {
         img.hidden = true; img.removeAttribute('src');
         empty.hidden = false;
         empty.textContent = String(u.name || u.account || '?').slice(0, 1).toUpperCase();
       }
     }
-    if (u.avatarPending) {
-      var am = $('#acc-avatar-msg');
-      if (am) { am.textContent = '新头像审核中，通过后显示'; am.className = 'hint'; }
+    var am = $('#acc-avatar-msg');
+    if (am) {
+      am.textContent = u.avatarPending ? '新头像审核中，通过后显示（点「移除头像」可撤回）' : 'jpg / png，选完可以自己裁剪；新头像要审核通过才显示';
+      am.className = 'hint';
     }
   }
+
+  // 打开「我的」页时重新拉一次 /api/me：管理员通过/驳回昵称头像后不用重启 App 也能看到
+  async function refreshUser() {
+    var acc = getAcc();
+    if (!acc || !acc.token) { render(); return; }
+    try {
+      var d = await api('/api/me', 'GET');
+      var a = getAcc();
+      if (a && a.token && d && d.user) {
+        a.user = d.user;
+        setAcc(a);
+        render();
+        reloadScopeUi();
+      }
+    } catch (e) {
+      if (/还没登录|HTTP 401|\b401\b/.test(e.message || '')) {
+        setAcc(null);
+        render();
+        reloadScopeUi();
+        setMsg('#acc-msg', '登录已过期，请重新登录', true);
+      }
+    }
+  }
+  window.szAccRefresh = refreshUser;
 
   // ---------- 头像裁剪（拖动 + 缩放） ----------
   var cropState = { img: null, zoom: 1, ox: 0, oy: 0, dragging: false, lastX: 0, lastY: 0 };
@@ -468,7 +495,23 @@
     if (cropOk) cropOk.addEventListener('click', async function () {
       if (!cropState.img) return;
       var dataUrl;
-      try { dataUrl = cropCanvas.toDataURL('image/jpeg', 0.86); } catch (e) { setMsg('#acc-crop-msg', '生成失败：' + e.message, true); return; }
+      try {
+        // 逐步降质量/缩小尺寸，保证不同图片都能压进后端上限（约 300KB）
+        var q = 0.86;
+        dataUrl = cropCanvas.toDataURL('image/jpeg', q);
+        while (dataUrl.length > 300000 && q > 0.4) {
+          q -= 0.1;
+          dataUrl = cropCanvas.toDataURL('image/jpeg', q);
+        }
+        if (dataUrl.length > 300000) {
+          var small = document.createElement('canvas'); small.width = 192; small.height = 192;
+          small.getContext('2d').drawImage(cropCanvas, 0, 0, 192, 192);
+          q = 0.8;
+          dataUrl = small.toDataURL('image/jpeg', q);
+          while (dataUrl.length > 300000 && q > 0.4) { q -= 0.1; dataUrl = small.toDataURL('image/jpeg', q); }
+        }
+        if (dataUrl.length > 400000) throw new Error('头像压缩后还是太大，请换一张小一点的图片');
+      } catch (e) { setMsg('#acc-crop-msg', '生成失败：' + e.message, true); return; }
       cropOk.disabled = true;
       setMsg('#acc-crop-msg', '提交审核中…');
       try {
@@ -477,7 +520,10 @@
         closeCrop();
         render();
         setMsg('#acc-avatar-msg', d.message || '头像已提交审核，通过后显示');
-      } catch (e) { setMsg('#acc-crop-msg', '提交失败：' + e.message, true); }
+      } catch (e) {
+        if (/还没登录|HTTP 401|\b401\b/.test(e.message || '')) { setAcc(null); render(); reloadScopeUi(); setMsg('#acc-msg', '登录已过期，请重新登录', true); }
+        setMsg('#acc-crop-msg', '提交失败：' + e.message, true);
+      }
       finally { cropOk.disabled = false; }
     });
     var avatarClear = $('#acc-avatar-clear');
@@ -487,7 +533,10 @@
         var acc = getAcc(); if (acc) { acc.user = d.user; setAcc(acc); }
         render();
         setMsg('#acc-avatar-msg', d.message || '头像已移除');
-      } catch (e) { setMsg('#acc-avatar-msg', e.message, true); }
+      } catch (e) {
+        if (/还没登录|HTTP 401|\b401\b/.test(e.message || '')) { setAcc(null); render(); reloadScopeUi(); setMsg('#acc-msg', '登录已过期，请重新登录', true); }
+        setMsg('#acc-avatar-msg', e.message, true);
+      }
     });
 
     var saveName = $('#acc-save-name');
@@ -500,8 +549,23 @@
         var acc = getAcc(); if (acc) { acc.user = d.user; setAcc(acc); }
         render();
         setMsg('#acc-login-msg', d.pending ? (d.message || '昵称已提交审核，通过后生效') : (d.message || '昵称已保存'));
-      } catch (e) { setMsg('#acc-login-msg', e.message, true); }
+      } catch (e) {
+        if (/还没登录|HTTP 401|\b401\b/.test(e.message || '')) { setAcc(null); render(); reloadScopeUi(); setMsg('#acc-msg', '登录已过期，请重新登录', true); }
+        setMsg('#acc-login-msg', e.message, true);
+      }
       finally { saveName.disabled = false; }
+    });
+    var nameCancel = $('#acc-name-cancel');
+    if (nameCancel) nameCancel.addEventListener('click', async function () {
+      var acc = getAcc(); if (!acc || !acc.user) return;
+      nameCancel.disabled = true;
+      try {
+        var d = await api('/api/profile', 'PUT', { name: acc.user.name || '' });
+        if (d.user) { acc.user = d.user; setAcc(acc); }
+        render();
+        setMsg('#acc-login-msg', d.message || '已撤回昵称申请');
+      } catch (e) { setMsg('#acc-login-msg', e.message, true); }
+      finally { nameCancel.disabled = false; }
     });
 
     var logout = $('#acc-logout');
@@ -633,23 +697,7 @@
     bind();
     render();
     renderMePlays();
-    if (getAcc()) {
-      // 有登录记录就校验一下（过期/被清掉了就退回未登录）
-      api('/api/me', 'GET').then(function (d) {
-        var acc = getAcc();
-        if (acc && d.user) {
-          acc.user = d.user;
-          setAcc(acc);
-          render();
-        }
-      }).catch(function (e) {
-        if (/还没登录|401|HTTP 401/.test(e.message)) {
-          setAcc(null);
-          render();
-          reloadScopeUi();
-        }
-      });
-    }
+    if (getAcc()) refreshUser();
   }
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
