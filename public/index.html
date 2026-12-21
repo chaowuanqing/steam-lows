@@ -18,7 +18,7 @@
 <link rel="apple-touch-icon" href="/icons/icon-192.png">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<link rel="stylesheet" href="/style.css?v=29">
+<link rel="stylesheet" href="/style.css?v=30">
 <script>
 /* 最早加载：把 JS 报错记下来，自检面板能直接看到（排查白屏/点了没反应用） */
 (function () {
@@ -329,6 +329,102 @@
     <h2 class="tr-title">我的</h2>
     <p class="tr-sub">设置、数据更新、缓存清理。</p>
 
+    <div class="me-card" id="acc-card">
+      <h3>账号</h3>
+      <div id="acc-logged-out">
+        <div class="acc-tabs">
+          <button class="btn ghost acc-tab active" type="button" data-acc-tab="login">登录</button>
+          <button class="btn ghost acc-tab" type="button" data-acc-tab="register">注册</button>
+        </div>
+        <div id="acc-login-box">
+          <label class="field">
+            <span>账号（注册时系统生成的数字）</span>
+            <input id="acc-login-account" type="text" inputmode="numeric" maxlength="12" autocomplete="off" placeholder="例如 12345678">
+          </label>
+          <label class="field">
+            <span>密码</span>
+            <input id="acc-login-password" type="password" autocomplete="off" placeholder="注册时设的密码">
+          </label>
+          <div class="settings-actions">
+            <button class="btn primary" id="acc-login-btn" type="button">登录</button>
+          </div>
+        </div>
+        <div id="acc-register-box" hidden>
+          <label class="field">
+            <span>密码（6~64 位）</span>
+            <input id="acc-reg-password" type="password" autocomplete="off">
+          </label>
+          <label class="field">
+            <span>确认密码</span>
+            <input id="acc-reg-password2" type="password" autocomplete="off">
+          </label>
+          <div class="settings-actions">
+            <button class="btn primary" id="acc-register-btn" type="button">注册并生成账号</button>
+          </div>
+          <p class="hint">账号是系统随机生成的 8 位数字，登录就用这个数字 + 密码；昵称注册后自己设。</p>
+        </div>
+        <p class="hint" id="acc-msg"></p>
+        <details class="acc-forgot">
+          <summary>忘记密码（用绑定的邮箱改）</summary>
+          <label class="field">
+            <span>账号</span>
+            <input id="acc-forgot-account" type="text" inputmode="numeric" maxlength="12" autocomplete="off">
+          </label>
+          <label class="field">
+            <span>邮箱验证码（6 位）</span>
+            <input id="acc-forgot-code" type="text" inputmode="numeric" maxlength="6" autocomplete="off">
+          </label>
+          <label class="field">
+            <span>新密码（6~64 位）</span>
+            <input id="acc-forgot-password" type="password" autocomplete="off">
+          </label>
+          <div class="settings-actions">
+            <button class="btn" id="acc-forgot-send" type="button">发验证码到绑定邮箱</button>
+            <button class="btn primary" id="acc-forgot-reset" type="button">改密码</button>
+          </div>
+        </details>
+      </div>
+      <div id="acc-logged-in" hidden>
+        <p class="acc-id">账号：<b id="acc-show-account"></b> <span class="hint" id="acc-show-serial"></span></p>
+        <label class="field">
+          <span>昵称（自己设，随时能改）</span>
+          <input id="acc-name" type="text" maxlength="24" placeholder="还没设置昵称">
+        </label>
+        <div class="settings-actions">
+          <button class="btn primary" id="acc-save-name" type="button">保存昵称</button>
+        </div>
+        <label class="field">
+          <span>绑定邮箱（用于改密码）</span>
+          <input id="acc-email" type="email" autocomplete="off" placeholder="example@qq.com">
+        </label>
+        <div class="settings-actions">
+          <button class="btn" id="acc-save-email" type="button">保存邮箱</button>
+          <button class="btn ghost" id="acc-logout" type="button">退出登录</button>
+        </div>
+        <p class="hint" id="acc-login-msg"></p>
+        <h4 class="settings-h4">云同步（作品清单 / 星标 / 更新开关）</h4>
+        <div class="settings-actions">
+          <button class="btn" id="acc-cloud-pull" type="button">从云端同步</button>
+          <button class="btn" id="acc-cloud-push" type="button">上传到云端</button>
+        </div>
+        <p class="hint" id="acc-sync-msg"></p>
+        <details class="acc-forgot">
+          <summary>登录状态下改密码</summary>
+          <label class="field">
+            <span>原密码</span>
+            <input id="acc-oldpw" type="password" autocomplete="off">
+          </label>
+          <label class="field">
+            <span>新密码（6~64 位）</span>
+            <input id="acc-newpw" type="password" autocomplete="off">
+          </label>
+          <div class="settings-actions">
+            <button class="btn" id="acc-changepw" type="button">改密码</button>
+          </div>
+        </details>
+      </div>
+    </div>
+
     <div class="me-card">
       <h3>设置</h3>
       <h4 class="settings-h4">史低数据源</h4>
@@ -445,6 +541,7 @@
   <script src="/report-ui.js?v=5"></script>
   <script src="/file-ui.js?v=6"></script>
   <script src="/dl-ui.js?v=12"></script>
+<script src="/account-ui.js?v=1"></script>
 <script src="/update-check.js?v=1"></script>
 </body>
 </html>
