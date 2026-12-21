@@ -2287,8 +2287,13 @@
       return;
     }
     var html = '<div class="gal-cards">';
+    var myRecs = galListAll();
     items.forEach(function (it) {
       var dev = (it.developers && it.developers.length ? zhBrand(it.developers[0].name) : '') || '';
+      var rec = myRecs[it.id];
+      var badge = rec && rec.status
+        ? '<span class="gal-card-badge">' + esc(GAL_STATUS_LABEL[rec.status] || '') + (rec.rating ? ' · ' + rec.rating + ' 星' : '') + '</span>'
+        : '';
       html +=
         '<button class="gal-card" type="button" data-vn="' + esc(it.id) +
         '" data-title="' + esc(it.alttitle || it.title || '') + '" data-title2="' + esc(it.title || '') + '">' +
@@ -2299,7 +2304,7 @@
         '<b>' + esc((function () {
           var n = zhName(it);
           return n.zh || it.title || it.alttitle || '';
-        })()) + '</b>' +
+        })()) + '</b>' + badge +
         (it.alttitle && it.alttitle !== it.title ? '<i>' + esc(it.alttitle) + '</i>' : '') +
         '<small>' +
         esc([dev, it.released || '', it.rating ? '评分 ' + Number(it.rating).toFixed(1) : ''].filter(Boolean).join(' · ')) +
@@ -2468,6 +2473,11 @@
       cover: vn.image && vn.image.url ? vn.image.url : '',
     };
   }
+  function galFmtDay(ts) {
+    if (!ts) return '';
+    var d = new Date(ts);
+    return (d.getMonth() + 1) + '-' + (d.getDate() < 10 ? '0' : '') + d.getDate();
+  }
   function galSetStatus(vn, mainTitle, status) {
     var all = galListAll();
     var id = String(vn.id);
@@ -2478,10 +2488,16 @@
     }
     var old = all[id] || {};
     var info = galVnInfo(vn, mainTitle);
-    all[id] = {
+    var now = Date.now();
+    var item = {
       id: info.id, title: info.title, zh: info.zh, cover: info.cover,
-      status: status, rating: old.rating || 0, at: Date.now(),
+      status: status, rating: old.rating || 0, note: old.note || '',
+      startedAt: old.startedAt || 0, finishedAt: old.finishedAt || 0,
+      at: now,
     };
+    if (status === 'playing' && !item.startedAt) item.startedAt = now;
+    if (status === 'done' && !item.finishedAt) item.finishedAt = now;
+    all[id] = item;
     galListSave(all);
   }
   function galSetRating(vn, mainTitle, n) {
@@ -2495,6 +2511,19 @@
       if (!old) return;
     }
     old.rating = (old.rating === n) ? 0 : n;   // 再点一次同一颗星取消
+    old.at = Date.now();
+    galListSave(all);
+  }
+  function galSetNote(vn, mainTitle, note) {
+    var all = galListAll();
+    var id = String(vn.id);
+    var old = all[id];
+    if (!old) {
+      galSetStatus(vn, mainTitle, 'playing');
+      old = all[id] = galListAll()[id];
+      if (!old) return;
+    }
+    old.note = String(note || '').replace(/\s+/g, ' ').trim().slice(0, 100);
     old.at = Date.now();
     galListSave(all);
   }
@@ -2516,7 +2545,14 @@
           return '<button class="gal-star' + (n <= rating ? ' on' : '') + '" type="button" data-galrate="' + n + '" aria-label="' + n + '星">★</button>';
         }).join('') +
         (rating ? ' <span class="hint">' + rating + ' 星</span>' : ' <span class="hint">（点星打分；再点一次取消）</span>') +
-        '</div>';
+        '</div>' +
+        '<div class="gal-note-row">' +
+        '<input class="gal-note-input" id="gal-note-input" type="text" maxlength="100" placeholder="写一句通关感想 / 短评（可选，最多 100 字）" value="' + esc(it && it.note ? it.note : '') + '">' +
+        '<button class="btn ghost gal-note-btn" type="button" id="gal-note-save">保存短评</button>' +
+        '</div>' +
+        (it && (it.startedAt || it.finishedAt)
+          ? '<p class="hint gal-note-meta">' + [it.startedAt ? '开始 ' + galFmtDay(it.startedAt) : '', it.finishedAt ? '玩过 ' + galFmtDay(it.finishedAt) : ''].filter(Boolean).join(' · ') + '</p>'
+          : '');
       box.innerHTML = html;
       Array.prototype.forEach.call(box.querySelectorAll('[data-galstatus]'), function (b) {
         b.addEventListener('click', function () {
@@ -2531,32 +2567,63 @@
           paint();
         });
       });
+      var noteBtn = box.querySelector('#gal-note-save');
+      if (noteBtn) noteBtn.addEventListener('click', function () {
+        var inp = box.querySelector('#gal-note-input');
+        galSetNote(vn, mainTitle, inp ? inp.value : '');
+        paint();
+        setStatus('短评已保存');
+      });
     }
     paint();
   }
+  var myListFilter = 'all';
   function renderMyListPanel() {
     if (!brandPanel) return;
     var all = galListAll();
-    var ids = Object.keys(all).sort(function (a, b) { return (all[b].at || 0) - (all[a].at || 0); });
-    if (!ids.length) {
+    var allIds = Object.keys(all).sort(function (a, b) { return (all[b].at || 0) - (all[a].at || 0); });
+    if (!allIds.length) {
       brandPanel.innerHTML = '<div class="gal-brand-group"><b>我的清单</b><p class="hint">清单还是空的。打开一部作品，点「想玩 / 在玩 / 玩过」就会出现在这里。</p></div>';
       return;
     }
     var cnt = { want: 0, playing: 0, done: 0 };
-    ids.forEach(function (id) { var s = all[id].status; if (cnt[s] != null) cnt[s]++; });
-    var html = '<div class="gal-brand-group"><b>我的清单 <small class="hint">' + ids.length + ' 部（想玩 ' + cnt.want + ' · 在玩 ' + cnt.playing + ' · 玩过 ' + cnt.done + '）</small></b><div class="gal-mylist">';
-    ids.forEach(function (id) {
-      var it = all[id] || {};
-      var cover = it.cover ? esc(imgProxy(it.cover)) : '';
-      var label = GAL_STATUS_LABEL[it.status] || '';
-      html += '<button class="gal-mylist-item" type="button" data-mylist-id="' + esc(id) + '">' +
-        (cover ? '<img decoding="async" loading="lazy" src="' + cover + '" alt="">' : '<span class="gal-mylist-noimg">?</span>') +
-        '<span class="gal-mylist-body"><b>' + esc(it.zh || it.title || id) + '</b>' +
-        (it.title && it.title !== it.zh ? '<small>' + esc(it.title) + '</small>' : '') +
-        '<i>' + esc(label) + (it.rating ? ' · ' + it.rating + ' 星' : '') + '</i></span></button>';
-    });
-    html += '</div></div>';
+    allIds.forEach(function (id) { var s = all[id].status; if (cnt[s] != null) cnt[s]++; });
+    var ids = myListFilter === 'all' ? allIds : allIds.filter(function (id) { return all[id] && all[id].status === myListFilter; });
+    var tabs = [['all', '全部', allIds.length], ['want', '想玩', cnt.want], ['playing', '在玩', cnt.playing], ['done', '玩过', cnt.done]].map(function (x) {
+      return '<button class="btn ' + (myListFilter === x[0] ? 'primary' : 'ghost') + '" type="button" data-mylist-filter="' + x[0] + '">' + x[1] + ' ' + x[2] + '</button>';
+    }).join(' ');
+    var html = '<div class="gal-brand-group"><b>我的清单 <small class="hint">' + allIds.length + ' 部（想玩 ' + cnt.want + ' · 在玩 ' + cnt.playing + ' · 玩过 ' + cnt.done + '）</small></b>' +
+      '<div class="gal-mylist-tabs">' + tabs + '</div>';
+    if (!ids.length) {
+      html += '<p class="hint">这个分类下还没有作品。</p>';
+    } else {
+      html += '<div class="gal-mylist">';
+      ids.forEach(function (id) {
+        var it = all[id] || {};
+        var cover = it.cover ? esc(imgProxy(it.cover)) : '';
+        var label = GAL_STATUS_LABEL[it.status] || '';
+        var meta = [];
+        if (label) meta.push(label);
+        if (it.rating) meta.push(it.rating + ' 星');
+        if (it.status === 'done' && it.finishedAt) meta.push(galFmtDay(it.finishedAt) + ' 玩过');
+        html += '<button class="gal-mylist-item" type="button" data-mylist-id="' + esc(id) + '">' +
+          (cover ? '<img decoding="async" loading="lazy" src="' + cover + '" alt="">' : '<span class="gal-mylist-noimg">?</span>') +
+          '<span class="gal-mylist-body"><b>' + esc(it.zh || it.title || id) + '</b>' +
+          (it.title && it.title !== it.zh ? '<small>' + esc(it.title) + '</small>' : '') +
+          '<i>' + esc(meta.join(' · ')) + '</i>' +
+          (it.note ? '<small class="gal-mylist-note">' + esc(it.note) + '</small>' : '') +
+          '</span></button>';
+      });
+      html += '</div>';
+    }
+    html += '</div>';
     brandPanel.innerHTML = html;
+    Array.prototype.forEach.call(brandPanel.querySelectorAll('[data-mylist-filter]'), function (b) {
+      b.addEventListener('click', function () {
+        myListFilter = b.getAttribute('data-mylist-filter') || 'all';
+        renderMyListPanel();
+      });
+    });
     Array.prototype.forEach.call(brandPanel.querySelectorAll('[data-mylist-id]'), function (b) {
       b.addEventListener('click', function () {
         brandPanel.hidden = true;

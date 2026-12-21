@@ -2296,6 +2296,8 @@ button.gal-genre:active { background: rgba(255, 210, 120, 0.22); }
 }
 .me-toggle input { width: 18px; height: 18px; accent-color: var(--accent); }
 #me-clear-cache, #me-clear-dl { min-width: 110px; }
+.acc-card-modal { width: min(560px, 100%); }
+#acc-card-img { background: #0b1220; }
 
 /* 账号卡片 */
 .acc-tabs { display: flex; gap: 8px; margin-bottom: 12px; }
@@ -2359,6 +2361,37 @@ button.gal-genre:active { background: rgba(255, 210, 120, 0.22); }
 .gal-mylist-body b { font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .gal-mylist-body small { font-size: 11px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .gal-mylist-body i { font-style: normal; font-size: 11px; color: #ffd479; }
+.gal-mylist-body .gal-mylist-note { color: var(--muted); font-size: 11px; white-space: normal; line-height: 1.35; }
+.gal-mylist-tabs { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0 8px; }
+.gal-mylist-tabs .btn { padding: 4px 10px; font-size: 12px; }
+.gal-note-row { display: flex; gap: 6px; margin-top: 8px; flex-wrap: wrap; }
+.gal-note-input {
+  flex: 1 1 220px;
+  min-width: 0;
+  height: 34px;
+  background: #0d141b;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  color: var(--text);
+  padding: 0 10px;
+  font-size: 12.5px;
+  font-family: inherit;
+  outline: none;
+}
+.gal-note-input:focus { border-color: #2f5f86; }
+.gal-note-btn { padding: 4px 10px; font-size: 12px; }
+.gal-note-meta { margin: 6px 0 0; }
+.gal-card-badge {
+  display: inline-block;
+  font-size: 10.5px;
+  color: #ffd479;
+  background: rgba(255, 212, 121, .1);
+  border: 1px solid rgba(255, 212, 121, .28);
+  border-radius: 5px;
+  padding: 0 5px;
+  margin: 1px 0 2px;
+  width: fit-content;
+}
 /* 下载源一行（一起萌：直链 / 网盘 + 提取码） */
 .gal-file-sub {
   padding-left: 22px;

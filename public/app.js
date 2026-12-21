@@ -969,6 +969,9 @@ let brandJobs = 0;
     } catch (e) {}
     renderFreshness(S.state && S.state.updatedAt);
     loadMeStorage();
+    if (window.szPlaysRender) {
+      try { window.szPlaysRender(); } catch (e) {}
+    }
     try {
       const c = await api('/api/config');
       const keyEl = $('#itad-key');

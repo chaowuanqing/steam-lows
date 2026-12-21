@@ -127,6 +127,7 @@
     } catch (e) {
       setMsg('#acc-sync-msg', '云同步失败：' + e.message, true);
     }
+    if (window.szPlaysRender) window.szPlaysRender();
   }
 
   function render() {
@@ -141,12 +142,148 @@
     var a = $('#acc-show-account'); if (a) a.textContent = u.account || '–';
     var s = $('#acc-show-serial'); if (s) s.textContent = u.serial ? '编号 #' + u.serial + '（按注册顺序）' : '';
     var n = $('#acc-name'); if (n && document.activeElement !== n) n.value = u.name || '';
-    var e = $('#acc-email'); if (e && document.activeElement !== e) e.value = u.email || '';
   }
+
+  // ---------- 注册时的账号卡图片（账号 + 密码，可保存） ----------
+  var cardDataUrl = '', cardAccount = '';
+  function renderAccountCard(account, password, serial) {
+    var W = 900, H = 560;
+    var c = document.createElement('canvas');
+    c.width = W; c.height = H;
+    var x = c.getContext('2d');
+    var g = x.createLinearGradient(0, 0, W, H);
+    g.addColorStop(0, '#0b1220'); g.addColorStop(0.55, '#102033'); g.addColorStop(1, '#14283d');
+    x.fillStyle = g; x.fillRect(0, 0, W, H);
+    x.fillStyle = 'rgba(102,192,244,.10)'; x.beginPath(); x.arc(790, 70, 190, 0, Math.PI * 2); x.fill();
+    x.fillStyle = 'rgba(164,208,7,.07)'; x.beginPath(); x.arc(90, 520, 210, 0, Math.PI * 2); x.fill();
+    x.fillStyle = 'rgba(102,192,244,.5)'; x.fillRect(56, 130, W - 112, 2);
+    x.fillStyle = '#e6edf5'; x.font = 'bold 34px "Microsoft YaHei", "PingFang SC", sans-serif';
+    x.fillText('穗织工坊 · 账号卡', 56, 86);
+    x.fillStyle = '#8b9bb0'; x.font = '18px "Microsoft YaHei", "PingFang SC", sans-serif';
+    x.fillText('注册时生成，请保存这张图片', 56, 118);
+    x.fillStyle = '#8b9bb0'; x.font = '18px "Microsoft YaHei", sans-serif'; x.fillText('账号', 56, 190);
+    x.fillStyle = '#66c0f4'; x.font = 'bold 50px Consolas, "Microsoft YaHei", monospace'; x.fillText(String(account), 56, 244);
+    x.fillStyle = '#8b9bb0'; x.font = '18px "Microsoft YaHei", sans-serif'; x.fillText('密码', 56, 316);
+    x.fillStyle = '#e6edf5'; x.font = 'bold 50px Consolas, "Microsoft YaHei", monospace'; x.fillText(String(password), 56, 370);
+    x.fillStyle = '#8b9bb0'; x.font = '18px "Microsoft YaHei", sans-serif'; x.fillText('编号', 640, 190);
+    x.fillStyle = '#ffd479'; x.font = 'bold 34px "Microsoft YaHei", sans-serif'; x.fillText('#' + serial, 640, 236);
+    x.fillStyle = '#8b9bb0'; x.font = '17px "Microsoft YaHei", sans-serif';
+    x.fillText('请妥善保存：忘记密码没法用邮箱找回，登录后可用原密码修改。', 56, 462);
+    x.fillStyle = '#66788d'; x.font = '15px "Microsoft YaHei", sans-serif';
+    x.fillText('穗织工坊 · ' + new Date().toLocaleDateString(), 56, 505);
+    return c.toDataURL('image/png');
+  }
+  function showAccountCardImage(account, password, serial) {
+    cardAccount = account;
+    cardDataUrl = renderAccountCard(account, password, serial);
+    var img = $('#acc-card-img'); if (img) img.src = cardDataUrl;
+    var m = $('#acc-img-modal'); if (m) m.hidden = false;
+    setMsg('#acc-img-msg', '');
+  }
+  function closeAccountCardImage() {
+    var m = $('#acc-img-modal'); if (m) m.hidden = true;
+  }
+  function saveAccountCardImage() {
+    if (!cardDataUrl) return;
+    var msg = $('#acc-img-msg');
+    var b64 = cardDataUrl.split(',')[1] || '';
+    var name = '穗织工坊账号卡_' + cardAccount + '.png';
+    var p = null;
+    try { p = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.ScreenLingo; } catch (e) {}
+    if (p && p.saveImage) {
+      if (msg) { msg.textContent = '保存中…'; msg.className = 'hint'; }
+      p.saveImage({ data: b64, name: name }).then(function (r) {
+        if (msg) { msg.textContent = '已保存到相册：' + ((r && r.path) || '图片'); msg.className = 'hint'; }
+      }).catch(function (e) {
+        if (msg) { msg.textContent = '保存失败：' + ((e && e.message) || e); msg.className = 'hint warn'; }
+      });
+      return;
+    }
+    var a = document.createElement('a');
+    a.href = cardDataUrl;
+    a.download = name;
+    document.body.appendChild(a); a.click(); a.remove();
+    if (msg) { msg.textContent = '已开始保存图片（浏览器可能问保存到哪）'; msg.className = 'hint'; }
+  }
+
+  // ---------- 「我的」页：玩过记录（和作品库/云同步共用 steam-lows.galList） ----------
+  function escAttr(s) {
+    return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
+      return ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c];
+    });
+  }
+  function proxyImg(url) {
+    url = String(url || '');
+    if (!/^https?:\/\//.test(url)) return url;
+    if (!/vndb\.org/.test(url)) return url;
+    return 'https://suizhi-relay.pages.dev/api/img?u=' + encodeURIComponent(url);
+  }
+  function fmtDay(ts) {
+    if (!ts) return '';
+    var d = new Date(ts);
+    return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+  }
+  function renderMePlays() {
+    var stats = $('#me-plays-stats');
+    var box = $('#me-plays-recent');
+    if (!stats || !box) return;
+    var all = readJson('steam-lows.galList');
+    var ids = Object.keys(all || {});
+    var cnt = { want: 0, playing: 0, done: 0 }, rates = [];
+    ids.forEach(function (id) {
+      var it = all[id] || {};
+      if (cnt[it.status] != null) cnt[it.status]++;
+      if (it.rating) rates.push(Number(it.rating));
+    });
+    var avg = rates.length ? (rates.reduce(function (a, b) { return a + b; }, 0) / rates.length).toFixed(1) : '–';
+    stats.textContent = '玩过 ' + cnt.done + ' 部 · 在玩 ' + cnt.playing + ' 部 · 想玩 ' + cnt.want + ' 部' +
+      (rates.length ? ' · 平均评分 ' + avg + ' 星' : '');
+    var doneIds = ids.filter(function (id) { return all[id] && all[id].status === 'done'; })
+      .sort(function (a, b) { return ((all[b].finishedAt || all[b].at) || 0) - ((all[a].finishedAt || all[a].at) || 0); });
+    if (!doneIds.length) {
+      box.innerHTML = '<p class="hint">还没有玩过的作品。打开一部作品，点「玩过」并打分 / 写短评，就会记录在这里。</p>';
+      return;
+    }
+    var html = '';
+    doneIds.slice(0, 6).forEach(function (id) {
+      var it = all[id] || {};
+      var cover = it.cover
+        ? '<img decoding="async" loading="lazy" src="' + escAttr(proxyImg(it.cover)) + '" alt="">'
+        : '<span class="gal-mylist-noimg">?</span>';
+      html += '<button class="gal-mylist-item" type="button" data-me-play="' + escAttr(id) + '">' + cover +
+        '<span class="gal-mylist-body"><b>' + escAttr(it.zh || it.title || id) + '</b>' +
+        '<small>' + [it.finishedAt ? '玩过 ' + fmtDay(it.finishedAt) : '', it.rating ? it.rating + ' 星' : ''].filter(Boolean).join(' · ') + '</small>' +
+        (it.note ? '<small>' + escAttr(it.note) + '</small>' : '') + '</span></button>';
+    });
+    box.innerHTML = html;
+    Array.prototype.forEach.call(box.querySelectorAll('[data-me-play]'), function (b) {
+      b.addEventListener('click', function () {
+        var id = b.getAttribute('data-me-play');
+        var btn = document.querySelector('.mode-btn[data-mode="galgame"]');
+        if (btn) btn.click();
+        if (window.szOpenReportVn) window.szOpenReportVn(id);
+      });
+    });
+  }
+  window.szPlaysRender = renderMePlays;
 
   function bind() {
     var card = $('#acc-card');
     if (!card) return;
+
+    Array.prototype.forEach.call(document.querySelectorAll('[data-close-acc-img]'), function (el) {
+      el.addEventListener('click', closeAccountCardImage);
+    });
+    document.addEventListener('keydown', function (e) {
+      if (e.key === 'Escape') {
+        var m = $('#acc-img-modal');
+        if (m && !m.hidden) closeAccountCardImage();
+      }
+    });
+    var saveImgBtn = $('#acc-save-img');
+    if (saveImgBtn) saveImgBtn.addEventListener('click', saveAccountCardImage);
+    var closeImgBtn = $('#acc-close-img');
+    if (closeImgBtn) closeImgBtn.addEventListener('click', closeAccountCardImage);
 
     Array.prototype.forEach.call(card.querySelectorAll('[data-acc-tab]'), function (b) {
       b.addEventListener('click', function () {
@@ -192,7 +329,9 @@
         if (!d.token) throw new Error('账号服务还没部署（中转没更新）');
         var p1 = $('#acc-reg-password'); if (p1) p1.value = '';
         var p2 = $('#acc-reg-password2'); if (p2) p2.value = '';
-        await afterLogin(d.user, d.token, '注册成功！账号 ' + d.user.account + '（编号 #' + d.user.serial + '），记好账号和密码');
+        // 第一次注册：生成一张带账号密码的图片，用户可保存（没有邮箱找回）
+        showAccountCardImage(d.user.account, pw, d.user.serial || 0);
+        await afterLogin(d.user, d.token, '注册成功！账号 ' + d.user.account + '（编号 #' + d.user.serial + '）');
         var nm = $('#acc-name'); if (nm) nm.focus();
       } catch (e) {
         setMsg('#acc-msg', e.message, true);
@@ -213,20 +352,6 @@
       finally { saveName.disabled = false; }
     });
 
-    var saveEmail = $('#acc-save-email');
-    if (saveEmail) saveEmail.addEventListener('click', async function () {
-      var email = (($('#acc-email') || {}).value || '').trim();
-      if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { setMsg('#acc-login-msg', '邮箱格式不对', true); return; }
-      saveEmail.disabled = true;
-      try {
-        var d = await api('/api/email', 'PUT', { email: email });
-        var acc = getAcc(); if (acc) { acc.user = d.user; setAcc(acc); }
-        render();
-        setMsg('#acc-login-msg', email ? '邮箱已绑定，以后可以用它改密码' : '邮箱已清空');
-      } catch (e) { setMsg('#acc-login-msg', e.message, true); }
-      finally { saveEmail.disabled = false; }
-    });
-
     var logout = $('#acc-logout');
     if (logout) logout.addEventListener('click', async function () {
       try { await api('/api/auth/logout', 'POST', {}); } catch (e) {}
@@ -234,37 +359,6 @@
       render();
       setMsg('#acc-msg', '已退出登录');
       setMsg('#acc-login-msg', '');
-    });
-
-    var sendCode = $('#acc-forgot-send');
-    if (sendCode) sendCode.addEventListener('click', async function () {
-      var account = ((($('#acc-forgot-account') || {}).value) || '').trim();
-      if (!/^\d{6,12}$/.test(account)) { setMsg('#acc-msg', '先填账号', true); return; }
-      sendCode.disabled = true;
-      setMsg('#acc-msg', '正在发验证码…');
-      try {
-        var d = await api('/api/auth/forgot', 'POST', { account: account });
-        setMsg('#acc-msg', d.message || '验证码已发到绑定邮箱');
-      } catch (e) { setMsg('#acc-msg', e.message, true); }
-      finally { sendCode.disabled = false; }
-    });
-
-    var resetBtn = $('#acc-forgot-reset');
-    if (resetBtn) resetBtn.addEventListener('click', async function () {
-      var account = ((($('#acc-forgot-account') || {}).value) || '').trim();
-      var code = ((($('#acc-forgot-code') || {}).value) || '').trim();
-      var pw = (($('#acc-forgot-password') || {}).value) || '';
-      if (!/^\d{6,12}$/.test(account)) { setMsg('#acc-msg', '先填账号', true); return; }
-      if (!/^\d{6}$/.test(code)) { setMsg('#acc-msg', '验证码是 6 位数字', true); return; }
-      if (pw.length < 6 || pw.length > 64) { setMsg('#acc-msg', '新密码 6~64 位', true); return; }
-      resetBtn.disabled = true;
-      try {
-        var d = await api('/api/auth/reset', 'POST', { account: account, code: code, password: pw });
-        var p = $('#acc-forgot-password'); if (p) p.value = '';
-        var c = $('#acc-forgot-code'); if (c) c.value = '';
-        setMsg('#acc-msg', d.message || '密码已改，请重新登录');
-      } catch (e) { setMsg('#acc-msg', e.message, true); }
-      finally { resetBtn.disabled = false; }
     });
 
     var changePw = $('#acc-changepw');
@@ -312,6 +406,7 @@
   function init() {
     bind();
     render();
+    renderMePlays();
     if (getAcc()) {
       // 有登录记录就校验一下（过期/被清掉了就退回未登录）
       api('/api/me', 'GET').then(function (d) {

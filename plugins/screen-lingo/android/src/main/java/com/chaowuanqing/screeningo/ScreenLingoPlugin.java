@@ -521,6 +521,55 @@ public class ScreenLingoPlugin extends Plugin {
         call.resolve(ret);
     }
 
+    /** 保存 base64 图片到相册（注册时的账号卡） */
+    @PluginMethod
+    public void saveImage(PluginCall call) {
+        String b64 = call.getString("data", "");
+        String name = call.getString("name", "穗织工坊账号卡.png");
+        if (b64 == null || b64.isEmpty()) { call.reject("没有图片"); return; }
+        if (name == null || name.trim().isEmpty()) name = "穗织工坊账号卡.png";
+        name = safeFileName(name);
+        try {
+            byte[] bytes = android.util.Base64.decode(b64, android.util.Base64.DEFAULT);
+            android.graphics.Bitmap bmp = android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.length);
+            if (bmp == null) { call.reject("图片解码失败"); return; }
+            String saved;
+            if (android.os.Build.VERSION.SDK_INT >= 29) {
+                android.content.ContentValues cv = new android.content.ContentValues();
+                cv.put(android.provider.MediaStore.Images.Media.DISPLAY_NAME, name);
+                cv.put(android.provider.MediaStore.Images.Media.MIME_TYPE, "image/png");
+                cv.put(android.provider.MediaStore.Images.Media.RELATIVE_PATH, "Pictures/穗织工坊");
+                android.net.Uri uri = getContext().getContentResolver()
+                        .insert(android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI, cv);
+                if (uri == null) { call.reject("无法创建图片文件"); return; }
+                java.io.OutputStream os = getContext().getContentResolver().openOutputStream(uri);
+                bmp.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, os);
+                os.flush();
+                os.close();
+                saved = "Pictures/穗织工坊/" + name;
+            } else {
+                java.io.File dir = new java.io.File(
+                        android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_PICTURES),
+                        "穗织工坊");
+                if (!dir.exists()) dir.mkdirs();
+                java.io.File f = new java.io.File(dir, name);
+                java.io.FileOutputStream fos = new java.io.FileOutputStream(f);
+                bmp.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, fos);
+                fos.flush();
+                fos.close();
+                android.media.MediaScannerConnection.scanFile(getContext(),
+                        new String[]{f.getAbsolutePath()}, new String[]{"image/png"}, null);
+                saved = f.getAbsolutePath();
+            }
+            JSObject ret = new JSObject();
+            ret.put("ok", true);
+            ret.put("path", saved);
+            call.resolve(ret);
+        } catch (Throwable e) {
+            call.reject("保存失败：" + e.getMessage());
+        }
+    }
+
     @PluginMethod
     public void getDownloadDir(PluginCall call) {
         JSObject ret = new JSObject();

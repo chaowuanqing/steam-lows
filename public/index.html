@@ -18,7 +18,7 @@
 <link rel="apple-touch-icon" href="/icons/icon-192.png">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<link rel="stylesheet" href="/style.css?v=30">
+<link rel="stylesheet" href="/style.css?v=31">
 <script>
 /* 最早加载：把 JS 报错记下来，自检面板能直接看到（排查白屏/点了没反应用） */
 (function () {
@@ -361,28 +361,9 @@
           <div class="settings-actions">
             <button class="btn primary" id="acc-register-btn" type="button">注册并生成账号</button>
           </div>
-          <p class="hint">账号是系统随机生成的 8 位数字，登录就用这个数字 + 密码；昵称注册后自己设。</p>
+          <p class="hint">账号是系统随机生成的 8 位数字，登录就用这个数字 + 密码；昵称注册后自己设。注册成功会生成一张账号卡图片，请保存好（没有邮箱找回）。</p>
         </div>
         <p class="hint" id="acc-msg"></p>
-        <details class="acc-forgot">
-          <summary>忘记密码（用绑定的邮箱改）</summary>
-          <label class="field">
-            <span>账号</span>
-            <input id="acc-forgot-account" type="text" inputmode="numeric" maxlength="12" autocomplete="off">
-          </label>
-          <label class="field">
-            <span>邮箱验证码（6 位）</span>
-            <input id="acc-forgot-code" type="text" inputmode="numeric" maxlength="6" autocomplete="off">
-          </label>
-          <label class="field">
-            <span>新密码（6~64 位）</span>
-            <input id="acc-forgot-password" type="password" autocomplete="off">
-          </label>
-          <div class="settings-actions">
-            <button class="btn" id="acc-forgot-send" type="button">发验证码到绑定邮箱</button>
-            <button class="btn primary" id="acc-forgot-reset" type="button">改密码</button>
-          </div>
-        </details>
       </div>
       <div id="acc-logged-in" hidden>
         <p class="acc-id">账号：<b id="acc-show-account"></b> <span class="hint" id="acc-show-serial"></span></p>
@@ -392,13 +373,6 @@
         </label>
         <div class="settings-actions">
           <button class="btn primary" id="acc-save-name" type="button">保存昵称</button>
-        </div>
-        <label class="field">
-          <span>绑定邮箱（用于改密码）</span>
-          <input id="acc-email" type="email" autocomplete="off" placeholder="example@qq.com">
-        </label>
-        <div class="settings-actions">
-          <button class="btn" id="acc-save-email" type="button">保存邮箱</button>
           <button class="btn ghost" id="acc-logout" type="button">退出登录</button>
         </div>
         <p class="hint" id="acc-login-msg"></p>
@@ -423,6 +397,12 @@
           </div>
         </details>
       </div>
+    </div>
+
+    <div class="me-card" id="me-plays-card">
+      <h3>玩过记录</h3>
+      <p class="hint" id="me-plays-stats">读取中…</p>
+      <div id="me-plays-recent" class="gal-mylist"></div>
     </div>
 
     <div class="me-card">
@@ -497,6 +477,23 @@
   <div class="brand-ov-body" id="brand-ov-list"></div>
 </div>
 
+<div class="modal" id="acc-img-modal" hidden>
+  <div class="modal-backdrop" data-close-acc-img></div>
+  <div class="modal-card acc-card-modal" role="dialog" aria-modal="true" aria-label="账号卡">
+    <button class="modal-close" data-close-acc-img aria-label="关闭">×</button>
+    <div class="settings-body">
+      <h3>账号卡已生成</h3>
+      <p class="hint">这张图上有你的账号和密码，请保存好；以后忘记密码没法用邮箱找回。</p>
+      <img id="acc-card-img" alt="穗织工坊账号卡" style="width:100%;border-radius:12px;border:1px solid var(--line);display:block">
+      <div class="settings-actions">
+        <button class="btn primary" id="acc-save-img" type="button">保存图片</button>
+        <button class="btn" id="acc-close-img" type="button">关闭</button>
+      </div>
+      <p class="hint" id="acc-img-msg"></p>
+    </div>
+  </div>
+</div>
+
 <div class="modal" id="dl-modal" hidden>
   <div class="modal-backdrop" data-close-dl></div>
   <div class="modal-card" role="dialog" aria-modal="true" aria-label="下载中心">
@@ -534,14 +531,14 @@
 
 <script src="/splash.js?v=2"></script>
 <script src="/query.js?v=2"></script>
-<script src="/app.js?v=23"></script>
+<script src="/app.js?v=24"></script>
 <script src="/translate-ui.js?v=1"></script>
-<script src="/galgame-ui.js?v=15"></script>
+<script src="/galgame-ui.js?v=16"></script>
 <script src="/selftest.js?v=2"></script>
   <script src="/report-ui.js?v=5"></script>
   <script src="/file-ui.js?v=6"></script>
   <script src="/dl-ui.js?v=12"></script>
-<script src="/account-ui.js?v=1"></script>
+<script src="/account-ui.js?v=2"></script>
 <script src="/update-check.js?v=1"></script>
 </body>
 </html>
