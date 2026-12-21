@@ -2326,6 +2326,12 @@ button.gal-genre:active { background: rgba(255, 210, 120, 0.22); }
 .acc-avatar-side { flex: 1; min-width: 0; }
 .acc-avatar-side .settings-actions { margin: 0 0 4px; }
 .acc-avatar-side .hint { margin: 0; }
+.acc-avatar-empty[hidden], .acc-avatar[hidden] { display: none !important; }
+/* 全站统一真正的 hint 小字（之前 me-card 里的 .hint 没样式，显示成默认大字 + 重叠） */
+p.hint, .hint { font-size: 12.5px; line-height: 1.65; color: var(--muted); }
+p.hint.warn, .hint.warn { color: #ff7b7b; }
+.acc-crop-wrap { display: flex; justify-content: center; margin: 10px 0; }
+#acc-crop-canvas { width: 256px; height: 256px; border-radius: 12px; border: 1px solid var(--line); background: #000; touch-action: none; cursor: grab; }
 .acc-danger { color: #ff7b7b; border-color: rgba(255, 107, 107, .45); }
 .acc-danger:hover { border-color: rgba(255, 107, 107, .8); background: rgba(255, 107, 107, .1); }
 
@@ -2399,6 +2405,14 @@ button.gal-genre:active { background: rgba(255, 210, 120, 0.22); }
 .forum-admin-item b { display: block; margin-bottom: 4px; }
 .forum-reported-wrap { margin-bottom: 10px; }
 .forum-logs { font-size: 11.5px; color: var(--muted); line-height: 1.8; max-height: 260px; overflow: auto; }
+.forum-badge, .nav-badge {
+  display: inline-block; min-width: 16px; height: 16px; line-height: 16px;
+  border-radius: 8px; background: #ff4d6d; color: #fff; font-size: 10px;
+  text-align: center; padding: 0 4px; margin-left: 3px; vertical-align: 1px;
+}
+.nav-badge { vertical-align: top; margin-left: 1px; }
+.forum-avatar-review { display: flex; align-items: center; gap: 8px; margin: 8px 0; flex-wrap: wrap; }
+.forum-avatar-review img { width: 64px; height: 64px; border-radius: 50%; object-fit: cover; border: 1px solid var(--line); }
 
 /* 作品库：我的清单 */
 .gal-list-btns .btn { padding: 5px 12px; font-size: 12.5px; }

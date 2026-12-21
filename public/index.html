@@ -18,7 +18,7 @@
 <link rel="apple-touch-icon" href="/icons/icon-192.png">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<link rel="stylesheet" href="/style.css?v=34">
+<link rel="stylesheet" href="/style.css?v=35">
 <script>
 /* 最早加载：把 JS 报错记下来，自检面板能直接看到（排查白屏/点了没反应用） */
 (function () {
@@ -327,7 +327,7 @@
 
   <section class="tr-page" id="forum-page" hidden>
     <h2 class="tr-title">论坛</h2>
-    <p class="tr-sub">发帖 / 回帖 / 图片视频；被举报达到 3 次会自动隐藏，等管理员审核。</p>
+    <p class="tr-sub">发帖 / 回帖 / 图片视频；帖子、回复、昵称、头像都要管理员审核，被举报 3 次会自动隐藏待审核。</p>
     <div id="forum-top"></div>
     <div id="forum-notice"></div>
     <p class="hint" id="forum-msg"></p>
@@ -388,13 +388,14 @@
               <button class="btn ghost" id="acc-avatar-clear" type="button">移除头像</button>
             </div>
             <input id="acc-avatar-file" type="file" accept="image/*" hidden>
-            <p class="hint" id="acc-avatar-msg">jpg / png，会自动裁成正方形并缩小</p>
+            <p class="hint" id="acc-avatar-msg">jpg / png，选完可以自己裁剪；新头像要审核通过才显示</p>
           </div>
         </div>
         <label class="field">
-          <span>昵称（自己设，随时能改）</span>
+          <span>昵称（自己设，随时能改；新昵称要审核）</span>
           <input id="acc-name" type="text" maxlength="24" placeholder="还没设置昵称">
         </label>
+        <p class="hint" id="acc-name-msg"></p>
         <div class="settings-actions">
           <button class="btn primary" id="acc-save-name" type="button">保存昵称</button>
           <button class="btn" id="acc-changepw-toggle" type="button">更改密码</button>
@@ -526,6 +527,24 @@
   <div class="brand-ov-body" id="brand-ov-list"></div>
 </div>
 
+<div class="modal" id="acc-avatar-crop" hidden>
+  <div class="modal-backdrop" data-close-crop></div>
+  <div class="modal-card" style="width:min(440px,100%)">
+    <button class="modal-close" data-close-crop aria-label="关闭">×</button>
+    <div class="settings-body">
+      <h3>裁剪头像</h3>
+      <div class="acc-crop-wrap"><canvas id="acc-crop-canvas" width="256" height="256"></canvas></div>
+      <label class="field"><span>缩放</span><input id="acc-crop-zoom" type="range" min="1" max="3" step="0.01" value="1"></label>
+      <p class="hint">拖动图片调整位置；头像提交后要等管理员审核通过才显示。</p>
+      <div class="settings-actions">
+        <button class="btn primary" id="acc-crop-ok" type="button">确定并提交审核</button>
+        <button class="btn" id="acc-crop-cancel" type="button">取消</button>
+      </div>
+      <p class="hint" id="acc-crop-msg"></p>
+    </div>
+  </div>
+</div>
+
 <div class="modal" id="acc-img-modal" hidden>
   <div class="modal-backdrop" data-close-acc-img></div>
   <div class="modal-card acc-card-modal" role="dialog" aria-modal="true" aria-label="账号卡">
@@ -588,8 +607,8 @@
   <script src="/report-ui.js?v=5"></script>
   <script src="/file-ui.js?v=6"></script>
   <script src="/dl-ui.js?v=13"></script>
-<script src="/forum-ui.js?v=1"></script>
-<script src="/account-ui.js?v=5"></script>
+<script src="/forum-ui.js?v=2"></script>
+<script src="/account-ui.js?v=6"></script>
 <script src="/update-check.js?v=1"></script>
 </body>
 </html>

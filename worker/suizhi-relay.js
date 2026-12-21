@@ -548,6 +548,7 @@ const CORS = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Methods': 'GET, POST, PUT, DELETE, OPTIONS',
   'Access-Control-Allow-Headers': 'Content-Type, Authorization',
+  'Access-Control-Max-Age': '86400',
 };
 
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
@@ -715,7 +716,7 @@ async function authUser(request, env) {
   if (!m) return null;
   const token = m[1].toLowerCase();
   const row = await env.DB.prepare(
-    'SELECT u.id,u.account,u.name,u.email,u.avatar,u.role,u.muted_until,u.banned_until,u.warn_count,u.created_at,u.last_login_at,s.expires_at FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token=?'
+    'SELECT u.id,u.account,u.name,u.email,u.avatar,u.avatar_pending,u.pending_name,u.role,u.muted_until,u.banned_until,u.warn_count,u.created_at,u.last_login_at,s.expires_at FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token=?'
   ).bind(token).first();
   if (!row) return null;
   const now = Date.now();
@@ -729,7 +730,8 @@ async function authUser(request, env) {
   }
   return {
     id: row.id, account: row.account, name: row.name || '',
-    email: row.email || '', avatar: row.avatar || '', serial: row.id, token,
+    email: row.email || '', avatar: row.avatar || '', avatar_pending: row.avatar_pending || '',
+    pending_name: row.pending_name || '', serial: row.id, token,
     role: row.role || 'user', muted_until: Number(row.muted_until || 0),
     banned_until: Number(row.banned_until || 0), warn_count: Number(row.warn_count || 0),
   };
@@ -737,7 +739,8 @@ async function authUser(request, env) {
 function publicUser(u) {
   return {
     account: u.account, serial: u.serial, name: u.name || '', email: u.email || '',
-    avatar: u.avatar || '', role: u.role || 'user',
+    avatar: u.avatar || '', avatarPending: !!u.avatar_pending, pendingName: u.pending_name || '',
+    role: u.role || 'user',
     mutedUntil: u.muted_until || 0, bannedUntil: u.banned_until || 0, warnCount: u.warn_count || 0,
   };
 }
@@ -844,7 +847,7 @@ async function handleAuth(request, env, p) {
       const now = Date.now();
       await env.DB.prepare('UPDATE users SET last_login_at=? WHERE id=?').bind(now, u.id).run();
       const token = await createSession(env, u.id);
-      return authJson({ ok: true, token, user: publicUser({ account: u.account, serial: u.id, name: u.name, email: u.email, avatar: u.avatar, role: u.role, muted_until: u.muted_until, banned_until: u.banned_until, warn_count: u.warn_count }) });
+      return authJson({ ok: true, token, user: publicUser({ account: u.account, serial: u.id, name: u.name, email: u.email, avatar: u.avatar, avatar_pending: u.avatar_pending, pending_name: u.pending_name, role: u.role, muted_until: u.muted_until, banned_until: u.banned_until, warn_count: u.warn_count }) });
     }
 
     if (p === '/api/auth/logout' && method === 'POST') {
@@ -924,6 +927,9 @@ async function handleAuth(request, env, p) {
       await env.DB.prepare('DELETE FROM sessions WHERE user_id=?').bind(me.id).run();
       await env.DB.prepare('DELETE FROM user_data WHERE user_id=?').bind(me.id).run();
       await env.DB.prepare('DELETE FROM email_codes WHERE user_id=?').bind(me.id).run();
+      await env.DB.prepare('DELETE FROM forum_replies WHERE user_id=?').bind(me.id).run();
+      await env.DB.prepare('DELETE FROM forum_posts WHERE user_id=?').bind(me.id).run();
+      await env.DB.prepare('DELETE FROM forum_reports WHERE reporter_id=?').bind(me.id).run();
       await env.DB.prepare('DELETE FROM users WHERE id=?').bind(me.id).run();
       return authJson({ ok: true, message: '账号已注销' });
     }
@@ -940,9 +946,11 @@ async function handleAuth(request, env, p) {
       const b = await readJsonBody(request) || {};
       const name = String(b.name == null ? '' : b.name).replace(/\s+/g, ' ').trim().slice(0, 24);
       if (!name) return authJson({ error: '昵称不能为空' }, 400);
-      await env.DB.prepare('UPDATE users SET name=? WHERE id=?').bind(name, me.id).run();
-      me.name = name;
-      return authJson({ ok: true, user: publicUser(me) });
+      if (name === (me.name || '')) return authJson({ ok: true, user: publicUser(me), message: '昵称没变' });
+      // 昵称也要审核：先存 pending_name，管理员通过后才生效
+      await env.DB.prepare('UPDATE users SET pending_name=? WHERE id=?').bind(name, me.id).run();
+      me.pending_name = name;
+      return authJson({ ok: true, pending: true, user: publicUser(me), message: '昵称已提交审核，通过后生效' });
     }
 
     if (p === '/api/avatar' && method === 'PUT') {
@@ -950,13 +958,18 @@ async function handleAuth(request, env, p) {
       if (!me) return authJson({ error: '还没登录' }, 401);
       const b = await readJsonBody(request) || {};
       const avatar = String(b.avatar == null ? '' : b.avatar).trim();
-      if (avatar) {
-        if (avatar.length > 200000) return authJson({ error: '头像太大（压缩后不能超过约 200KB）' }, 413);
-        if (!/^data:image\/(png|jpe?g|webp);base64,[A-Za-z0-9+/=\s]+$/.test(avatar)) return authJson({ error: '头像要是 png / jpg / webp 图片' }, 400);
+      if (!avatar) {
+        // 移除头像直接生效
+        await env.DB.prepare('UPDATE users SET avatar=NULL, avatar_pending=NULL WHERE id=?').bind(me.id).run();
+        me.avatar = ''; me.avatar_pending = '';
+        return authJson({ ok: true, user: publicUser(me), message: '头像已移除' });
       }
-      await env.DB.prepare('UPDATE users SET avatar=? WHERE id=?').bind(avatar || null, me.id).run();
-      me.avatar = avatar;
-      return authJson({ ok: true, user: publicUser(me) });
+      if (avatar.length > 200000) return authJson({ error: '头像太大（压缩后不能超过约 200KB）' }, 413);
+      if (!/^data:image\/(png|jpe?g|webp);base64,[A-Za-z0-9+/=\s]+$/.test(avatar)) return authJson({ error: '头像要是 png / jpg / webp 图片' }, 400);
+      // 头像也要审核：先存 avatar_pending，管理员通过后才替换展示头像
+      await env.DB.prepare('UPDATE users SET avatar_pending=? WHERE id=?').bind(avatar, me.id).run();
+      me.avatar_pending = avatar;
+      return authJson({ ok: true, pending: true, user: publicUser(me), message: '头像已提交审核，通过后显示' });
     }
 
     if (p === '/api/email' && method === 'PUT') {
@@ -1113,8 +1126,9 @@ async function handleForum(request, env, p) {
   if (!env.DB) return authJson({ error: '数据库还没绑定' }, 503);
   const method = request.method.toUpperCase();
   try {
-    await purgeExpired(env);
-    const me = await authUser(request, env);
+    let me = null;
+    // 公开的帖子列表不查登录态（少一次 D1 查询，列表更快）
+    if (p !== '/api/forum/posts' || method !== 'GET') me = await authUser(request, env);
 
     if (p === '/api/forum/posts' && method === 'GET') {
       const u = new URL(request.url);
@@ -1151,10 +1165,12 @@ async function handleForum(request, env, p) {
       const isMod = me && forumRole(me) !== 'user';
       if (post.status !== 'published' && !(isMod || (me && me.id === post.user_id))) return authJson({ error: '帖子还没通过审核或已被隐藏' }, 404);
       if (post.status === 'published') await env.DB.prepare('UPDATE forum_posts SET views=views+1 WHERE id=?').bind(id).run();
+      const rbind = (isMod || !me) ? [id] : [id, me.id];
+      const rwhere = isMod ? "r.status!='deleted'" : (me ? "(r.status='published' OR r.user_id=?)" : "r.status='published'");
       const repliesRows = await env.DB.prepare(
         'SELECT r.*, u.name AS author_name, u.avatar AS author_avatar, u.role AS author_role FROM forum_replies r JOIN users u ON u.id=r.user_id WHERE r.post_id=? AND ' +
-        (isMod ? "r.status!='deleted'" : "r.status='published'") + ' ORDER BY r.created_at ASC LIMIT 300'
-      ).bind(id).all();
+        rwhere + ' ORDER BY r.created_at ASC LIMIT 300'
+      ).bind(...rbind).all();
       const replies = (repliesRows.results || []).map((x) => ({
         id: x.id, content: x.content, media: parseMedia(x.media), status: x.status,
         created_at: x.created_at, author: forumAuthor(x),
@@ -1172,9 +1188,41 @@ async function handleForum(request, env, p) {
 
     if (p === '/api/forum/me' && method === 'GET') {
       if (!me) return authJson({ ok: true, loggedIn: false, role: 'user', notices: [] });
+      const role = forumRole(me);
+      let pendingCount = 0, reportCount = 0;
+      if (role !== 'user') {
+        const c = await env.DB.prepare(
+          "SELECT (SELECT COUNT(*) FROM forum_posts WHERE status='pending') + (SELECT COUNT(*) FROM forum_replies WHERE status='pending') + (SELECT COUNT(*) FROM users WHERE pending_name!='') + (SELECT COUNT(*) FROM users WHERE avatar_pending IS NOT NULL AND avatar_pending!='') AS pending, (SELECT COUNT(*) FROM forum_reports WHERE status='open') AS reports"
+        ).first();
+        pendingCount = Number((c && c.pending) || 0);
+        reportCount = Number((c && c.reports) || 0);
+      }
       return authJson({
-        ok: true, loggedIn: true, user: publicUser(me), role: forumRole(me),
+        ok: true, loggedIn: true, user: publicUser(me), role,
         notices: await forumNotices(env, me.id), muted: isForumMuted(me), banned: isForumBanned(me),
+        pendingCount, reportCount,
+      });
+    }
+
+    if (p === '/api/forum/mine' && method === 'GET') {
+      if (!me) return authJson({ error: '请先登录' }, 401);
+      const posts = await env.DB.prepare(
+        "SELECT p.*, (SELECT COUNT(*) FROM forum_replies r WHERE r.post_id=p.id AND r.status='published') AS reply_count FROM forum_posts p WHERE p.user_id=? ORDER BY p.id DESC LIMIT 100"
+      ).bind(me.id).all();
+      const replies = await env.DB.prepare(
+        'SELECT r.*, p.title AS post_title FROM forum_replies r LEFT JOIN forum_posts p ON p.id=r.post_id WHERE r.user_id=? ORDER BY r.id DESC LIMIT 100'
+      ).bind(me.id).all();
+      return authJson({
+        ok: true,
+        pendingName: me.pending_name || '', avatarPending: !!me.avatar_pending,
+        posts: (posts.results || []).map((x) => ({
+          id: x.id, category: x.category, title: x.title, content: String(x.content || '').slice(0, 120),
+          media: parseMedia(x.media), status: x.status, created_at: x.created_at, reply_count: x.reply_count,
+        })),
+        replies: (replies.results || []).map((x) => ({
+          id: x.id, postId: x.post_id, postTitle: x.post_title || '', content: String(x.content || '').slice(0, 120),
+          media: parseMedia(x.media), status: x.status, created_at: x.created_at,
+        })),
       });
     }
 
@@ -1197,7 +1245,8 @@ async function handleForum(request, env, p) {
       const last = await env.DB.prepare('SELECT id,created_at,title,content FROM forum_posts WHERE user_id=? ORDER BY id DESC LIMIT 1').bind(me.id).first();
       if (last && now - Number(last.created_at) < 15000) return authJson({ error: '发得太快了，稍等十几秒' }, 429);
       if (last && last.title === title && last.content === content && now - Number(last.created_at) < 600000) return authJson({ error: '不要重复发一样的内容' }, 400);
-      const status = (mod.pending || cat === 'appeal') ? 'pending' : 'published';
+      // 普通用户发帖一律先审；版主/超管免审；申诉帖始终进审核
+      const status = (cat === 'appeal' || forumRole(me) === 'user') ? 'pending' : 'published';
       const r = await env.DB.prepare('INSERT INTO forum_posts (user_id, category, title, content, media, status, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?)')
         .bind(me.id, cat, title, content, JSON.stringify(media), status, now, now).run();
       return authJson({ ok: true, id: r.meta && r.meta.last_row_id, status, message: status === 'pending' ? '已提交，等待管理员审核' : '已发布' });
@@ -1222,7 +1271,8 @@ async function handleForum(request, env, p) {
       const last = await env.DB.prepare('SELECT created_at,content FROM forum_replies WHERE user_id=? ORDER BY id DESC LIMIT 1').bind(me.id).first();
       if (last && now - Number(last.created_at) < 8000) return authJson({ error: '回帖太快了，稍等几秒' }, 429);
       if (last && last.content === content && now - Number(last.created_at) < 300000) return authJson({ error: '不要重复回一样的内容' }, 400);
-      const status = mod.pending ? 'pending' : 'published';
+      // 普通用户回帖也要先审；版主/超管免审
+      const status = forumRole(me) === 'user' ? 'pending' : 'published';
       const r = await env.DB.prepare('INSERT INTO forum_replies (post_id, user_id, content, media, status, created_at) VALUES (?,?,?,?,?,?)')
         .bind(postId, me.id, content, JSON.stringify(media), status, now).run();
       return authJson({ ok: true, id: r.meta && r.meta.last_row_id, status, message: status === 'pending' ? '已提交，等待管理员审核' : '已回复' });
@@ -1289,6 +1339,12 @@ async function handleForum(request, env, p) {
       const pendingReplies = await env.DB.prepare(
         "SELECT r.*, u.name AS author_name, u.avatar AS author_avatar, u.role AS author_role FROM forum_replies r JOIN users u ON u.id=r.user_id WHERE r.status='pending' ORDER BY r.id DESC LIMIT 50"
       ).all();
+      const pendingNames = await env.DB.prepare(
+        "SELECT id,account,name,pending_name FROM users WHERE pending_name!='' ORDER BY id DESC LIMIT 50"
+      ).all();
+      const pendingAvatars = await env.DB.prepare(
+        "SELECT id,account,name,avatar,avatar_pending FROM users WHERE avatar_pending IS NOT NULL AND avatar_pending!='' ORDER BY id DESC LIMIT 50"
+      ).all();
       const repRows = await env.DB.prepare(
         "SELECT target_type, target_id, COUNT(*) AS n, GROUP_CONCAT(DISTINCT reason) AS reasons FROM forum_reports WHERE status='open' GROUP BY target_type, target_id ORDER BY n DESC LIMIT 50"
       ).all();
@@ -1316,6 +1372,8 @@ async function handleForum(request, env, p) {
           id: x.id, postId: x.post_id, content: x.content, media: parseMedia(x.media),
           status: x.status, created_at: x.created_at, author: forumAuthor(x),
         })),
+        pendingNames: (pendingNames.results || []).map((x) => ({ id: x.id, account: x.account, name: x.name || '', pendingName: x.pending_name || '' })),
+        pendingAvatars: (pendingAvatars.results || []).map((x) => ({ id: x.id, account: x.account, name: x.name || '', avatar: x.avatar || '', pendingAvatar: x.avatar_pending || '' })),
         reported,
       });
     }
@@ -1324,10 +1382,31 @@ async function handleForum(request, env, p) {
       if (!me) return authJson({ error: '请先登录' }, 401);
       if (forumRole(me) === 'user') return authJson({ error: '没有权限' }, 403);
       const b = await readJsonBody(request) || {};
-      const tt = b.targetType === 'reply' ? 'reply' : 'post';
-      const table = tt === 'reply' ? 'forum_replies' : 'forum_posts';
+      const tt = ['post', 'reply', 'name', 'avatar'].includes(b.targetType) ? b.targetType : 'post';
       const id = parseInt(b.targetId || 0, 10) || 0;
       const action = String(b.action || '');
+      if (tt === 'name' || tt === 'avatar') {
+        const target = await env.DB.prepare('SELECT * FROM users WHERE id=?').bind(id).first();
+        if (!target) return authJson({ error: '用户不存在' }, 404);
+        let msg = '';
+        if (action === 'approve') {
+          if (tt === 'name') {
+            await env.DB.prepare('UPDATE users SET name=pending_name, pending_name=\'\' WHERE id=?').bind(id).run();
+            msg = '昵称已通过审核';
+          } else {
+            await env.DB.prepare('UPDATE users SET avatar=avatar_pending, avatar_pending=NULL WHERE id=?').bind(id).run();
+            msg = '头像已通过审核';
+          }
+        } else if (action === 'hide' || action === 'delete' || action === 'reject') {
+          if (tt === 'name') await env.DB.prepare("UPDATE users SET pending_name='' WHERE id=?").bind(id).run();
+          else await env.DB.prepare('UPDATE users SET avatar_pending=NULL WHERE id=?').bind(id).run();
+          msg = tt === 'name' ? '昵称审核已驳回' : '头像审核已驳回';
+        } else return authJson({ error: '未知操作' }, 400);
+        await forumLog(env, me.id, action, tt, id, msg);
+        await forumLog(env, 0, 'notice', 'user', target.id, msg);
+        return authJson({ ok: true, message: msg });
+      }
+      const table = tt === 'reply' ? 'forum_replies' : 'forum_posts';
       const row = await env.DB.prepare('SELECT * FROM ' + table + ' WHERE id=?').bind(id).first();
       if (!row) return authJson({ error: '内容不存在' }, 404);
       if (action === 'approve' || action === 'restore') await env.DB.prepare('UPDATE ' + table + " SET status='published' WHERE id=?").bind(id).run();

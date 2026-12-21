@@ -155,6 +155,8 @@
     var a = $('#acc-show-account'); if (a) a.textContent = u.account || '–';
     var s = $('#acc-show-serial'); if (s) s.textContent = u.serial ? '编号 #' + u.serial + '（按注册顺序）' : '';
     var n = $('#acc-name'); if (n && document.activeElement !== n) n.value = u.name || '';
+    var nm = $('#acc-name-msg');
+    if (nm) nm.textContent = u.pendingName ? '昵称审核中：' + u.pendingName + '（通过后生效）' : '';
     var av = u.avatar || '';
     var img = $('#acc-avatar-img'), empty = $('#acc-avatar-empty');
     if (img && empty) {
@@ -166,31 +168,61 @@
         empty.textContent = String(u.name || u.account || '?').slice(0, 1).toUpperCase();
       }
     }
+    if (u.avatarPending) {
+      var am = $('#acc-avatar-msg');
+      if (am) { am.textContent = '新头像审核中，通过后显示'; am.className = 'hint'; }
+    }
   }
 
-  // 把选中的图片裁成正方形并压到 256×256 JPEG
-  function compressAvatar(file) {
-    return new Promise(function (resolve, reject) {
-      var fr = new FileReader();
-      fr.onerror = function () { reject(new Error('读取图片失败')); };
-      fr.onload = function () {
-        var img = new Image();
-        img.onerror = function () { reject(new Error('不是有效的图片')); };
-        img.onload = function () {
-          try {
-            var size = 256;
-            var c = document.createElement('canvas');
-            c.width = size; c.height = size;
-            var x = c.getContext('2d');
-            var s = Math.min(img.width, img.height);
-            x.drawImage(img, (img.width - s) / 2, (img.height - s) / 2, s, s, 0, 0, size, size);
-            resolve(c.toDataURL('image/jpeg', 0.86));
-          } catch (e) { reject(e); }
-        };
-        img.src = fr.result;
+  // ---------- 头像裁剪（拖动 + 缩放） ----------
+  var cropState = { img: null, zoom: 1, ox: 0, oy: 0, dragging: false, lastX: 0, lastY: 0 };
+  function drawCrop() {
+    var cv = $('#acc-crop-canvas');
+    if (!cv || !cropState.img) return;
+    var x = cv.getContext('2d');
+    var W = cv.width, H = cv.height;
+    var img = cropState.img;
+    x.clearRect(0, 0, W, H);
+    var base = Math.max(W / img.width, H / img.height);
+    var scale = base * cropState.zoom;
+    var dw = img.width * scale, dh = img.height * scale;
+    var dx = (W - dw) / 2 + cropState.ox;
+    var dy = (H - dh) / 2 + cropState.oy;
+    x.drawImage(img, dx, dy, dw, dh);
+  }
+  function clampCrop() {
+    var cv = $('#acc-crop-canvas');
+    var img = cropState.img;
+    if (!cv || !img) return;
+    var W = cv.width, H = cv.height;
+    var base = Math.max(W / img.width, H / img.height);
+    var scale = base * cropState.zoom;
+    var dw = img.width * scale, dh = img.height * scale;
+    var maxX = Math.max(0, (dw - W) / 2), maxY = Math.max(0, (dh - H) / 2);
+    cropState.ox = Math.max(-maxX, Math.min(maxX, cropState.ox));
+    cropState.oy = Math.max(-maxY, Math.min(maxY, cropState.oy));
+  }
+  function openCrop(file) {
+    if (!file || !/^image\//.test(file.type)) { setMsg('#acc-avatar-msg', '只能选图片', true); return; }
+    var fr = new FileReader();
+    fr.onload = function () {
+      var img = new Image();
+      img.onload = function () {
+        cropState = { img: img, zoom: 1, ox: 0, oy: 0, dragging: false, lastX: 0, lastY: 0 };
+        var m = $('#acc-avatar-crop'); if (m) m.hidden = false;
+        var z = $('#acc-crop-zoom'); if (z) z.value = '1';
+        setMsg('#acc-crop-msg', '');
+        drawCrop();
       };
-      fr.readAsDataURL(file);
-    });
+      img.onerror = function () { setMsg('#acc-avatar-msg', '图片打不开', true); };
+      img.src = fr.result;
+    };
+    fr.onerror = function () { setMsg('#acc-avatar-msg', '读取图片失败', true); };
+    fr.readAsDataURL(file);
+  }
+  function closeCrop() {
+    var m = $('#acc-avatar-crop'); if (m) m.hidden = true;
+    cropState.img = null;
   }
 
   // ---------- 注册时的账号卡图片（账号 + 密码，可保存） ----------
@@ -329,6 +361,8 @@
       if (e.key === 'Escape') {
         var m = $('#acc-img-modal');
         if (m && !m.hidden) closeAccountCardImage();
+        var c = $('#acc-avatar-crop');
+        if (c && !c.hidden) closeCrop();
       }
     });
     var saveImgBtn = $('#acc-save-img');
@@ -395,26 +429,64 @@
       avatarBtn.addEventListener('click', function () { avatarFile.click(); });
       avatarFile.addEventListener('change', function () {
         var f = avatarFile.files && avatarFile.files[0];
-        if (!f) return;
-        setMsg('#acc-avatar-msg', '处理图片中…');
-        compressAvatar(f)
-          .then(function (dataUrl) { return api('/api/avatar', 'PUT', { avatar: dataUrl }); })
-          .then(function (d) {
-            var acc = getAcc(); if (acc) { acc.user = d.user; setAcc(acc); }
-            render();
-            setMsg('#acc-avatar-msg', '头像已更新');
-          })
-          .catch(function (e) { setMsg('#acc-avatar-msg', '上传失败：' + e.message, true); })
-          .then(function () { avatarFile.value = ''; });
+        avatarFile.value = '';
+        if (f) openCrop(f);
       });
     }
+    Array.prototype.forEach.call(document.querySelectorAll('[data-close-crop]'), function (el) {
+      el.addEventListener('click', closeCrop);
+    });
+    var cropCancel = $('#acc-crop-cancel');
+    if (cropCancel) cropCancel.addEventListener('click', closeCrop);
+    var cropZoom = $('#acc-crop-zoom');
+    if (cropZoom) cropZoom.addEventListener('input', function () {
+      cropState.zoom = Number(cropZoom.value) || 1; clampCrop(); drawCrop();
+    });
+    var cropCanvas = $('#acc-crop-canvas');
+    if (cropCanvas) {
+      cropCanvas.addEventListener('pointerdown', function (e) {
+        if (!cropState.img) return;
+        cropState.dragging = true; cropState.lastX = e.clientX; cropState.lastY = e.clientY;
+        try { cropCanvas.setPointerCapture(e.pointerId); } catch (er) {}
+        e.preventDefault();
+      });
+      cropCanvas.addEventListener('pointermove', function (e) {
+        if (!cropState.dragging || !cropState.img) return;
+        var r = cropCanvas.getBoundingClientRect();
+        var k = r.width ? cropCanvas.width / r.width : 1;
+        cropState.ox += (e.clientX - cropState.lastX) * k;
+        cropState.oy += (e.clientY - cropState.lastY) * k;
+        cropState.lastX = e.clientX; cropState.lastY = e.clientY;
+        clampCrop(); drawCrop();
+        e.preventDefault();
+      });
+      var endDrag = function () { cropState.dragging = false; };
+      cropCanvas.addEventListener('pointerup', endDrag);
+      cropCanvas.addEventListener('pointercancel', endDrag);
+    }
+    var cropOk = $('#acc-crop-ok');
+    if (cropOk) cropOk.addEventListener('click', async function () {
+      if (!cropState.img) return;
+      var dataUrl;
+      try { dataUrl = cropCanvas.toDataURL('image/jpeg', 0.86); } catch (e) { setMsg('#acc-crop-msg', '生成失败：' + e.message, true); return; }
+      cropOk.disabled = true;
+      setMsg('#acc-crop-msg', '提交审核中…');
+      try {
+        var d = await api('/api/avatar', 'PUT', { avatar: dataUrl });
+        var acc = getAcc(); if (acc) { acc.user = d.user || acc.user; setAcc(acc); }
+        closeCrop();
+        render();
+        setMsg('#acc-avatar-msg', d.message || '头像已提交审核，通过后显示');
+      } catch (e) { setMsg('#acc-crop-msg', '提交失败：' + e.message, true); }
+      finally { cropOk.disabled = false; }
+    });
     var avatarClear = $('#acc-avatar-clear');
     if (avatarClear) avatarClear.addEventListener('click', async function () {
       try {
         var d = await api('/api/avatar', 'PUT', { avatar: '' });
         var acc = getAcc(); if (acc) { acc.user = d.user; setAcc(acc); }
         render();
-        setMsg('#acc-avatar-msg', '头像已移除');
+        setMsg('#acc-avatar-msg', d.message || '头像已移除');
       } catch (e) { setMsg('#acc-avatar-msg', e.message, true); }
     });
 
@@ -427,7 +499,7 @@
         var d = await api('/api/profile', 'PUT', { name: name });
         var acc = getAcc(); if (acc) { acc.user = d.user; setAcc(acc); }
         render();
-        setMsg('#acc-login-msg', '昵称已保存' + (d.user.name ? '：' + d.user.name : ''));
+        setMsg('#acc-login-msg', d.pending ? (d.message || '昵称已提交审核，通过后生效') : (d.message || '昵称已保存'));
       } catch (e) { setMsg('#acc-login-msg', e.message, true); }
       finally { saveName.disabled = false; }
     });

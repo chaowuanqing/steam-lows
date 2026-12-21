@@ -9,7 +9,7 @@
   var state = {
     tab: 'all', page: 1, items: [], total: 0, loading: false,
     view: 'list', postId: 0, post: null, replies: [],
-    me: null, role: 'user', loggedIn: false, notices: [],
+    me: null, role: 'user', loggedIn: false, notices: [], pendingCount: 0, reportCount: 0,
     files: [], report: null, composeCat: 'chat', replyPostId: 0,
   };
   var $ = function (s) { return document.querySelector(s); };
@@ -93,19 +93,42 @@
     CATS.forEach(function (c) {
       h += '<button class="btn ' + (state.view === 'list' && state.tab === c[0] ? 'primary' : 'ghost') + '" type="button" data-fcat="' + c[0] + '">' + c[1] + '</button>';
     });
+    if (state.loggedIn) h += '<button class="btn ' + (state.view === 'mine' ? 'primary' : 'ghost') + '" type="button" data-fact="mine">我的发布</button>';
     h += '<button class="btn ' + (state.view === 'compose' ? 'primary' : 'ghost') + '" type="button" data-fact="compose">发帖</button>';
-    if (canMod()) h += '<button class="btn ' + (state.view === 'admin' ? 'primary' : 'ghost') + '" type="button" data-fact="admin">审核后台</button>';
+    if (canMod()) {
+      var n = Number(state.pendingCount || 0) + Number(state.reportCount || 0);
+      h += '<button class="btn ' + (state.view === 'admin' ? 'primary' : 'ghost') + '" type="button" data-fact="admin">审核后台' +
+        (n > 0 ? ' <span class="forum-badge">' + n + '</span>' : '') + '</button>';
+    }
     h += '</div>';
     top.innerHTML = h;
+  }
+  function setNavBadge(n) {
+    var btn = document.querySelector('.mode-btn[data-mode="forum"]');
+    if (!btn) return;
+    var b = btn.querySelector('.nav-badge');
+    if (n > 0) {
+      if (!b) { b = document.createElement('span'); b.className = 'nav-badge'; btn.appendChild(b); }
+      b.textContent = n > 99 ? '99+' : String(n);
+    } else if (b) {
+      b.remove();
+    }
   }
   function renderNotice() {
     var box = $('#forum-notice');
     if (!box) return;
-    if (!state.notices || !state.notices.length) { box.innerHTML = ''; return; }
-    var names = { warn: '警告', mute: '禁言', ban: '封禁', unmute: '解除禁言', unban: '解除封禁' };
-    box.innerHTML = '<div class="forum-notice">' + state.notices.slice(0, 3).map(function (n) {
-      return '<div>管理员' + esc(names[n.action] || n.action) + '：' + esc(n.detail || '') + ' <span class="hint">' + timeAgo(n.at) + '</span></div>';
-    }).join('') + '</div>';
+    var h = '';
+    if (canMod()) {
+      var n = Number(state.pendingCount || 0) + Number(state.reportCount || 0);
+      if (n > 0) h += '<div class="forum-notice">审核提醒：还有 <b>' + n + '</b> 条待审核/待处理举报，点上面「审核后台」处理。</div>';
+    }
+    if (state.notices && state.notices.length) {
+      var names = { warn: '警告', mute: '禁言', ban: '封禁', unmute: '解除禁言', unban: '解除封禁' };
+      h += '<div class="forum-notice">' + state.notices.slice(0, 3).map(function (x) {
+        return '<div>管理员' + esc(names[x.action] || x.action) + '：' + esc(x.detail || '') + ' <span class="hint">' + timeAgo(x.at) + '</span></div>';
+      }).join('') + '</div>';
+    }
+    box.innerHTML = h;
   }
 
   async function loadMe() {
@@ -115,11 +138,27 @@
       state.role = d.role || 'user';
       state.me = d.user || null;
       state.notices = d.notices || [];
+      state.pendingCount = Number(d.pendingCount || 0);
+      state.reportCount = Number(d.reportCount || 0);
+      setNavBadge(canMod() ? (state.pendingCount + state.reportCount) : 0);
     } catch (e) {
       state.loggedIn = false; state.role = 'user'; state.me = null;
+      state.pendingCount = 0; state.reportCount = 0;
+      setNavBadge(0);
     }
     renderTop();
     renderNotice();
+  }
+  async function refreshBadge() {
+    if (!getAcc()) { setNavBadge(0); return; }
+    try {
+      var d = await api('/api/forum/me', 'GET');
+      state.role = d.role || 'user';
+      state.pendingCount = Number(d.pendingCount || 0);
+      state.reportCount = Number(d.reportCount || 0);
+      setNavBadge(canMod() ? (state.pendingCount + state.reportCount) : 0);
+      if (state.view === 'list') renderTop();
+    } catch (e) {}
   }
   function cardHTML(p) {
     var imgs = (p.media || []).filter(function (m) { return m.type !== 'video'; }).slice(0, 3);
@@ -209,7 +248,7 @@
     var changed = state.view !== 'detail' || state.postId !== id;
     state.view = 'detail'; state.postId = id; state.report = null;
     if (changed) state.files = [];
-    setMsg('');
+    if (!keep) setMsg('');
     renderTop();
     $('#forum-body').innerHTML = '<p class="hint">读取帖子…</p>';
     try {
@@ -285,6 +324,43 @@
     return out;
   }
 
+  function statusLabel(s) {
+    return s === 'pending' ? '审核中' : s === 'published' ? '已发布' : s === 'hidden' ? '已隐藏' : s === 'deleted' ? '已删除' : String(s || '');
+  }
+  async function renderMine() {
+    state.view = 'mine'; renderTop();
+    var body = $('#forum-body');
+    body.innerHTML = '<p class="hint">读取我的发布…</p>';
+    try {
+      var d = await api('/api/forum/mine', 'GET');
+      var h = '';
+      if (d.pendingName) h += '<div class="forum-notice">昵称审核中：<b>' + esc(d.pendingName) + '</b>（通过后生效）</div>';
+      if (d.avatarPending) h += '<div class="forum-notice">新头像审核中，通过后显示</div>';
+      h += '<h4 class="forum-replies-title">我发过的帖子（' + d.posts.length + '）</h4>';
+      if (!d.posts.length) h += '<p class="hint">还没发过帖子。</p>';
+      d.posts.forEach(function (p) {
+        h += '<div class="forum-admin-item"><div class="forum-card-meta"><span class="forum-cat">' + esc(CATNAME[p.category] || p.category) + '</span>' +
+          '<span class="forum-pin">' + statusLabel(p.status) + '</span><span>' + timeAgo(p.created_at) + '</span><span>' + (p.reply_count || 0) + ' 回复</span></div>' +
+          '<b>' + esc(p.title) + '</b><div class="forum-text">' + contentHTML(p.content) + '</div>' + mediaHTML(p.media) +
+          '<div class="forum-actions"><button class="btn ghost" type="button" data-fopen="' + p.id + '">查看</button>' +
+          '<button class="btn ghost" type="button" data-fdel="post:' + p.id + '">删除</button></div></div>';
+      });
+      h += '<h4 class="forum-replies-title">我发过的回复（' + d.replies.length + '）</h4>';
+      if (!d.replies.length) h += '<p class="hint">还没回过帖。</p>';
+      d.replies.forEach(function (r) {
+        h += '<div class="forum-admin-item"><div class="forum-card-meta"><span class="forum-cat">' + esc(r.postTitle || '帖子已删除') + '</span>' +
+          '<span class="forum-pin">' + statusLabel(r.status) + '</span><span>' + timeAgo(r.created_at) + '</span></div>' +
+          '<div class="forum-text">' + contentHTML(r.content) + '</div>' + mediaHTML(r.media) +
+          '<div class="forum-actions"><button class="btn ghost" type="button" data-fopen="' + r.postId + '">查看帖子</button>' +
+          '<button class="btn ghost" type="button" data-fdel="reply:' + r.id + '">删除</button></div></div>';
+      });
+      body.innerHTML = h;
+      if (d.posts.some(function (p) { return p.status === 'pending'; }) || d.replies.some(function (r) { return r.status === 'pending'; })) {
+        setMsg('有内容正在等待管理员审核，通过后才会公开显示。');
+      }
+    } catch (e) { body.innerHTML = '<p class="hint warn">读取失败：' + esc(e.message) + '</p>'; }
+  }
+
   function renderCompose() {
     state.view = 'compose';
     renderTop();
@@ -338,6 +414,21 @@
       if (!q.pendingPosts.length && !q.pendingReplies.length && !q.reported.length) h += '<p class="hint">当前没有待审核或待处理举报。</p>';
       h += '<h4 class="forum-replies-title">待审核帖子（' + q.pendingPosts.length + '）</h4>' + (q.pendingPosts.length ? q.pendingPosts.map(function (x) { return adminItemHTML('post', x, 0); }).join('') : '<p class="hint">无</p>');
       h += '<h4 class="forum-replies-title">待审核回复（' + q.pendingReplies.length + '）</h4>' + (q.pendingReplies.length ? q.pendingReplies.map(function (x) { return adminItemHTML('reply', x, 0); }).join('') : '<p class="hint">无</p>');
+      h += '<h4 class="forum-replies-title">待审核昵称（' + ((q.pendingNames || []).length) + '）</h4>';
+      h += (q.pendingNames || []).length ? q.pendingNames.map(function (x) {
+        return '<div class="forum-admin-item"><div class="forum-card-meta"><span>编号 #' + x.id + ' · 账号 ' + esc(x.account) + '</span></div>' +
+          '<div>当前：<b>' + esc(x.name || '（未设置）') + '</b> → 申请改为：<b>' + esc(x.pendingName) + '</b></div>' +
+          '<div class="forum-actions"><button class="btn primary" type="button" data-fadm="name:' + x.id + ':approve">通过</button>' +
+          '<button class="btn ghost" type="button" data-fadm="name:' + x.id + ':reject">驳回</button></div></div>';
+      }).join('') : '<p class="hint">无</p>';
+      h += '<h4 class="forum-replies-title">待审核头像（' + ((q.pendingAvatars || []).length) + '）</h4>';
+      h += (q.pendingAvatars || []).length ? q.pendingAvatars.map(function (x) {
+        return '<div class="forum-admin-item"><div class="forum-card-meta"><span>编号 #' + x.id + ' · 账号 ' + esc(x.account) + ' · ' + esc(x.name || '（无昵称）') + '</span></div>' +
+          '<div class="forum-avatar-review">' + (x.avatar ? '<img src="' + esc(x.avatar) + '" alt="当前"><span>→</span>' : '<span class="hint">当前无头像 →</span>') +
+          '<img src="' + esc(x.pendingAvatar) + '" alt="新头像"></div>' +
+          '<div class="forum-actions"><button class="btn primary" type="button" data-fadm="avatar:' + x.id + ':approve">通过</button>' +
+          '<button class="btn ghost" type="button" data-fadm="avatar:' + x.id + ':reject">驳回</button></div></div>';
+      }).join('') : '<p class="hint">无</p>';
       h += '<h4 class="forum-replies-title">被举报（' + q.reported.length + '）</h4>' + (q.reported.length ? q.reported.map(function (r) {
         return '<div class="forum-reported-wrap"><div class="hint">举报原因：' + esc(r.reasons || '') + '</div>' + adminItemHTML(r.targetType, r.row, r.reports) + '</div>';
       }).join('') : '<p class="hint">无</p>');
@@ -364,9 +455,9 @@
   /* ---------- 事件 ---------- */
   async function doAction(act) {
     var parts = act.split(':');
-    if (parts[0] === 'post' || parts[0] === 'reply') {
+    if (parts[0] === 'post' || parts[0] === 'reply' || parts[0] === 'name' || parts[0] === 'avatar') {
       var tt = parts[0], id = Number(parts[1]), action = parts[2];
-      if (action === 'delete' && !window.szForumNoConfirm) {
+      if (action === 'delete' && !window.szForumNoConfirm && (tt === 'post' || tt === 'reply')) {
         if (!window.__fdelArm || window.__fdelArm !== tt + ':' + id) {
           window.__fdelArm = tt + ':' + id;
           setMsg('再点一次「删除」确认（' + (tt === 'post' ? '帖子' : '回复') + '）', true);
@@ -378,6 +469,7 @@
       try {
         var d = await api('/api/forum/admin/action', 'POST', { action: action, targetType: tt, targetId: id });
         setMsg(d.message || '已处理');
+        refreshBadge();
         if (state.view === 'admin') openAdmin();
         else if (state.view === 'detail' && (action === 'lock' || action === 'unlock' || action === 'pin' || action === 'unpin')) openDetail(state.postId);
         else if (state.view === 'detail' && (action === 'hide' || action === 'delete')) { state.view = 'list'; loadList(true); }
@@ -409,10 +501,11 @@
       var t = e.target.closest ? e.target.closest('button, a') : null;
       if (!t) return;
       if (t.hasAttribute('data-fcat')) {
-        state.tab = t.getAttribute('data-fcat'); state.report = null; loadList(true); return;
+        state.tab = t.getAttribute('data-fcat'); state.report = null; state.view = 'list'; setMsg(''); renderTop(); loadList(true); return;
       }
       var act = t.getAttribute('data-fact');
-      if (act === 'compose') { state.files = []; state.composeCat = 'chat'; renderCompose(); return; }
+      if (act === 'compose') { state.files = []; state.composeCat = 'chat'; setMsg(''); renderCompose(); return; }
+      if (act === 'mine') { setMsg(''); renderMine(); return; }
       if (act === 'admin') { openAdmin(); return; }
       if (act === 'back') { state.view = 'list'; state.report = null; setMsg(''); loadList(true); return; }
       if (act === 'gologin') { var mb = document.querySelector('.mode-btn[data-mode="me"]'); if (mb) mb.click(); return; }
@@ -440,9 +533,9 @@
           setMsg('提交中…');
           var d = await api('/api/forum/reply', 'POST', { postId: state.postId, content: content, media: media });
           state.files = []; if (tx) tx.value = '';
-          setMsg(d.message || '已回复');
-          setMsg('');
-          await openDetail(state.postId);
+          var keepMsg = d.message || (d.status === 'pending' ? '回复已提交审核，通过后显示' : '已回复');
+          await openDetail(state.postId, true);
+          setMsg(keepMsg);
         } catch (ex) { setMsg('回复失败：' + ex.message, true); }
         finally { t.disabled = false; }
         return;
@@ -460,8 +553,8 @@
           var d = await api('/api/forum/post', 'POST', { category: cat, title: title, content: content, media: media });
           state.files = [];
           setMsg(d.message || '已发布');
-          if (d.status === 'published' && d.id) { openDetail(d.id); }
-          else { state.view = 'list'; loadList(true); }
+          if (d.status === 'published' && d.id) { openDetail(d.id, true); }
+          else { await renderMine(); setMsg(d.message || '已提交，等待管理员审核，可在「我的发布」查看'); }
         } catch (ex) { setMsg('发布失败：' + ex.message, true); }
         finally { t.disabled = false; }
         return;
@@ -482,6 +575,7 @@
         try {
           var d = await api('/api/forum/admin/user', 'POST', body);
           setMsg(d.message || '已执行');
+          refreshBadge();
           openAdmin();
         } catch (ex) { setMsg('操作失败：' + ex.message, true); }
         finally { t.disabled = false; }
@@ -519,11 +613,18 @@
   }
 
   window.szForumShow = async function () {
-    await loadMe();
-    renderTop(); renderNotice();
-    if (state.view === 'detail' && state.postId) await openDetail(state.postId);
-    else if (state.view === 'compose') renderCompose();
-    else if (state.view === 'admin') await openAdmin();
-    else await loadList(true);
+    // 我的信息和帖子列表并行请求，更快
+    var meP = loadMe();
+    if (state.view === 'detail' && state.postId) { await meP; await openDetail(state.postId, true); }
+    else if (state.view === 'compose') { await meP; renderCompose(); }
+    else if (state.view === 'admin') { await meP; await openAdmin(); }
+    else if (state.view === 'mine') { await meP; await renderMine(); }
+    else { await Promise.all([meP, loadList(true)]); }
   };
+  // 版主/超管：未审核时有红点提醒（进 App 和每 60 秒刷新一次）
+  try {
+    refreshBadge();
+    setInterval(function () { if (!document.hidden) refreshBadge(); }, 60000);
+    document.addEventListener('visibilitychange', function () { if (!document.hidden) refreshBadge(); });
+  } catch (e) {}
 })();
