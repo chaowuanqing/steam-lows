@@ -155,6 +155,42 @@
     var a = $('#acc-show-account'); if (a) a.textContent = u.account || '–';
     var s = $('#acc-show-serial'); if (s) s.textContent = u.serial ? '编号 #' + u.serial + '（按注册顺序）' : '';
     var n = $('#acc-name'); if (n && document.activeElement !== n) n.value = u.name || '';
+    var av = u.avatar || '';
+    var img = $('#acc-avatar-img'), empty = $('#acc-avatar-empty');
+    if (img && empty) {
+      if (av) {
+        img.src = av; img.hidden = false; empty.hidden = true;
+      } else {
+        img.hidden = true; img.removeAttribute('src');
+        empty.hidden = false;
+        empty.textContent = String(u.name || u.account || '?').slice(0, 1).toUpperCase();
+      }
+    }
+  }
+
+  // 把选中的图片裁成正方形并压到 256×256 JPEG
+  function compressAvatar(file) {
+    return new Promise(function (resolve, reject) {
+      var fr = new FileReader();
+      fr.onerror = function () { reject(new Error('读取图片失败')); };
+      fr.onload = function () {
+        var img = new Image();
+        img.onerror = function () { reject(new Error('不是有效的图片')); };
+        img.onload = function () {
+          try {
+            var size = 256;
+            var c = document.createElement('canvas');
+            c.width = size; c.height = size;
+            var x = c.getContext('2d');
+            var s = Math.min(img.width, img.height);
+            x.drawImage(img, (img.width - s) / 2, (img.height - s) / 2, s, s, 0, 0, size, size);
+            resolve(c.toDataURL('image/jpeg', 0.86));
+          } catch (e) { reject(e); }
+        };
+        img.src = fr.result;
+      };
+      fr.readAsDataURL(file);
+    });
   }
 
   // ---------- 注册时的账号卡图片（账号 + 密码，可保存） ----------
@@ -349,6 +385,35 @@
       } catch (e) {
         setMsg('#acc-msg', e.message, true);
       } finally { regBtn.disabled = false; }
+    });
+
+    var avatarBtn = $('#acc-avatar-btn');
+    var avatarFile = $('#acc-avatar-file');
+    if (avatarBtn && avatarFile) {
+      avatarBtn.addEventListener('click', function () { avatarFile.click(); });
+      avatarFile.addEventListener('change', function () {
+        var f = avatarFile.files && avatarFile.files[0];
+        if (!f) return;
+        setMsg('#acc-avatar-msg', '处理图片中…');
+        compressAvatar(f)
+          .then(function (dataUrl) { return api('/api/avatar', 'PUT', { avatar: dataUrl }); })
+          .then(function (d) {
+            var acc = getAcc(); if (acc) { acc.user = d.user; setAcc(acc); }
+            render();
+            setMsg('#acc-avatar-msg', '头像已更新');
+          })
+          .catch(function (e) { setMsg('#acc-avatar-msg', '上传失败：' + e.message, true); })
+          .then(function () { avatarFile.value = ''; });
+      });
+    }
+    var avatarClear = $('#acc-avatar-clear');
+    if (avatarClear) avatarClear.addEventListener('click', async function () {
+      try {
+        var d = await api('/api/avatar', 'PUT', { avatar: '' });
+        var acc = getAcc(); if (acc) { acc.user = d.user; setAcc(acc); }
+        render();
+        setMsg('#acc-avatar-msg', '头像已移除');
+      } catch (e) { setMsg('#acc-avatar-msg', e.message, true); }
     });
 
     var saveName = $('#acc-save-name');

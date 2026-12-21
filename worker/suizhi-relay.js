@@ -703,20 +703,37 @@ async function authUser(request, env) {
   if (!m) return null;
   const token = m[1].toLowerCase();
   const row = await env.DB.prepare(
-    'SELECT u.id,u.account,u.name,u.email,u.created_at,s.expires_at FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token=?'
+    'SELECT u.id,u.account,u.name,u.email,u.avatar,u.created_at,u.last_login_at,s.expires_at FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token=?'
   ).bind(token).first();
   if (!row) return null;
-  if (Number(row.expires_at) < Date.now()) {
+  const now = Date.now();
+  if (Number(row.expires_at) < now) {
     await env.DB.prepare('DELETE FROM sessions WHERE token=?').bind(token).run();
     return null;
   }
+  // 登录过 / 还在用就刷新「最近活动时间」；一年没动过的账号会在 purgeExpired 里被注销
+  if (!Number(row.last_login_at) || now - Number(row.last_login_at) > 3600000) {
+    await env.DB.prepare('UPDATE users SET last_login_at=? WHERE id=?').bind(now, row.id).run();
+  }
   return {
     id: row.id, account: row.account, name: row.name || '',
-    email: row.email || '', serial: row.id, token,
+    email: row.email || '', avatar: row.avatar || '', serial: row.id, token,
   };
 }
 function publicUser(u) {
-  return { account: u.account, serial: u.serial, name: u.name || '', email: u.email || '' };
+  return { account: u.account, serial: u.serial, name: u.name || '', email: u.email || '', avatar: u.avatar || '' };
+}
+// 一年（365 天）没登录/没活动过的账号自动注销（下次有任何账号请求时顺手清掉）
+const ACCOUNT_IDLE_MS = 365 * 86400000;
+async function purgeExpired(env) {
+  if (!env.DB) return;
+  const cutoff = Date.now() - ACCOUNT_IDLE_MS;
+  try {
+    await env.DB.prepare('DELETE FROM sessions WHERE user_id IN (SELECT id FROM users WHERE last_login_at < ?)').bind(cutoff).run();
+    await env.DB.prepare('DELETE FROM user_data WHERE user_id IN (SELECT id FROM users WHERE last_login_at < ?)').bind(cutoff).run();
+    await env.DB.prepare('DELETE FROM email_codes WHERE user_id IN (SELECT id FROM users WHERE last_login_at < ?)').bind(cutoff).run();
+    await env.DB.prepare('DELETE FROM users WHERE last_login_at < ?').bind(cutoff).run();
+  } catch (e) {}
 }
 function validEmail(s) {
   return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(s) && s.length <= 100;
@@ -753,11 +770,12 @@ async function sendMail(env, to, subject, text) {
 /** 处理账号/同步接口；不是这些路径返回 null */
 async function handleAuth(request, env, p) {
   const AUTH_PATHS = ['/api/auth/register', '/api/auth/login', '/api/auth/logout', '/api/auth/forgot',
-    '/api/auth/reset', '/api/auth/changepw', '/api/me', '/api/profile', '/api/email', '/api/sync'];
+    '/api/auth/reset', '/api/auth/changepw', '/api/me', '/api/profile', '/api/avatar', '/api/email', '/api/sync'];
   if (!AUTH_PATHS.includes(p)) return null;
   if (!env.DB) return authJson({ error: '账号数据库还没绑定（D1 变量 DB）' }, 503);
   const method = request.method.toUpperCase();
   try {
+    await purgeExpired(env);
     if (p === '/api/auth/register' && method === 'POST') {
       const b = await readJsonBody(request);
       if (!b) return authJson({ error: '请求格式不对' }, 400);
@@ -774,12 +792,12 @@ async function handleAuth(request, env, p) {
       const pass = await makePassHash(pw);
       const now = Date.now();
       const res = await env.DB.prepare(
-        'INSERT INTO users (account, name, email, pass_hash, created_at) VALUES (?,?,?,?,?)'
-      ).bind(account, '', null, pass, now).run();
+        'INSERT INTO users (account, name, email, pass_hash, created_at, last_login_at) VALUES (?,?,?,?,?,?)'
+      ).bind(account, '', null, pass, now, now).run();
       const userId = res.meta && res.meta.last_row_id;
       if (!userId) return authJson({ error: '注册失败' }, 500);
       const token = await createSession(env, userId);
-      return authJson({ ok: true, token, user: { account, serial: userId, name: '', email: '' } });
+      return authJson({ ok: true, token, user: { account, serial: userId, name: '', email: '', avatar: '' } });
     }
 
     if (p === '/api/auth/login' && method === 'POST') {
@@ -790,8 +808,10 @@ async function handleAuth(request, env, p) {
       if (!/^\d{6,12}$/.test(account) || !pw) return authJson({ error: '账号或密码不对' }, 403);
       const u = await env.DB.prepare('SELECT * FROM users WHERE account=?').bind(account).first();
       if (!u || !(await verifyPassHash(pw, u.pass_hash))) return authJson({ error: '账号或密码不对' }, 403);
+      const now = Date.now();
+      await env.DB.prepare('UPDATE users SET last_login_at=? WHERE id=?').bind(now, u.id).run();
       const token = await createSession(env, u.id);
-      return authJson({ ok: true, token, user: publicUser({ account: u.account, serial: u.id, name: u.name, email: u.email }) });
+      return authJson({ ok: true, token, user: publicUser({ account: u.account, serial: u.id, name: u.name, email: u.email, avatar: u.avatar }) });
     }
 
     if (p === '/api/auth/logout' && method === 'POST') {
@@ -867,6 +887,20 @@ async function handleAuth(request, env, p) {
       if (!name) return authJson({ error: '昵称不能为空' }, 400);
       await env.DB.prepare('UPDATE users SET name=? WHERE id=?').bind(name, me.id).run();
       me.name = name;
+      return authJson({ ok: true, user: publicUser(me) });
+    }
+
+    if (p === '/api/avatar' && method === 'PUT') {
+      const me = await authUser(request, env);
+      if (!me) return authJson({ error: '还没登录' }, 401);
+      const b = await readJsonBody(request) || {};
+      const avatar = String(b.avatar == null ? '' : b.avatar).trim();
+      if (avatar) {
+        if (avatar.length > 200000) return authJson({ error: '头像太大（压缩后不能超过约 200KB）' }, 413);
+        if (!/^data:image\/(png|jpe?g|webp);base64,[A-Za-z0-9+/=\s]+$/.test(avatar)) return authJson({ error: '头像要是 png / jpg / webp 图片' }, 400);
+      }
+      await env.DB.prepare('UPDATE users SET avatar=? WHERE id=?').bind(avatar || null, me.id).run();
+      me.avatar = avatar;
       return authJson({ ok: true, user: publicUser(me) });
     }
 
