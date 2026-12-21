@@ -390,7 +390,7 @@
     var content = kind === 'post' ? row.content : row.content;
     var h = '<div class="forum-admin-item">';
     h += '<div class="forum-card-meta">' + avatarHTML(row.author) + '<span>' + esc(authorName(row.author)) + roleBadge(row.author) + '</span><span>' + timeAgo(row.created_at) + '</span>' +
-      (reports ? '<span class="forum-pin">被举报 ' + reports + ' 次</span>' : '') + '<span class="forum-pin">' + esc(row.status) + '</span></div>';
+      (reports ? '<span class="forum-pin">被举报 ' + reports + ' 次</span>' : '') + (row.modFlags ? '<span class="forum-pin">机审：' + esc(row.modFlags) + '</span>' : '') + '<span class="forum-pin">' + esc(row.status) + '</span></div>';
     h += '<b>' + esc(title) + '</b><div class="forum-text">' + contentHTML(content) + '</div>' + mediaHTML(row.media);
     h += '<div class="forum-actions">';
     h += '<button class="btn primary" type="button" data-fadm="' + kind + ':' + row.id + ':approve">通过/恢复</button>';
@@ -410,6 +410,7 @@
     try {
       var q = await api('/api/forum/admin/queue', 'GET');
       var logs = await api('/api/forum/admin/logs', 'GET');
+      var words = await api('/api/forum/admin/words', 'GET');
       var h = '';
       if (!q.pendingPosts.length && !q.pendingReplies.length && !q.reported.length) h += '<p class="hint">当前没有待审核或待处理举报。</p>';
       h += '<h4 class="forum-replies-title">待审核帖子（' + q.pendingPosts.length + '）</h4>' + (q.pendingPosts.length ? q.pendingPosts.map(function (x) { return adminItemHTML('post', x, 0); }).join('') : '<p class="hint">无</p>');
@@ -443,6 +444,15 @@
         '<label class="field"><span>时长（禁言/封号用）</span><select id="forum-user-days"><option value="1">1 天</option><option value="7">7 天</option><option value="30">30 天</option><option value="0">永久</option></select></label>' +
         '<label class="field"><span>原因（会记入日志并通知对方）</span><input id="forum-user-reason" type="text" maxlength="100" placeholder="原因"></label>' +
         '<div class="forum-actions"><button class="btn primary" type="button" data-fact="user-action">执行</button></div></div>';
+      h += '<h4 class="forum-replies-title">机审敏感词（自定义；内置词表也在生效）</h4>';
+      h += '<div class="forum-compose-box"><div class="forum-word-add">' +
+        '<input id="forum-word-input" type="text" maxlength="20" placeholder="加一个敏感词，例如 加微信 / 刷单">' +
+        '<select id="forum-word-kind"><option value="block">直接拦截</option><option value="review">转人工审核</option></select>' +
+        '<button class="btn primary" type="button" data-fact="word-add">添加</button></div>' +
+        '<div class="forum-word-list">' + (words.items || []).map(function (w) {
+          return '<span class="forum-word">' + esc(w.word) + '（' + (w.kind === 'block' ? '拦截' : '审核') + '）<button type="button" data-fact="word-del" data-word-id="' + w.id + '">×</button></span>';
+        }).join('') + '</div>' +
+        '<p class="hint">内置违规词（广告/色情/赌博/辱骂等）直接拦截；链接、手机号、QQ/微信、引流词会标「机审」并转人工审核；审核队列里能看到每条内容的机审标记。</p></div>';
       h += '<h4 class="forum-replies-title">审核日志（最近 100 条）</h4><div class="forum-logs">' + (logs.items || []).map(function (l) {
         return '<div>' + timeAgo(l.created_at) + ' · ' + esc(l.actor) + ' · ' + esc(l.action) + ' ' + esc(l.targetType) + '#' + l.targetId + (l.detail ? '：' + esc(l.detail) : '') + '</div>';
       }).join('') + '</div>';
@@ -557,6 +567,26 @@
           else { await renderMine(); setMsg(d.message || '已提交，等待管理员审核，可在「我的发布」查看'); }
         } catch (ex) { setMsg('发布失败：' + ex.message, true); }
         finally { t.disabled = false; }
+        return;
+      }
+      if (act === 'word-add') {
+        var wi = (($('#forum-word-input') || {}).value || '').trim();
+        var wk = (($('#forum-word-kind') || {}).value || 'block');
+        if (!wi) { setMsg('先输入敏感词', true); return; }
+        try {
+          var wd = await api('/api/forum/admin/words', 'POST', { action: 'add', word: wi, kind: wk });
+          setMsg('已添加：' + wi);
+          openAdmin();
+        } catch (ex) { setMsg('添加失败：' + ex.message, true); }
+        return;
+      }
+      if (act === 'word-del') {
+        var wid = Number(t.getAttribute('data-word-id') || 0);
+        try {
+          await api('/api/forum/admin/words', 'POST', { action: 'delete', id: wid });
+          setMsg('已删除敏感词');
+          openAdmin();
+        } catch (ex) { setMsg('删除失败：' + ex.message, true); }
         return;
       }
       if (act === 'user-action') {

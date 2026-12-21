@@ -947,6 +947,9 @@ async function handleAuth(request, env, p) {
       const name = String(b.name == null ? '' : b.name).replace(/\s+/g, ' ').trim().slice(0, 24);
       if (!name) return authJson({ error: '昵称不能为空' }, 400);
       if (name === (me.name || '')) return authJson({ ok: true, user: publicUser(me), message: '昵称没变' });
+      const nmMod = await forumModerate(env, name);
+      if (nmMod.block) return authJson({ error: '昵称' + nmMod.block }, 400);
+      if (nmMod.pending) return authJson({ error: '昵称含有敏感内容，请换一个' }, 400);
       // 昵称也要审核：先存 pending_name，管理员通过后才生效
       await env.DB.prepare('UPDATE users SET pending_name=? WHERE id=?').bind(name, me.id).run();
       me.pending_name = name;
@@ -1014,19 +1017,65 @@ async function handleAuth(request, env, p) {
 // ================= 论坛系统（/api/forum/*） =================
 const FORUM_CATS = ['chat', 'help', 'dl', 'show', 'appeal', 'announce'];
 const FORUM_MEDIA_RE = /^https:\/\/suizhi-forum-media\.pages\.dev\/media\/[A-Za-z0-9._-]+$/;
-const FORUM_HARD_WORDS = ['办理证件', '代开发票', '刷单', '兼职日结', '博彩', '赌博网站', '色情网站', '裸聊', '约炮', '冰毒', '海洛因', '迷药', '气枪', '办证', '代考', '洗钱'];
+const FORUM_BLOCK_WORDS = [
+  // 广告 / 诈骗 / 引流
+  '办理证件', '代开发票', '刷单', '兼职日结', '兼职刷单', '返利', '跑分', '代付', '洗钱', '黑产',
+  '贷款秒批', '裸贷', '上门服务', '外围', '楼凤', '荐股', '股票群', '投资稳赚', '支付宝扫码', '收款码',
+  '加微信', '加qq', '加v', '加vx', '联系qq', '联系微信', '微信同号', '扣扣', '代考', '办证', '黑客接单', '盗号',
+  // 色情 / 低俗
+  '色情', '黄片', '毛片', 'a片', '成人视频', '做爱', '性交', '裸聊', '裸照', '约炮', '嫖娼', '卖淫', '招嫖',
+  '强奸', '迷奸', '幼女', '乱伦', '兽交', '射精', '中出', '无套',
+  // 赌博 / 毒品 / 武器
+  '博彩', '赌博', '六合彩', '百家乐', '时时彩', '棋牌充值', '威尼斯人', '冰毒', '海洛因', '大麻', '摇头丸',
+  '毒品', '迷药', '春药', '枪支', '气枪', '卖枪', '子弹', '炸药', '恐怖袭击',
+  // 常见辱骂
+  '傻逼', '煞笔', '沙比', '傻b', '傻屄', '操你妈', '草泥马', '操你', '草你妈', '日你妈', '你妈死了', '死妈', '尼玛',
+  '贱人', '婊子', '杂种', '畜生', '脑残', '智障', '傻狗', '狗东西', '废物东西', '混蛋', '王八蛋', '蠢货', '蠢猪',
+  '他妈的', '妈的', '卧槽', '我操', '去死', '滚蛋', '二逼', '装逼', '狗屎',
+  // 政治敏感（常见）
+  '习近平', '共产党', '中共', '台独', '台湾独立', '藏独', '疆独', '港独', '东突', '六四', '天安门事件',
+  '法轮功', '蒋介石', '汪精卫', '国民党', '反共', '颠覆政权', '分裂国家',
+];
+const FORUM_REVIEW_WORDS = ['加群', '群号', '私聊', '转账', '二维码', '扫码领', '低价出', '出售', '资源群', '点我头像', '提取码', '下载地址', '优惠券', '垃圾', '废物'];
 const FORUM_REPORT_THRESHOLD = 3;
 
 function forumRole(u) {
   return u && (u.role === 'owner' || u.role === 'mod') ? u.role : 'user';
 }
-function forumModerate(text) {
-  const t = String(text || '');
-  if (FORUM_HARD_WORDS.some((w) => t.includes(w))) return { block: '内容含有违规词，发不出去，请修改后再试' };
-  const sx = /(https?:\/\/|www\.[a-z0-9-]+|[a-z0-9-]+\.(?:com|cn|net|org|top|xyz|cc|me|io)\b)/i.test(t)
-    || /(1[3-9]\d{9})/.test(t)
-    || /(?:qq|微信|vx|v信|威信|加群|群号)\s*[:：]?\s*\d{5,}/i.test(t);
-  return { pending: sx };
+// 去空格/标点、全角转半角、转小写后再匹配，防「傻 逼」「加 微 信」这种简单绕过
+function forumNorm(s) {
+  return String(s || '')
+    .toLowerCase()
+    .replace(/[\uff01-\uff5e]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xfee0))
+    .replace(/[\s\u3000]+/g, '')
+    .replace(/[^\u4e00-\u9fa5a-z0-9]/g, '');
+}
+async function forumModerate(env, text) {
+  const raw = String(text || '');
+  const norm = forumNorm(raw);
+  let extra = [];
+  try {
+    const r = await env.DB.prepare('SELECT word, kind FROM forum_words').all();
+    extra = r.results || [];
+  } catch (e) {}
+  const blockList = FORUM_BLOCK_WORDS.concat(extra.filter((x) => x.kind === 'block').map((x) => x.word));
+  for (const w of blockList) {
+    const nw = forumNorm(w);
+    if (nw && norm.includes(nw)) {
+      return { block: '内容含有违规词「' + String(w).slice(0, 12) + '」，发不出去，请修改后再试', pending: false, flags: [] };
+    }
+  }
+  const reviewList = FORUM_REVIEW_WORDS.concat(extra.filter((x) => x.kind !== 'block').map((x) => x.word));
+  const flags = [];
+  if (/(https?:\/\/|www\.[a-z0-9-]+|[a-z0-9-]+\.(?:com|cn|net|org|top|xyz|cc|me|io|site|shop|vip)\b)/i.test(raw)) flags.push('含链接/域名');
+  if (/1[3-9]\d{9}/.test(raw.replace(/[\s-]/g, ''))) flags.push('含手机号');
+  if (/(?:qq|扣扣|微信|vx|v信|威信)\s*[:：]?\s*\d{5,}/i.test(raw) || /(?:加群|群号|资源群)\D{0,4}\d{4,}/i.test(raw)) flags.push('含联系方式');
+  for (const w of reviewList) {
+    const nw = forumNorm(w);
+    if (nw && norm.includes(nw)) { flags.push('含敏感词「' + w + '」'); break; }
+  }
+  if (/(.)\1{6,}/.test(raw)) flags.push('重复刷屏');
+  return { block: '', pending: flags.length > 0, flags };
 }
 function parseMedia(raw) {
   let a = raw;
@@ -1239,17 +1288,19 @@ async function handleForum(request, env, p) {
       if (!content) return authJson({ error: '内容不能为空' }, 400);
       const media = parseMedia(b.media);
       if (media.filter((m) => m.type === 'video').length > 1) return authJson({ error: '一个帖子最多 1 个视频' }, 400);
-      const mod = forumModerate(title + '\n' + content);
+      const mod = await forumModerate(env, title + '\n' + content);
       if (mod.block) return authJson({ error: mod.block }, 400);
       const now = Date.now();
       const last = await env.DB.prepare('SELECT id,created_at,title,content FROM forum_posts WHERE user_id=? ORDER BY id DESC LIMIT 1').bind(me.id).first();
       if (last && now - Number(last.created_at) < 15000) return authJson({ error: '发得太快了，稍等十几秒' }, 429);
       if (last && last.title === title && last.content === content && now - Number(last.created_at) < 600000) return authJson({ error: '不要重复发一样的内容' }, 400);
-      // 普通用户发帖一律先审；版主/超管免审；申诉帖始终进审核
-      const status = (cat === 'appeal' || forumRole(me) === 'user') ? 'pending' : 'published';
-      const r = await env.DB.prepare('INSERT INTO forum_posts (user_id, category, title, content, media, status, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?)')
-        .bind(me.id, cat, title, content, JSON.stringify(media), status, now, now).run();
-      return authJson({ ok: true, id: r.meta && r.meta.last_row_id, status, message: status === 'pending' ? '已提交，等待管理员审核' : '已发布' });
+      // 普通用户发帖一律先审；版主/超管一般免审，但机审标记（链接/联系方式等）也要转人工；申诉帖始终进审核
+      const status = (cat === 'appeal' || forumRole(me) === 'user' || mod.pending) ? 'pending' : 'published';
+      const modFlags = mod.flags.join('；');
+      const r = await env.DB.prepare('INSERT INTO forum_posts (user_id, category, title, content, media, status, mod_flags, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?)')
+        .bind(me.id, cat, title, content, JSON.stringify(media), status, modFlags, now, now).run();
+      const msg = status === 'published' ? '已发布' : (modFlags ? '机审标记：' + modFlags + '，已转人工审核' : '已提交，等待管理员审核');
+      return authJson({ ok: true, id: r.meta && r.meta.last_row_id, status, modFlags, message: msg });
     }
 
     if (p === '/api/forum/reply' && method === 'POST') {
@@ -1265,17 +1316,19 @@ async function handleForum(request, env, p) {
       const media = parseMedia(b.media);
       if (!content && !media.length) return authJson({ error: '写点内容再回帖' }, 400);
       if (media.filter((m) => m.type === 'video').length > 1) return authJson({ error: '一个回复最多 1 个视频' }, 400);
-      const mod = forumModerate(content);
+      const mod = await forumModerate(env, content);
       if (mod.block) return authJson({ error: mod.block }, 400);
       const now = Date.now();
       const last = await env.DB.prepare('SELECT created_at,content FROM forum_replies WHERE user_id=? ORDER BY id DESC LIMIT 1').bind(me.id).first();
       if (last && now - Number(last.created_at) < 8000) return authJson({ error: '回帖太快了，稍等几秒' }, 429);
       if (last && last.content === content && now - Number(last.created_at) < 300000) return authJson({ error: '不要重复回一样的内容' }, 400);
-      // 普通用户回帖也要先审；版主/超管免审
-      const status = forumRole(me) === 'user' ? 'pending' : 'published';
-      const r = await env.DB.prepare('INSERT INTO forum_replies (post_id, user_id, content, media, status, created_at) VALUES (?,?,?,?,?,?)')
-        .bind(postId, me.id, content, JSON.stringify(media), status, now).run();
-      return authJson({ ok: true, id: r.meta && r.meta.last_row_id, status, message: status === 'pending' ? '已提交，等待管理员审核' : '已回复' });
+      // 普通用户回帖也要先审；版主/超管一般免审，但机审标记也要转人工
+      const status = (forumRole(me) === 'user' || mod.pending) ? 'pending' : 'published';
+      const modFlags = mod.flags.join('；');
+      const r = await env.DB.prepare('INSERT INTO forum_replies (post_id, user_id, content, media, status, mod_flags, created_at) VALUES (?,?,?,?,?,?,?)')
+        .bind(postId, me.id, content, JSON.stringify(media), status, modFlags, now).run();
+      const msg = status === 'published' ? '已回复' : (modFlags ? '机审标记：' + modFlags + '，已转人工审核' : '已提交，等待管理员审核');
+      return authJson({ ok: true, id: r.meta && r.meta.last_row_id, status, modFlags, message: msg });
     }
 
     if (p === '/api/forum/delete' && method === 'POST') {
@@ -1358,7 +1411,7 @@ async function handleForum(request, env, p) {
           row: {
             id: row.id, postId: row.post_id || 0, title: row.title || '', content: row.content || '',
             media: parseMedia(row.media), status: row.status, category: row.category || '',
-            created_at: row.created_at, author: forumAuthor(row),
+            modFlags: row.mod_flags || '', created_at: row.created_at, author: forumAuthor(row),
           },
         });
       }
@@ -1366,11 +1419,11 @@ async function handleForum(request, env, p) {
         ok: true,
         pendingPosts: (pendingPosts.results || []).map((x) => ({
           id: x.id, category: x.category, title: x.title, content: x.content, media: parseMedia(x.media),
-          status: x.status, created_at: x.created_at, author: forumAuthor(x),
+          status: x.status, modFlags: x.mod_flags || '', created_at: x.created_at, author: forumAuthor(x),
         })),
         pendingReplies: (pendingReplies.results || []).map((x) => ({
           id: x.id, postId: x.post_id, content: x.content, media: parseMedia(x.media),
-          status: x.status, created_at: x.created_at, author: forumAuthor(x),
+          status: x.status, modFlags: x.mod_flags || '', created_at: x.created_at, author: forumAuthor(x),
         })),
         pendingNames: (pendingNames.results || []).map((x) => ({ id: x.id, account: x.account, name: x.name || '', pendingName: x.pending_name || '' })),
         pendingAvatars: (pendingAvatars.results || []).map((x) => ({ id: x.id, account: x.account, name: x.name || '', avatar: x.avatar || '', pendingAvatar: x.avatar_pending || '' })),
@@ -1476,6 +1529,28 @@ async function handleForum(request, env, p) {
         return authJson({ ok: true, message: role === 'mod' ? '已设为版主' : '已取消版主' });
       }
       return authJson({ error: '未知操作' }, 400);
+    }
+
+    if (p === '/api/forum/admin/words' && (method === 'GET' || method === 'POST')) {
+      if (!me) return authJson({ error: '请先登录' }, 401);
+      if (forumRole(me) === 'user') return authJson({ error: '没有权限' }, 403);
+      if (method === 'POST') {
+        const b = await readJsonBody(request) || {};
+        const action = String(b.action || '');
+        if (action === 'add') {
+          const word = String(b.word || '').trim().slice(0, 20);
+          if (!word) return authJson({ error: '敏感词不能为空' }, 400);
+          const kind = b.kind === 'block' ? 'block' : 'review';
+          await env.DB.prepare('INSERT OR IGNORE INTO forum_words (word, kind, created_at) VALUES (?,?,?)').bind(word, kind, Date.now()).run();
+          await forumLog(env, me.id, 'word_add', 'word', 0, kind + '：' + word);
+        } else if (action === 'delete') {
+          const id = parseInt(b.id || 0, 10) || 0;
+          await env.DB.prepare('DELETE FROM forum_words WHERE id=?').bind(id).run();
+          await forumLog(env, me.id, 'word_del', 'word', id, '');
+        } else return authJson({ error: '未知操作' }, 400);
+      }
+      const rows = await env.DB.prepare('SELECT id, word, kind, created_at FROM forum_words ORDER BY id DESC LIMIT 200').all();
+      return authJson({ ok: true, items: rows.results || [] });
     }
 
     if (p === '/api/forum/admin/logs' && method === 'GET') {

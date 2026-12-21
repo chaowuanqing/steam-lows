@@ -2413,6 +2413,18 @@ p.hint.warn, .hint.warn { color: #ff7b7b; }
 .nav-badge { vertical-align: top; margin-left: 1px; }
 .forum-avatar-review { display: flex; align-items: center; gap: 8px; margin: 8px 0; flex-wrap: wrap; }
 .forum-avatar-review img { width: 64px; height: 64px; border-radius: 50%; object-fit: cover; border: 1px solid var(--line); }
+.forum-word-add { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 8px; }
+.forum-word-add input {
+  flex: 1 1 200px; height: 34px; background: #0d141b; border: 1px solid var(--line);
+  border-radius: 8px; color: var(--text); padding: 0 10px; font-size: 12.5px; font-family: inherit;
+}
+.forum-word-add select {
+  height: 34px; background: #0d141b; border: 1px solid var(--line); border-radius: 8px;
+  color: var(--text); padding: 0 8px; font-size: 12.5px;
+}
+.forum-word-list { display: flex; flex-wrap: wrap; gap: 6px; }
+.forum-word { font-size: 11.5px; border: 1px solid var(--line); border-radius: 6px; padding: 1px 6px; color: var(--muted); }
+.forum-word button { border: 0; background: transparent; color: #ff7b7b; cursor: pointer; font-size: 13px; padding: 0 2px; }
 
 /* 作品库：我的清单 */
 .gal-list-btns .btn { padding: 5px 12px; font-size: 12.5px; }

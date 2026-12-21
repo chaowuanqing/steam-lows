@@ -15,6 +15,7 @@ CREATE TABLE IF NOT EXISTS forum_posts (
   content TEXT NOT NULL DEFAULT '',
   media TEXT NOT NULL DEFAULT '[]',
   status TEXT NOT NULL DEFAULT 'published',
+  mod_flags TEXT NOT NULL DEFAULT '',
   pinned INTEGER NOT NULL DEFAULT 0,
   locked INTEGER NOT NULL DEFAULT 0,
   views INTEGER NOT NULL DEFAULT 0,
@@ -29,6 +30,14 @@ CREATE TABLE IF NOT EXISTS forum_replies (
   content TEXT NOT NULL DEFAULT '',
   media TEXT NOT NULL DEFAULT '[]',
   status TEXT NOT NULL DEFAULT 'published',
+  mod_flags TEXT NOT NULL DEFAULT '',
+  created_at INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS forum_words (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  word TEXT NOT NULL UNIQUE,
+  kind TEXT NOT NULL DEFAULT 'block',
   created_at INTEGER NOT NULL
 );
 
