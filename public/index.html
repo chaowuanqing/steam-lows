@@ -18,7 +18,7 @@
 <link rel="apple-touch-icon" href="/icons/icon-192.png">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<link rel="stylesheet" href="/style.css?v=33">
+<link rel="stylesheet" href="/style.css?v=34">
 <script>
 /* 最早加载：把 JS 报错记下来，自检面板能直接看到（排查白屏/点了没反应用） */
 (function () {
@@ -325,6 +325,15 @@
 
   </section>
 
+  <section class="tr-page" id="forum-page" hidden>
+    <h2 class="tr-title">论坛</h2>
+    <p class="tr-sub">发帖 / 回帖 / 图片视频；被举报达到 3 次会自动隐藏，等管理员审核。</p>
+    <div id="forum-top"></div>
+    <div id="forum-notice"></div>
+    <p class="hint" id="forum-msg"></p>
+    <div id="forum-body"></div>
+  </section>
+
   <section class="tr-page" id="me-page" hidden>
     <h2 class="tr-title">我的</h2>
     <p class="tr-sub">设置、数据更新、缓存清理。</p>
@@ -566,6 +575,7 @@
 <nav class="mode-switch bottom-nav" id="mode-switch">
   <button class="mode-btn active" data-mode="tools">工具箱</button>
   <button class="mode-btn" data-mode="galgame">Galgame</button>
+  <button class="mode-btn" data-mode="forum">论坛</button>
   <button class="mode-btn" data-mode="me">我的</button>
 </nav>
 
@@ -577,7 +587,8 @@
 <script src="/selftest.js?v=2"></script>
   <script src="/report-ui.js?v=5"></script>
   <script src="/file-ui.js?v=6"></script>
-  <script src="/dl-ui.js?v=12"></script>
+  <script src="/dl-ui.js?v=13"></script>
+<script src="/forum-ui.js?v=1"></script>
 <script src="/account-ui.js?v=5"></script>
 <script src="/update-check.js?v=1"></script>
 </body>

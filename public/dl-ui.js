@@ -707,6 +707,29 @@
     }
   }
 
+  /** 论坛页 */
+  function applyForum() {
+    var fp = document.getElementById('forum-page');
+    if (fp) fp.hidden = mode !== 'forum';
+    if (mode === 'forum') {
+      var tr = document.getElementById('tr-page');
+      if (tr) tr.hidden = true;
+      var fpg = document.getElementById('files-page');
+      if (fpg) fpg.hidden = true;
+      RADAR_NODES.forEach(function (sel) {
+        var el = document.querySelector(sel);
+        if (el) el.style.display = 'none';
+      });
+      TOP_NODES.forEach(function (sel) {
+        var el = document.querySelector(sel);
+        if (el) el.style.display = 'none';
+      });
+      if (window.szForumShow) {
+        try { window.szForumShow(); } catch (e) {}
+      }
+    }
+  }
+
   /** 关掉作品库上层的所有浮层/详情（会社浮层、会社页、作品详情），避免切子页后残留 */
   function closeGalOverlays() {
     if (!window.szCloseScreen) return;
@@ -889,7 +912,7 @@
   // ---------- 统一导航栈：返回 / × 都回到「点进来之前那一屏」 ----------
   // 每进入一个新界面 = 栈里压一层 + 浏览器历史压一格；
   // 关闭（× / 返回键 / 右滑）= 弹掉最上面一层，把下面那层原样放回来。
-  var MODES = ['tools', 'galgame', 'me'];
+  var MODES = ['tools', 'galgame', 'forum', 'me'];
   var mode = 'tools';
   var galsub = 'lib';
   var tool = 'deals';
@@ -999,6 +1022,7 @@
     window.__szMode = name;
     applyTool();
     applyGalsub();
+    applyForum();
     applyMe();
     applyModeActive();
     if (push) {
@@ -1026,6 +1050,7 @@
     }
     applyTool();
     applyGalsub();
+    applyForum();
     applyMe();
     applyModeActive();
     if (mode === 'galgame' && galsub === 'lib') {
@@ -1089,6 +1114,7 @@
       // 已经在这个页签上再点一次：把子页重新摆好（否则报告页会和作品库叠在一起）
       if (mode === 'galgame') applyGalsub();
       if (mode === 'tools') applyTool();
+      if (mode === 'forum') applyForum();
       if (mode === 'me') applyMe();
       return;
     }
@@ -1099,6 +1125,7 @@
     window.__szMode = mode;
     applyTool();
     applyGalsub();
+    applyForum();
     applyMe();
     applyModeActive();
     openScreen('tab:' + mode,

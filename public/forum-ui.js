@@ -1,0 +1,529 @@
+/* 论坛页（/api/forum/*）：发帖/回帖/图片视频/举报/审核后台/申诉 */
+(function () {
+  'use strict';
+  var API = 'https://suizhi-relay.pages.dev';
+  var CATS = [['all', '全部'], ['chat', '综合讨论'], ['help', '求助/报 Bug'], ['dl', '资源交流'], ['show', '玩过晒图'], ['appeal', '申诉'], ['announce', '公告']];
+  var CATNAME = {};
+  CATS.forEach(function (c) { CATNAME[c[0]] = c[1]; });
+  var ROLE_NAME = { owner: '超管', mod: '版主' };
+  var state = {
+    tab: 'all', page: 1, items: [], total: 0, loading: false,
+    view: 'list', postId: 0, post: null, replies: [],
+    me: null, role: 'user', loggedIn: false, notices: [],
+    files: [], report: null, composeCat: 'chat', replyPostId: 0,
+  };
+  var $ = function (s) { return document.querySelector(s); };
+  function esc(s) {
+    return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
+      return ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c];
+    });
+  }
+  function timeAgo(ts) {
+    if (!ts) return '';
+    var d = Date.now() - ts;
+    if (d < 60000) return '刚刚';
+    if (d < 3600000) return Math.floor(d / 60000) + ' 分钟前';
+    if (d < 86400000) return Math.floor(d / 3600000) + ' 小时前';
+    if (d < 30 * 86400000) return Math.floor(d / 86400000) + ' 天前';
+    var x = new Date(ts);
+    return (x.getMonth() + 1) + '-' + x.getDate();
+  }
+  function getAcc() {
+    try { var o = JSON.parse(localStorage.getItem('steam-lows.account') || 'null'); return o && o.token ? o : null; } catch (e) { return null; }
+  }
+  function setMsg(text, warn) {
+    var el = $('#forum-msg');
+    if (!el) return;
+    el.textContent = text || '';
+    el.className = 'hint' + (warn ? ' warn' : '');
+  }
+  async function api(path, method, body, isForm) {
+    var acc = getAcc();
+    var headers = {};
+    if (acc && acc.token) headers.Authorization = 'Bearer ' + acc.token;
+    if (body && !isForm) headers['Content-Type'] = 'application/json';
+    var r;
+    try {
+      r = await fetch(API + path, {
+        method: method || 'GET', headers: headers,
+        body: body == null ? undefined : (isForm ? body : JSON.stringify(body)),
+      });
+    } catch (e) { throw new Error('连不上论坛服务'); }
+    var t = await r.text(); var d = null;
+    try { d = JSON.parse(t); } catch (e) {}
+    if (!d) throw new Error('论坛服务返回不对（HTTP ' + r.status + '）');
+    if (!r.ok || d.error) throw new Error(d.error || ('HTTP ' + r.status));
+    return d;
+  }
+  function authorName(a) {
+    if (!a) return '?';
+    return a.name || ('用户 #' + a.serial);
+  }
+  function roleBadge(a) {
+    if (!a || !ROLE_NAME[a.role]) return '';
+    return '<span class="forum-role ' + a.role + '">' + ROLE_NAME[a.role] + '</span>';
+  }
+  function avatarHTML(a) {
+    if (!a) return '';
+    if (a.avatar) return '<img class="forum-avatar" src="' + esc(a.avatar) + '" alt="">';
+    return '<span class="forum-avatar forum-avatar-empty">' + esc(String(authorName(a)).slice(0, 1)) + '</span>';
+  }
+  function mediaHTML(media) {
+    if (!media || !media.length) return '';
+    var imgs = media.filter(function (m) { return m.type !== 'video'; });
+    var vids = media.filter(function (m) { return m.type === 'video'; });
+    var h = '';
+    if (imgs.length) {
+      h += '<div class="forum-media-grid">' + imgs.map(function (m) {
+        return '<a href="' + esc(m.url) + '" target="_blank" rel="noopener"><img loading="lazy" src="' + esc(m.url) + '" alt=""></a>';
+      }).join('') + '</div>';
+    }
+    vids.forEach(function (m) {
+      h += '<video class="forum-video" controls playsinline preload="metadata" src="' + esc(m.url) + '"></video>';
+    });
+    return h;
+  }
+  function canMod() { return state.role === 'owner' || state.role === 'mod'; }
+  function contentHTML(s) { return esc(s || '').replace(/\n/g, '<br>'); }
+
+  function renderTop() {
+    var top = $('#forum-top');
+    if (!top) return;
+    var h = '<div class="forum-tabs">';
+    CATS.forEach(function (c) {
+      h += '<button class="btn ' + (state.view === 'list' && state.tab === c[0] ? 'primary' : 'ghost') + '" type="button" data-fcat="' + c[0] + '">' + c[1] + '</button>';
+    });
+    h += '<button class="btn ' + (state.view === 'compose' ? 'primary' : 'ghost') + '" type="button" data-fact="compose">发帖</button>';
+    if (canMod()) h += '<button class="btn ' + (state.view === 'admin' ? 'primary' : 'ghost') + '" type="button" data-fact="admin">审核后台</button>';
+    h += '</div>';
+    top.innerHTML = h;
+  }
+  function renderNotice() {
+    var box = $('#forum-notice');
+    if (!box) return;
+    if (!state.notices || !state.notices.length) { box.innerHTML = ''; return; }
+    var names = { warn: '警告', mute: '禁言', ban: '封禁', unmute: '解除禁言', unban: '解除封禁' };
+    box.innerHTML = '<div class="forum-notice">' + state.notices.slice(0, 3).map(function (n) {
+      return '<div>管理员' + esc(names[n.action] || n.action) + '：' + esc(n.detail || '') + ' <span class="hint">' + timeAgo(n.at) + '</span></div>';
+    }).join('') + '</div>';
+  }
+
+  async function loadMe() {
+    try {
+      var d = await api('/api/forum/me', 'GET');
+      state.loggedIn = !!d.loggedIn;
+      state.role = d.role || 'user';
+      state.me = d.user || null;
+      state.notices = d.notices || [];
+    } catch (e) {
+      state.loggedIn = false; state.role = 'user'; state.me = null;
+    }
+    renderTop();
+    renderNotice();
+  }
+  function cardHTML(p) {
+    var imgs = (p.media || []).filter(function (m) { return m.type !== 'video'; }).slice(0, 3);
+    var hasVid = (p.media || []).some(function (m) { return m.type === 'video'; });
+    return '<button class="forum-card" type="button" data-fopen="' + p.id + '">' +
+      '<div class="forum-card-head"><span class="forum-cat">' + esc(CATNAME[p.category] || p.category) + '</span>' +
+      (p.pinned ? '<span class="forum-pin">置顶</span>' : '') +
+      (p.locked ? '<span class="forum-pin">已锁</span>' : '') +
+      '<b class="forum-card-title">' + esc(p.title) + '</b></div>' +
+      '<p class="forum-card-text">' + esc(p.content || '') + '</p>' +
+      (imgs.length ? '<div class="forum-thumbs">' + imgs.map(function (m) { return '<img loading="lazy" src="' + esc(m.url) + '" alt="">'; }).join('') + (hasVid ? '<span class="forum-vid-tag">视频</span>' : '') + '</div>' : (hasVid ? '<span class="forum-vid-tag">视频</span>' : '')) +
+      '<div class="forum-card-meta">' + avatarHTML(p.author) + '<span>' + esc(authorName(p.author)) + roleBadge(p.author) + '</span><span>' + timeAgo(p.created_at) + '</span><span>' + (p.reply_count || 0) + ' 回复</span><span>' + (p.views || 0) + ' 浏览</span></div>' +
+      '</button>';
+  }
+  async function loadList(reset) {
+    if (state.loading) return;
+    state.loading = true;
+    if (reset) { state.page = 1; state.items = []; state.view = 'list'; }
+    try {
+      var d = await api('/api/forum/posts?category=' + encodeURIComponent(state.tab) + '&page=' + state.page + '&limit=20');
+      state.total = d.total || 0;
+      state.items = reset ? d.items : state.items.concat(d.items);
+      var body = $('#forum-body');
+      if (!state.items.length) {
+        body.innerHTML = '<p class="hint">这个分类还没有帖子，点上面「发帖」来发第一条吧。</p>';
+      } else {
+        body.innerHTML = '<div class="forum-list">' + state.items.map(cardHTML).join('') + '</div>' +
+          (state.items.length < state.total ? '<button class="btn more" type="button" data-fact="more">加载更多（' + state.items.length + '/' + state.total + '）</button>' : '');
+      }
+    } catch (e) {
+      setMsg('读取帖子失败：' + e.message, true);
+      $('#forum-body').innerHTML = '<p class="hint warn">读取失败：' + esc(e.message) + '</p>';
+    } finally { state.loading = false; }
+  }
+
+  function renderDetail() {
+    var p = state.post;
+    var body = $('#forum-body');
+    if (!p) { body.innerHTML = ''; return; }
+    var acc = getAcc();
+    var mine = acc && acc.user && acc.user.serial === p.author.serial;
+    var mod = canMod();
+    var h = '<button class="btn ghost" type="button" data-fact="back">← 返回列表</button>';
+    h += '<article class="forum-post">';
+    h += '<div class="forum-post-head"><span class="forum-cat">' + esc(CATNAME[p.category] || p.category) + '</span>' + (p.pinned ? '<span class="forum-pin">置顶</span>' : '') + (p.locked ? '<span class="forum-pin">已锁</span>' : '') + (p.status !== 'published' ? '<span class="forum-pin">' + esc(p.status) + '</span>' : '') + '</div>';
+    h += '<h3>' + esc(p.title) + '</h3>';
+    h += '<div class="forum-card-meta">' + avatarHTML(p.author) + '<span>' + esc(authorName(p.author)) + roleBadge(p.author) + '</span><span>' + timeAgo(p.created_at) + '</span><span>' + (p.views || 0) + ' 浏览</span></div>';
+    h += '<div class="forum-text">' + contentHTML(p.content) + '</div>' + mediaHTML(p.media);
+    h += '<div class="forum-actions">';
+    if (state.loggedIn && !mine) h += '<button class="btn ghost" type="button" data-freport="post:' + p.id + '">举报</button>';
+    if (mine || mod) h += '<button class="btn ghost" type="button" data-fdel="post:' + p.id + '">删除</button>';
+    if (mod) {
+      h += '<button class="btn ghost" type="button" data-fadm="post:' + p.id + ':' + (p.pinned ? 'unpin' : 'pin') + '">' + (p.pinned ? '取消置顶' : '置顶') + '</button>';
+      h += '<button class="btn ghost" type="button" data-fadm="post:' + p.id + ':' + (p.locked ? 'unlock' : 'lock') + '">' + (p.locked ? '解锁' : '锁定') + '</button>';
+      h += '<button class="btn ghost" type="button" data-fadm="post:' + p.id + ':' + (p.status === 'published' ? 'hide' : 'approve') + '">' + (p.status === 'published' ? '隐藏' : '通过/恢复') + '</button>';
+    }
+    h += '</div>';
+    if (state.report) h += reportBoxHTML();
+    h += '</article>';
+    h += '<h4 class="forum-replies-title">回复（' + state.replies.length + '）</h4>';
+    if (!state.replies.length) h += '<p class="hint">还没有回复。</p>';
+    state.replies.forEach(function (r) {
+      var rMine = acc && acc.user && acc.user.serial === r.author.serial;
+      h += '<div class="forum-reply" data-reply-id="' + r.id + '">' +
+        '<div class="forum-card-meta">' + avatarHTML(r.author) + '<span>' + esc(authorName(r.author)) + roleBadge(r.author) + '</span><span>' + timeAgo(r.created_at) + '</span>' + (r.status !== 'published' ? '<span class="forum-pin">' + esc(r.status) + '</span>' : '') + '</div>' +
+        '<div class="forum-text">' + contentHTML(r.content) + '</div>' + mediaHTML(r.media) +
+        '<div class="forum-actions">' + (state.loggedIn && !rMine ? '<button class="btn ghost" type="button" data-freport="reply:' + r.id + '">举报</button>' : '') + ((rMine || mod) ? '<button class="btn ghost" type="button" data-fdel="reply:' + r.id + '">删除</button>' : '') + (mod && r.status !== 'published' ? '<button class="btn ghost" type="button" data-fadm="reply:' + r.id + ':approve">通过</button>' : '') + '</div></div>';
+    });
+    if (p.locked) h += '<p class="hint">这个帖子已锁定，不能回帖。</p>';
+    else if (!state.loggedIn) h += '<p class="hint">登录后才能回帖。<button class="btn ghost" type="button" data-fact="gologin">去登录</button></p>';
+    else h += '<div class="forum-compose-box"><textarea id="forum-reply-text" maxlength="3000" placeholder="写回复…（可加图片/视频）"></textarea>' +
+      '<div class="forum-file-row"><input type="file" id="forum-reply-files" accept="image/*,video/*" multiple><span class="hint">图片≤5MB · 视频≤15MB · 最多 1 个视频</span></div>' +
+      '<div id="forum-reply-preview" class="forum-preview"></div>' +
+      '<div class="forum-actions"><button class="btn primary" type="button" data-fact="reply">回复</button></div></div>';
+    body.innerHTML = h;
+    renderPreviews('#forum-reply-preview');
+  }
+  function reportBoxHTML() {
+    var t = state.report;
+    return '<div class="forum-report-box"><b>举报这条' + (t.type === 'reply' ? '回复' : '帖子') + '</b>' +
+      '<select id="forum-report-reason"><option>广告/引流</option><option>辱骂攻击</option><option>色情</option><option>政治敏感</option><option>诈骗</option><option>其他</option></select>' +
+      '<button class="btn primary" type="button" data-fact="report-do">确认举报</button>' +
+      '<button class="btn ghost" type="button" data-fact="report-cancel">取消</button>' +
+      '<p class="hint">被 3 个不同用户举报会自动隐藏，等管理员审核。</p></div>';
+  }
+  async function openDetail(id, keep) {
+    var changed = state.view !== 'detail' || state.postId !== id;
+    state.view = 'detail'; state.postId = id; state.report = null;
+    if (changed) state.files = [];
+    setMsg('');
+    renderTop();
+    $('#forum-body').innerHTML = '<p class="hint">读取帖子…</p>';
+    try {
+      var d = await api('/api/forum/post?id=' + id);
+      state.post = d.post; state.replies = d.replies || [];
+      renderDetail();
+    } catch (e) {
+      setMsg('读取失败：' + e.message, true);
+      state.view = 'list';
+      loadList(true);
+    }
+  }
+
+  /* ---------- 发帖 / 文件预览 ---------- */
+  function renderPreviews(sel) {
+    var box = $(sel);
+    if (!box) return;
+    if (!state.files.length) { box.innerHTML = ''; return; }
+    box.innerHTML = state.files.map(function (f, i) {
+      var u = URL.createObjectURL(f);
+      var isV = /^video\//.test(f.type || '');
+      return '<div class="forum-preview-item">' + (isV ? '<video src="' + u + '" muted></video>' : '<img src="' + u + '" alt="">') +
+        '<button type="button" data-fremove="' + i + '">×</button><span>' + esc(f.name) + '</span></div>';
+    }).join('');
+  }
+  function pickFiles(files) {
+    for (var i = 0; i < files.length; i++) {
+      var f = files[i];
+      if (state.files.length >= 9) { setMsg('最多选 9 个文件', true); break; }
+      if (!/^(image|video)\//.test(f.type || '')) { setMsg('只能选图片或视频：' + f.name, true); continue; }
+      if (/^video\//.test(f.type) && f.size > 15 * 1024 * 1024) { setMsg('视频不能超过 15MB：' + f.name, true); continue; }
+      if (/^video\//.test(f.type) && state.files.filter(function (x) { return /^video\//.test(x.type); }).length >= 1) { setMsg('一次最多选 1 个视频', true); continue; }
+      state.files.push(f);
+    }
+  }
+  function loadingFileToJpeg(file) {
+    return new Promise(function (resolve, reject) {
+      var fr = new FileReader();
+      fr.onerror = function () { reject(new Error('读取图片失败')); };
+      fr.onload = function () {
+        var img = new Image();
+        img.onerror = function () { reject(new Error('图片打不开')); };
+        img.onload = function () {
+          try {
+            var max = 1600;
+            var w = img.width, h = img.height;
+            if (w > max || h > max) { var s = Math.min(max / w, max / h); w = Math.round(w * s); h = Math.round(h * s); }
+            var c = document.createElement('canvas'); c.width = w; c.height = h;
+            var x = c.getContext('2d'); x.drawImage(img, 0, 0, w, h);
+            c.toBlob(function (b) { resolve(b || file); }, 'image/jpeg', 0.84);
+          } catch (e) { reject(e); }
+        };
+        img.src = fr.result;
+      };
+      fr.readAsDataURL(file);
+    });
+  }
+  async function uploadPicked() {
+    var out = [];
+    for (var i = 0; i < state.files.length; i++) {
+      var f = state.files[i];
+      var upFile = f;
+      if (/^image\//.test(f.type) && f.type !== 'image/gif') {
+        setMsg('压缩图片 ' + (i + 1) + '/' + state.files.length + '…');
+        upFile = await loadingFileToJpeg(f);
+      }
+      if (upFile.size > (f.type.indexOf('video/') === 0 ? 15 : 5) * 1024 * 1024) throw new Error((f.type.indexOf('video/') === 0 ? '视频不能超过 15MB' : '图片不能超过 5MB') + '：' + f.name);
+      setMsg('上传 ' + (i + 1) + '/' + state.files.length + '…');
+      var fd = new FormData(); fd.append('file', upFile, f.name);
+      var d = await api('/api/forum/upload', 'POST', fd, true);
+      out.push({ url: d.url, type: d.type, mime: d.mime, size: d.size });
+    }
+    return out;
+  }
+
+  function renderCompose() {
+    state.view = 'compose';
+    renderTop();
+    var body = $('#forum-body');
+    if (!state.loggedIn) {
+      body.innerHTML = '<p class="hint">请先登录再发帖。<button class="btn ghost" type="button" data-fact="gologin">去登录</button></p>';
+      return;
+    }
+    var opts = CATS.filter(function (c) { return c[0] !== 'all'; }).map(function (c) {
+      return '<option value="' + c[0] + '"' + (state.composeCat === c[0] ? ' selected' : '') + '>' + c[1] + '</option>';
+    }).join('');
+    body.innerHTML = '<div class="forum-compose-box">' +
+      '<label class="field"><span>分类</span><select id="forum-compose-cat">' + opts + '</select></label>' +
+      '<label class="field"><span>标题（最多 80 字）</span><input id="forum-compose-title" type="text" maxlength="80" placeholder="标题"></label>' +
+      '<label class="field"><span>内容（支持换行，最多 5000 字）</span><textarea id="forum-compose-text" maxlength="5000" placeholder="写点什么…"></textarea></label>' +
+      '<div class="forum-file-row"><input type="file" id="forum-compose-files" accept="image/*,video/*" multiple><span class="hint">图片≤5MB · 视频≤15MB · 最多 1 个视频 · 带链接/联系方式会先转审核</span></div>' +
+      '<div id="forum-compose-preview" class="forum-preview"></div>' +
+      '<div class="forum-actions"><button class="btn primary" type="button" data-fact="submit-post">发布</button><button class="btn ghost" type="button" data-fact="back">取消</button></div>' +
+      '<p class="hint">被禁言时只能在「申诉」区发帖；申诉帖需要管理员通过。</p></div>';
+    state.files = [];
+    renderPreviews('#forum-compose-preview');
+  }
+
+  /* ---------- 审核后台 ---------- */
+  function adminItemHTML(kind, row, reports) {
+    var title = kind === 'post' ? row.title : ('回复 #' + row.id + (row.postId ? '（帖子 #' + row.postId + '）' : ''));
+    var content = kind === 'post' ? row.content : row.content;
+    var h = '<div class="forum-admin-item">';
+    h += '<div class="forum-card-meta">' + avatarHTML(row.author) + '<span>' + esc(authorName(row.author)) + roleBadge(row.author) + '</span><span>' + timeAgo(row.created_at) + '</span>' +
+      (reports ? '<span class="forum-pin">被举报 ' + reports + ' 次</span>' : '') + '<span class="forum-pin">' + esc(row.status) + '</span></div>';
+    h += '<b>' + esc(title) + '</b><div class="forum-text">' + contentHTML(content) + '</div>' + mediaHTML(row.media);
+    h += '<div class="forum-actions">';
+    h += '<button class="btn primary" type="button" data-fadm="' + kind + ':' + row.id + ':approve">通过/恢复</button>';
+    h += '<button class="btn ghost" type="button" data-fadm="' + kind + ':' + row.id + ':hide">隐藏</button>';
+    h += '<button class="btn ghost" type="button" data-fadm="' + kind + ':' + row.id + ':delete">删除</button>';
+    if (kind === 'post') {
+      h += '<button class="btn ghost" type="button" data-fadm="post:' + row.id + ':' + (row.pinned ? 'unpin' : 'pin') + '">' + (row.pinned ? '取消置顶' : '置顶') + '</button>';
+      h += '<button class="btn ghost" type="button" data-fadm="post:' + row.id + ':' + (row.locked ? 'unlock' : 'lock') + '">' + (row.locked ? '解锁' : '锁定') + '</button>';
+    }
+    h += '</div></div>';
+    return h;
+  }
+  async function openAdmin() {
+    state.view = 'admin'; renderTop(); setMsg('');
+    var body = $('#forum-body');
+    body.innerHTML = '<p class="hint">读取审核队列…</p>';
+    try {
+      var q = await api('/api/forum/admin/queue', 'GET');
+      var logs = await api('/api/forum/admin/logs', 'GET');
+      var h = '';
+      if (!q.pendingPosts.length && !q.pendingReplies.length && !q.reported.length) h += '<p class="hint">当前没有待审核或待处理举报。</p>';
+      h += '<h4 class="forum-replies-title">待审核帖子（' + q.pendingPosts.length + '）</h4>' + (q.pendingPosts.length ? q.pendingPosts.map(function (x) { return adminItemHTML('post', x, 0); }).join('') : '<p class="hint">无</p>');
+      h += '<h4 class="forum-replies-title">待审核回复（' + q.pendingReplies.length + '）</h4>' + (q.pendingReplies.length ? q.pendingReplies.map(function (x) { return adminItemHTML('reply', x, 0); }).join('') : '<p class="hint">无</p>');
+      h += '<h4 class="forum-replies-title">被举报（' + q.reported.length + '）</h4>' + (q.reported.length ? q.reported.map(function (r) {
+        return '<div class="forum-reported-wrap"><div class="hint">举报原因：' + esc(r.reasons || '') + '</div>' + adminItemHTML(r.targetType, r.row, r.reports) + '</div>';
+      }).join('') : '<p class="hint">无</p>');
+      h += '<h4 class="forum-replies-title">用户处罚</h4>';
+      h += '<div class="forum-compose-box">' +
+        '<label class="field"><span>对方账号（8 位数字；也可只填下面的编号）</span><input id="forum-user-account" type="text" inputmode="numeric" maxlength="12" placeholder="例如 72194084"></label>' +
+        '<label class="field"><span>对方编号（不知道账号时填编号，如 721）</span><input id="forum-user-serial" type="text" inputmode="numeric" maxlength="8" placeholder="可留空"></label>' +
+        '<label class="field"><span>操作</span><select id="forum-user-action">' +
+        '<option value="warn">警告</option><option value="mute">禁言</option><option value="ban">封号</option><option value="unmute">解除禁言</option><option value="unban">解除封禁</option>' +
+        (state.role === 'owner' ? '<option value="role-mod">设为版主</option><option value="role-user">取消版主</option>' : '') +
+        '</select></label>' +
+        '<label class="field"><span>时长（禁言/封号用）</span><select id="forum-user-days"><option value="1">1 天</option><option value="7">7 天</option><option value="30">30 天</option><option value="0">永久</option></select></label>' +
+        '<label class="field"><span>原因（会记入日志并通知对方）</span><input id="forum-user-reason" type="text" maxlength="100" placeholder="原因"></label>' +
+        '<div class="forum-actions"><button class="btn primary" type="button" data-fact="user-action">执行</button></div></div>';
+      h += '<h4 class="forum-replies-title">审核日志（最近 100 条）</h4><div class="forum-logs">' + (logs.items || []).map(function (l) {
+        return '<div>' + timeAgo(l.created_at) + ' · ' + esc(l.actor) + ' · ' + esc(l.action) + ' ' + esc(l.targetType) + '#' + l.targetId + (l.detail ? '：' + esc(l.detail) : '') + '</div>';
+      }).join('') + '</div>';
+      body.innerHTML = h;
+    } catch (e) {
+      body.innerHTML = '<p class="hint warn">没有权限或读取失败：' + esc(e.message) + '</p>';
+    }
+  }
+
+  /* ---------- 事件 ---------- */
+  async function doAction(act) {
+    var parts = act.split(':');
+    if (parts[0] === 'post' || parts[0] === 'reply') {
+      var tt = parts[0], id = Number(parts[1]), action = parts[2];
+      if (action === 'delete' && !window.szForumNoConfirm) {
+        if (!window.__fdelArm || window.__fdelArm !== tt + ':' + id) {
+          window.__fdelArm = tt + ':' + id;
+          setMsg('再点一次「删除」确认（' + (tt === 'post' ? '帖子' : '回复') + '）', true);
+          setTimeout(function () { window.__fdelArm = ''; }, 5000);
+          return;
+        }
+        window.__fdelArm = '';
+      }
+      try {
+        var d = await api('/api/forum/admin/action', 'POST', { action: action, targetType: tt, targetId: id });
+        setMsg(d.message || '已处理');
+        if (state.view === 'admin') openAdmin();
+        else if (state.view === 'detail' && (action === 'lock' || action === 'unlock' || action === 'pin' || action === 'unpin')) openDetail(state.postId);
+        else if (state.view === 'detail' && (action === 'hide' || action === 'delete')) { state.view = 'list'; loadList(true); }
+        else loadList(true);
+      } catch (e) { setMsg(e.message, true); }
+    }
+  }
+  async function deleteOwn(tt, id) {
+    if (!window.__fdelArm || window.__fdelArm !== tt + ':' + id) {
+      window.__fdelArm = tt + ':' + id;
+      setMsg('再点一次「删除」确认', true);
+      setTimeout(function () { window.__fdelArm = ''; }, 5000);
+      return;
+    }
+    window.__fdelArm = '';
+    try {
+      var d = await api('/api/forum/delete', 'POST', { targetType: tt, targetId: id });
+      setMsg(d.message || '已删除');
+      if (tt === 'post') { state.view = 'list'; loadList(true); }
+      else openDetail(state.postId);
+    } catch (e) { setMsg(e.message, true); }
+  }
+
+  document.addEventListener('DOMContentLoaded', bind);
+  function bind() {
+    var page = $('#forum-page');
+    if (!page) return;
+    page.addEventListener('click', async function (e) {
+      var t = e.target.closest ? e.target.closest('button, a') : null;
+      if (!t) return;
+      if (t.hasAttribute('data-fcat')) {
+        state.tab = t.getAttribute('data-fcat'); state.report = null; loadList(true); return;
+      }
+      var act = t.getAttribute('data-fact');
+      if (act === 'compose') { state.files = []; state.composeCat = 'chat'; renderCompose(); return; }
+      if (act === 'admin') { openAdmin(); return; }
+      if (act === 'back') { state.view = 'list'; state.report = null; setMsg(''); loadList(true); return; }
+      if (act === 'gologin') { var mb = document.querySelector('.mode-btn[data-mode="me"]'); if (mb) mb.click(); return; }
+      if (act === 'more') { state.page++; loadList(false); return; }
+      if (act === 'report-cancel') { state.report = null; if (state.view === 'detail') openDetail(state.postId); return; }
+      if (act === 'report-do') {
+        if (!state.report) return;
+        var reasonEl = $('#forum-report-reason');
+        try {
+          var d = await api('/api/forum/report', 'POST', { targetType: state.report.type, targetId: state.report.id, reason: reasonEl ? reasonEl.value : '其他' });
+          state.report = null;
+          setMsg(d.message || '已举报');
+          if (d.hidden && state.view === 'detail') { state.view = 'list'; loadList(true); }
+          else if (state.view === 'detail') openDetail(state.postId);
+        } catch (ex) { setMsg(ex.message, true); }
+        return;
+      }
+      if (act === 'reply') {
+        var tx = $('#forum-reply-text');
+        var content = tx ? tx.value.trim() : '';
+        if (!content && !state.files.length) { setMsg('写点内容再回帖', true); return; }
+        t.disabled = true;
+        try {
+          var media = state.files.length ? await uploadPicked() : [];
+          setMsg('提交中…');
+          var d = await api('/api/forum/reply', 'POST', { postId: state.postId, content: content, media: media });
+          state.files = []; if (tx) tx.value = '';
+          setMsg(d.message || '已回复');
+          setMsg('');
+          await openDetail(state.postId);
+        } catch (ex) { setMsg('回复失败：' + ex.message, true); }
+        finally { t.disabled = false; }
+        return;
+      }
+      if (act === 'submit-post') {
+        var cat = ($('#forum-compose-cat') || {}).value || 'chat';
+        var title = ($('#forum-compose-title') || {}).value || '';
+        var content = ($('#forum-compose-text') || {}).value || '';
+        if (!title.trim()) { setMsg('标题不能为空', true); return; }
+        if (!content.trim()) { setMsg('内容不能为空', true); return; }
+        t.disabled = true;
+        try {
+          var media = state.files.length ? await uploadPicked() : [];
+          setMsg('发布中…');
+          var d = await api('/api/forum/post', 'POST', { category: cat, title: title, content: content, media: media });
+          state.files = [];
+          setMsg(d.message || '已发布');
+          if (d.status === 'published' && d.id) { openDetail(d.id); }
+          else { state.view = 'list'; loadList(true); }
+        } catch (ex) { setMsg('发布失败：' + ex.message, true); }
+        finally { t.disabled = false; }
+        return;
+      }
+      if (act === 'user-action') {
+        var account = (($('#forum-user-account') || {}).value || '').trim();
+        var serial = (($('#forum-user-serial') || {}).value || '').trim();
+        var actionSel = (($('#forum-user-action') || {}).value || 'warn');
+        var days = (($('#forum-user-days') || {}).value || '0');
+        var reason = (($('#forum-user-reason') || {}).value || '');
+        var body = { action: actionSel, days: Number(days), reason: reason };
+        if (account) body.account = account;
+        if (serial) body.serial = Number(serial);
+        if (actionSel === 'role-mod') { body.action = 'role'; body.role = 'mod'; }
+        else if (actionSel === 'role-user') { body.action = 'role'; body.role = 'user'; }
+        if (!account && !serial) { setMsg('填对方账号或编号', true); return; }
+        t.disabled = true;
+        try {
+          var d = await api('/api/forum/admin/user', 'POST', body);
+          setMsg(d.message || '已执行');
+          openAdmin();
+        } catch (ex) { setMsg('操作失败：' + ex.message, true); }
+        finally { t.disabled = false; }
+        return;
+      }
+      if (t.hasAttribute('data-fopen')) { openDetail(Number(t.getAttribute('data-fopen'))); return; }
+      if (t.hasAttribute('data-freport')) {
+        var p = t.getAttribute('data-freport').split(':');
+        state.report = { type: p[0], id: Number(p[1]) };
+        renderDetail();
+        return;
+      }
+      if (t.hasAttribute('data-fdel')) {
+        var q = t.getAttribute('data-fdel').split(':');
+        deleteOwn(q[0], Number(q[1]));
+        return;
+      }
+      if (t.hasAttribute('data-fadm')) { doAction(t.getAttribute('data-fadm')); return; }
+      if (t.hasAttribute('data-fremove')) {
+        var idx = Number(t.getAttribute('data-fremove'));
+        state.files.splice(idx, 1);
+        renderPreviews(state.view === 'detail' ? '#forum-reply-preview' : '#forum-compose-preview');
+        return;
+      }
+    });
+    page.addEventListener('change', function (e) {
+      var el = e.target;
+      if (!el) return;
+      if (el.id === 'forum-compose-files' || el.id === 'forum-reply-files') {
+        if (el.files && el.files.length) pickFiles([].slice.call(el.files));
+        el.value = '';
+        renderPreviews(el.id === 'forum-compose-files' ? '#forum-compose-preview' : '#forum-reply-preview');
+      }
+    });
+  }
+
+  window.szForumShow = async function () {
+    await loadMe();
+    renderTop(); renderNotice();
+    if (state.view === 'detail' && state.postId) await openDetail(state.postId);
+    else if (state.view === 'compose') renderCompose();
+    else if (state.view === 'admin') await openAdmin();
+    else await loadList(true);
+  };
+})();

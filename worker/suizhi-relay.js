@@ -715,7 +715,7 @@ async function authUser(request, env) {
   if (!m) return null;
   const token = m[1].toLowerCase();
   const row = await env.DB.prepare(
-    'SELECT u.id,u.account,u.name,u.email,u.avatar,u.created_at,u.last_login_at,s.expires_at FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token=?'
+    'SELECT u.id,u.account,u.name,u.email,u.avatar,u.role,u.muted_until,u.banned_until,u.warn_count,u.created_at,u.last_login_at,s.expires_at FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token=?'
   ).bind(token).first();
   if (!row) return null;
   const now = Date.now();
@@ -730,11 +730,19 @@ async function authUser(request, env) {
   return {
     id: row.id, account: row.account, name: row.name || '',
     email: row.email || '', avatar: row.avatar || '', serial: row.id, token,
+    role: row.role || 'user', muted_until: Number(row.muted_until || 0),
+    banned_until: Number(row.banned_until || 0), warn_count: Number(row.warn_count || 0),
   };
 }
 function publicUser(u) {
-  return { account: u.account, serial: u.serial, name: u.name || '', email: u.email || '', avatar: u.avatar || '' };
+  return {
+    account: u.account, serial: u.serial, name: u.name || '', email: u.email || '',
+    avatar: u.avatar || '', role: u.role || 'user',
+    mutedUntil: u.muted_until || 0, bannedUntil: u.banned_until || 0, warnCount: u.warn_count || 0,
+  };
 }
+function isForumBanned(u) { return Number(u && u.banned_until || 0) > Date.now(); }
+function isForumMuted(u) { return Number(u && u.muted_until || 0) > Date.now(); }
 // 一年（365 天）没登录/没活动过的账号自动注销（下次有任何账号请求时顺手清掉）
 const ACCOUNT_IDLE_MS = 365 * 86400000;
 async function purgeExpired(env) {
@@ -830,10 +838,13 @@ async function handleAuth(request, env, p) {
       if (!/^\d{6,12}$/.test(account) || !pw) return authJson({ error: '账号或密码不对' }, 403);
       const u = await env.DB.prepare('SELECT * FROM users WHERE account=?').bind(account).first();
       if (!u || !(await verifyPassHash(pw, u.pass_hash))) return authJson({ error: '账号或密码不对' }, 403);
+      if (Number(u.banned_until || 0) > Date.now()) {
+        return authJson({ error: '账号已被封禁，如有疑问请加 QQ 群 913371373 申诉' }, 403);
+      }
       const now = Date.now();
       await env.DB.prepare('UPDATE users SET last_login_at=? WHERE id=?').bind(now, u.id).run();
       const token = await createSession(env, u.id);
-      return authJson({ ok: true, token, user: publicUser({ account: u.account, serial: u.id, name: u.name, email: u.email, avatar: u.avatar }) });
+      return authJson({ ok: true, token, user: publicUser({ account: u.account, serial: u.id, name: u.name, email: u.email, avatar: u.avatar, role: u.role, muted_until: u.muted_until, banned_until: u.banned_until, warn_count: u.warn_count }) });
     }
 
     if (p === '/api/auth/logout' && method === 'POST') {
@@ -987,6 +998,427 @@ async function handleAuth(request, env, p) {
   return authJson({ error: '接口不存在' }, 404);
 }
 
+// ================= 论坛系统（/api/forum/*） =================
+const FORUM_CATS = ['chat', 'help', 'dl', 'show', 'appeal', 'announce'];
+const FORUM_MEDIA_RE = /^https:\/\/suizhi-forum-media\.pages\.dev\/media\/[A-Za-z0-9._-]+$/;
+const FORUM_HARD_WORDS = ['办理证件', '代开发票', '刷单', '兼职日结', '博彩', '赌博网站', '色情网站', '裸聊', '约炮', '冰毒', '海洛因', '迷药', '气枪', '办证', '代考', '洗钱'];
+const FORUM_REPORT_THRESHOLD = 3;
+
+function forumRole(u) {
+  return u && (u.role === 'owner' || u.role === 'mod') ? u.role : 'user';
+}
+function forumModerate(text) {
+  const t = String(text || '');
+  if (FORUM_HARD_WORDS.some((w) => t.includes(w))) return { block: '内容含有违规词，发不出去，请修改后再试' };
+  const sx = /(https?:\/\/|www\.[a-z0-9-]+|[a-z0-9-]+\.(?:com|cn|net|org|top|xyz|cc|me|io)\b)/i.test(t)
+    || /(1[3-9]\d{9})/.test(t)
+    || /(?:qq|微信|vx|v信|威信|加群|群号)\s*[:：]?\s*\d{5,}/i.test(t);
+  return { pending: sx };
+}
+function parseMedia(raw) {
+  let a = raw;
+  if (typeof raw === 'string') { try { a = JSON.parse(raw); } catch (e) { a = []; } }
+  if (!Array.isArray(a)) return [];
+  const out = [];
+  for (const m of a) {
+    if (!m || typeof m !== 'object') continue;
+    const url = String(m.url || '');
+    if (!FORUM_MEDIA_RE.test(url)) continue;
+    out.push({ url, type: m.type === 'video' ? 'video' : 'image', mime: String(m.mime || '').slice(0, 40), size: Number(m.size || 0) });
+    if (out.length >= 9) break;
+  }
+  return out;
+}
+function forumAuthor(u) {
+  return {
+    serial: u.user_id || u.id || 0, name: u.author_name || u.name || '',
+    avatar: u.author_avatar || u.avatar || '', role: u.author_role || u.role || 'user',
+  };
+}
+async function forumLog(env, actorId, action, targetType, targetId, detail) {
+  try {
+    await env.DB.prepare('INSERT INTO forum_logs (actor_id, action, target_type, target_id, detail, created_at) VALUES (?,?,?,?,?,?)')
+      .bind(actorId, action, targetType || '', targetId || 0, String(detail || '').slice(0, 300), Date.now()).run();
+  } catch (e) {}
+}
+async function forumNotices(env, uid) {
+  const r = await env.DB.prepare("SELECT action, detail, created_at FROM forum_logs WHERE target_type='user' AND target_id=? ORDER BY id DESC LIMIT 5").bind(uid).all();
+  return (r.results || []).map((x) => ({ action: x.action, detail: x.detail || '', at: x.created_at }));
+}
+async function forumUploadFile(env, file, userId) {
+  if (!env.CF_API_TOKEN || !env.CF_ACCOUNT_ID) return { error: '论坛上传服务还没配置（CF_API_TOKEN / CF_ACCOUNT_ID）' };
+  const mime = String(file.type || '').toLowerCase();
+  const isImage = /^image\/(jpeg|jpg|png|webp|gif)$/.test(mime);
+  const isVideo = /^video\//.test(mime);
+  if (!isImage && !isVideo) return { error: '只能上传图片或视频' };
+  const max = isImage ? 5 * 1024 * 1024 : 15 * 1024 * 1024;
+  if (Number(file.size || 0) > max) return { error: isImage ? '图片不能超过 5MB' : '视频不能超过 15MB' };
+  const buf = new Uint8Array(await file.arrayBuffer());
+  if (!buf.length) return { error: '文件是空的' };
+  const extMap = {
+    'image/jpeg': 'jpg', 'image/jpg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'image/gif': 'gif',
+    'video/mp4': 'mp4', 'video/webm': 'webm', 'video/quicktime': 'mov',
+  };
+  const ext = extMap[mime] || (isImage ? 'jpg' : 'mp4');
+  const account = env.CF_ACCOUNT_ID;
+  const project = env.MEDIA_PROJECT || 'suizhi-forum-media';
+  const api = 'https://api.cloudflare.com/client/v4';
+  const h = { Authorization: 'Bearer ' + env.CF_API_TOKEN };
+  const dig = new Uint8Array(await crypto.subtle.digest('SHA-256', buf));
+  const hash = Array.from(dig).map((b) => b.toString(16).padStart(2, '0')).join('').slice(0, 32);
+  const path = '/media/' + Date.now().toString(36) + '-' + randHex(5) + '.' + ext;
+  const b64 = __toB64(buf);
+  try {
+    const tRes = await fetch(api + '/accounts/' + account + '/pages/projects/' + project + '/upload-token', { headers: h });
+    const tj = await tRes.json();
+    const jwt = tj && tj.result && tj.result.jwt;
+    if (!jwt) throw new Error('拿不到上传令牌');
+    const up = await fetch(api + '/pages/assets/upload', {
+      method: 'POST',
+      headers: { Authorization: 'Bearer ' + jwt, 'Content-Type': 'application/json' },
+      body: JSON.stringify([{ key: hash, value: b64, metadata: { contentType: mime }, base64: true }]),
+    });
+    if (!up.ok) throw new Error('上传资源失败 HTTP ' + up.status);
+    await fetch(api + '/pages/assets/upsert-hashes', {
+      method: 'POST',
+      headers: { Authorization: 'Bearer ' + jwt, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ hashes: [hash] }),
+    });
+    await env.DB.prepare('INSERT INTO forum_media (user_id, path, hash, mime, size, created_at) VALUES (?,?,?,?,?,?)')
+      .bind(userId, path, hash, mime, buf.length, Date.now()).run();
+    // 把所有媒体文件打进同一次部署，URL 统一走生产地址；内容寻址所以不会重复占空间
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const rows = await env.DB.prepare('SELECT path, hash FROM forum_media ORDER BY id').all();
+      const manifest = {};
+      for (const row of (rows.results || [])) manifest[row.path] = row.hash;
+      const fd = new FormData();
+      fd.append('manifest', JSON.stringify(manifest));
+      fd.append('branch', 'main');
+      const dep = await fetch(api + '/accounts/' + account + '/pages/projects/' + project + '/deployments', {
+        method: 'POST', headers: h, body: fd,
+      });
+      if (!dep.ok) throw new Error('部署媒体失败 HTTP ' + dep.status);
+      const cntRow = await env.DB.prepare('SELECT COUNT(*) AS n FROM forum_media').first();
+      if (Number((cntRow && cntRow.n) || 0) === Object.keys(manifest).length) break;
+    }
+    return { ok: true, url: 'https://' + project + '.pages.dev' + path, type: isImage ? 'image' : 'video', mime, size: buf.length };
+  } catch (e) {
+    try { await env.DB.prepare('DELETE FROM forum_media WHERE path=?').bind(path).run(); } catch (_) {}
+    return { error: '上传失败：' + (e && e.message || e) };
+  }
+}
+
+async function handleForum(request, env, p) {
+  if (p.indexOf('/api/forum/') !== 0) return null;
+  if (!env.DB) return authJson({ error: '数据库还没绑定' }, 503);
+  const method = request.method.toUpperCase();
+  try {
+    await purgeExpired(env);
+    const me = await authUser(request, env);
+
+    if (p === '/api/forum/posts' && method === 'GET') {
+      const u = new URL(request.url);
+      const cat = u.searchParams.get('category') || 'all';
+      const page = Math.max(1, parseInt(u.searchParams.get('page') || '1', 10) || 1);
+      const limit = Math.min(50, Math.max(1, parseInt(u.searchParams.get('limit') || '20', 10) || 20));
+      const offset = (page - 1) * limit;
+      let where = "p.status='published'";
+      const args = [];
+      if (cat !== 'all' && FORUM_CATS.includes(cat)) { where += ' AND p.category=?'; args.push(cat); }
+      const count = await env.DB.prepare('SELECT COUNT(*) AS n FROM forum_posts p WHERE ' + where).bind(...args).first();
+      const rows = await env.DB.prepare(
+        'SELECT p.*, u.name AS author_name, u.avatar AS author_avatar, u.role AS author_role, ' +
+        "(SELECT COUNT(*) FROM forum_replies r WHERE r.post_id=p.id AND r.status='published') AS reply_count " +
+        'FROM forum_posts p JOIN users u ON u.id=p.user_id WHERE ' + where +
+        ' ORDER BY p.pinned DESC, p.created_at DESC LIMIT ? OFFSET ?'
+      ).bind(...args, limit, offset).all();
+      const items = (rows.results || []).map((x) => ({
+        id: x.id, category: x.category, title: x.title, content: String(x.content || '').slice(0, 160),
+        media: parseMedia(x.media), pinned: !!x.pinned, locked: !!x.locked, views: x.views,
+        created_at: x.created_at, reply_count: x.reply_count, author: forumAuthor(x),
+      }));
+      return authJson({ ok: true, items, total: Number((count && count.n) || 0), page, limit });
+    }
+
+    if (p === '/api/forum/post' && method === 'GET') {
+      const u = new URL(request.url);
+      const id = parseInt(u.searchParams.get('id') || '0', 10) || 0;
+      if (!id) return authJson({ error: '缺少帖子 id' }, 400);
+      const post = await env.DB.prepare(
+        'SELECT p.*, u.name AS author_name, u.avatar AS author_avatar, u.role AS author_role FROM forum_posts p JOIN users u ON u.id=p.user_id WHERE p.id=?'
+      ).bind(id).first();
+      if (!post || post.status === 'deleted') return authJson({ error: '帖子不存在或已删除' }, 404);
+      const isMod = me && forumRole(me) !== 'user';
+      if (post.status !== 'published' && !(isMod || (me && me.id === post.user_id))) return authJson({ error: '帖子还没通过审核或已被隐藏' }, 404);
+      if (post.status === 'published') await env.DB.prepare('UPDATE forum_posts SET views=views+1 WHERE id=?').bind(id).run();
+      const repliesRows = await env.DB.prepare(
+        'SELECT r.*, u.name AS author_name, u.avatar AS author_avatar, u.role AS author_role FROM forum_replies r JOIN users u ON u.id=r.user_id WHERE r.post_id=? AND ' +
+        (isMod ? "r.status!='deleted'" : "r.status='published'") + ' ORDER BY r.created_at ASC LIMIT 300'
+      ).bind(id).all();
+      const replies = (repliesRows.results || []).map((x) => ({
+        id: x.id, content: x.content, media: parseMedia(x.media), status: x.status,
+        created_at: x.created_at, author: forumAuthor(x),
+      }));
+      return authJson({
+        ok: true,
+        post: {
+          id: post.id, category: post.category, title: post.title, content: post.content, media: parseMedia(post.media),
+          status: post.status, pinned: !!post.pinned, locked: !!post.locked, views: post.views,
+          created_at: post.created_at, author: forumAuthor(post),
+        },
+        replies,
+      });
+    }
+
+    if (p === '/api/forum/me' && method === 'GET') {
+      if (!me) return authJson({ ok: true, loggedIn: false, role: 'user', notices: [] });
+      return authJson({
+        ok: true, loggedIn: true, user: publicUser(me), role: forumRole(me),
+        notices: await forumNotices(env, me.id), muted: isForumMuted(me), banned: isForumBanned(me),
+      });
+    }
+
+    if (p === '/api/forum/post' && method === 'POST') {
+      if (!me) return authJson({ error: '请先登录' }, 401);
+      if (isForumBanned(me)) return authJson({ error: '账号已被封禁，如有疑问请加 QQ 群 913371373 申诉' }, 403);
+      const b = await readJsonBody(request) || {};
+      const cat = FORUM_CATS.includes(b.category) ? b.category : 'chat';
+      if (cat === 'announce' && forumRole(me) === 'user') return authJson({ error: '公告只有管理员能发' }, 403);
+      if (isForumMuted(me) && cat !== 'appeal') return authJson({ error: '你已被禁言，暂时只能在「申诉」区发帖' }, 403);
+      const title = String(b.title || '').trim().slice(0, 80);
+      const content = String(b.content || '').trim().slice(0, 5000);
+      if (!title) return authJson({ error: '标题不能为空' }, 400);
+      if (!content) return authJson({ error: '内容不能为空' }, 400);
+      const media = parseMedia(b.media);
+      if (media.filter((m) => m.type === 'video').length > 1) return authJson({ error: '一个帖子最多 1 个视频' }, 400);
+      const mod = forumModerate(title + '\n' + content);
+      if (mod.block) return authJson({ error: mod.block }, 400);
+      const now = Date.now();
+      const last = await env.DB.prepare('SELECT id,created_at,title,content FROM forum_posts WHERE user_id=? ORDER BY id DESC LIMIT 1').bind(me.id).first();
+      if (last && now - Number(last.created_at) < 15000) return authJson({ error: '发得太快了，稍等十几秒' }, 429);
+      if (last && last.title === title && last.content === content && now - Number(last.created_at) < 600000) return authJson({ error: '不要重复发一样的内容' }, 400);
+      const status = (mod.pending || cat === 'appeal') ? 'pending' : 'published';
+      const r = await env.DB.prepare('INSERT INTO forum_posts (user_id, category, title, content, media, status, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?)')
+        .bind(me.id, cat, title, content, JSON.stringify(media), status, now, now).run();
+      return authJson({ ok: true, id: r.meta && r.meta.last_row_id, status, message: status === 'pending' ? '已提交，等待管理员审核' : '已发布' });
+    }
+
+    if (p === '/api/forum/reply' && method === 'POST') {
+      if (!me) return authJson({ error: '请先登录' }, 401);
+      if (isForumBanned(me)) return authJson({ error: '账号已被封禁，如有疑问请加 QQ 群 913371373 申诉' }, 403);
+      if (isForumMuted(me)) return authJson({ error: '你已被禁言，暂时不能回帖' }, 403);
+      const b = await readJsonBody(request) || {};
+      const postId = parseInt(b.postId || 0, 10) || 0;
+      const post = await env.DB.prepare('SELECT * FROM forum_posts WHERE id=?').bind(postId).first();
+      if (!post || post.status !== 'published') return authJson({ error: '帖子不存在或还没通过审核' }, 404);
+      if (post.locked) return authJson({ error: '这个帖子已锁定，不能回帖' }, 403);
+      const content = String(b.content || '').trim().slice(0, 3000);
+      const media = parseMedia(b.media);
+      if (!content && !media.length) return authJson({ error: '写点内容再回帖' }, 400);
+      if (media.filter((m) => m.type === 'video').length > 1) return authJson({ error: '一个回复最多 1 个视频' }, 400);
+      const mod = forumModerate(content);
+      if (mod.block) return authJson({ error: mod.block }, 400);
+      const now = Date.now();
+      const last = await env.DB.prepare('SELECT created_at,content FROM forum_replies WHERE user_id=? ORDER BY id DESC LIMIT 1').bind(me.id).first();
+      if (last && now - Number(last.created_at) < 8000) return authJson({ error: '回帖太快了，稍等几秒' }, 429);
+      if (last && last.content === content && now - Number(last.created_at) < 300000) return authJson({ error: '不要重复回一样的内容' }, 400);
+      const status = mod.pending ? 'pending' : 'published';
+      const r = await env.DB.prepare('INSERT INTO forum_replies (post_id, user_id, content, media, status, created_at) VALUES (?,?,?,?,?,?)')
+        .bind(postId, me.id, content, JSON.stringify(media), status, now).run();
+      return authJson({ ok: true, id: r.meta && r.meta.last_row_id, status, message: status === 'pending' ? '已提交，等待管理员审核' : '已回复' });
+    }
+
+    if (p === '/api/forum/delete' && method === 'POST') {
+      if (!me) return authJson({ error: '请先登录' }, 401);
+      const b = await readJsonBody(request) || {};
+      const tt = b.targetType === 'reply' ? 'reply' : 'post';
+      const id = parseInt(b.targetId || 0, 10) || 0;
+      const table = tt === 'reply' ? 'forum_replies' : 'forum_posts';
+      const row = await env.DB.prepare('SELECT * FROM ' + table + ' WHERE id=?').bind(id).first();
+      if (!row) return authJson({ error: '内容不存在' }, 404);
+      const mod = forumRole(me) !== 'user';
+      if (row.user_id !== me.id && !mod) return authJson({ error: '只能删自己的内容' }, 403);
+      await env.DB.prepare('UPDATE ' + table + " SET status='deleted' WHERE id=?").bind(id).run();
+      await env.DB.prepare("UPDATE forum_reports SET status='resolved' WHERE target_type=? AND target_id=? AND status='open'").bind(tt, id).run();
+      if (mod) await forumLog(env, me.id, 'delete', tt, id, '删帖/回复');
+      return authJson({ ok: true, message: '已删除' });
+    }
+
+    if (p === '/api/forum/report' && method === 'POST') {
+      if (!me) return authJson({ error: '请先登录' }, 401);
+      if (isForumBanned(me)) return authJson({ error: '账号已被封禁，如有疑问请加 QQ 群 913371373 申诉' }, 403);
+      const b = await readJsonBody(request) || {};
+      const tt = b.targetType === 'reply' ? 'reply' : 'post';
+      const id = parseInt(b.targetId || 0, 10) || 0;
+      const table = tt === 'reply' ? 'forum_replies' : 'forum_posts';
+      const row = await env.DB.prepare('SELECT * FROM ' + table + ' WHERE id=?').bind(id).first();
+      if (!row || row.status === 'deleted') return authJson({ error: '内容不存在' }, 404);
+      if (row.user_id === me.id) return authJson({ error: '不能举报自己的内容' }, 400);
+      const reason = String(b.reason || '其他').slice(0, 80);
+      await env.DB.prepare('INSERT OR IGNORE INTO forum_reports (target_type,target_id,reporter_id,reason,status,created_at) VALUES (?,?,?,?,?,?)')
+        .bind(tt, id, me.id, reason, 'open', Date.now()).run();
+      const cnt = await env.DB.prepare("SELECT COUNT(*) AS n FROM forum_reports WHERE target_type=? AND target_id=? AND status='open'").bind(tt, id).first();
+      const n = Number((cnt && cnt.n) || 0);
+      let hidden = false;
+      if (n >= FORUM_REPORT_THRESHOLD && row.status === 'published') {
+        await env.DB.prepare('UPDATE ' + table + " SET status='hidden' WHERE id=?").bind(id).run();
+        hidden = true;
+        await forumLog(env, 0, 'auto_hide', tt, id, '举报达到 ' + n + ' 条，自动隐藏待人工审核');
+      }
+      return authJson({ ok: true, reports: n, hidden, threshold: FORUM_REPORT_THRESHOLD, message: hidden ? '已收到举报，内容已暂时隐藏等待审核' : '已收到举报' });
+    }
+
+    if (p === '/api/forum/upload' && method === 'POST') {
+      if (!me) return authJson({ error: '请先登录' }, 401);
+      if (isForumBanned(me)) return authJson({ error: '账号已被封禁，如有疑问请加 QQ 群 913371373 申诉' }, 403);
+      if (isForumMuted(me)) return authJson({ error: '你已被禁言，暂时不能上传' }, 403);
+      const form = await request.formData().catch(() => null);
+      const file = form && form.get('file');
+      if (!file || typeof file === 'string') return authJson({ error: '没收到文件' }, 400);
+      const up = await forumUploadFile(env, file, me.id);
+      if (up.error) return authJson({ error: up.error }, 400);
+      return authJson(up);
+    }
+
+    if (p === '/api/forum/admin/queue' && method === 'GET') {
+      if (!me) return authJson({ error: '请先登录' }, 401);
+      if (forumRole(me) === 'user') return authJson({ error: '没有权限' }, 403);
+      const pendingPosts = await env.DB.prepare(
+        "SELECT p.*, u.name AS author_name, u.avatar AS author_avatar, u.role AS author_role FROM forum_posts p JOIN users u ON u.id=p.user_id WHERE p.status='pending' ORDER BY p.id DESC LIMIT 50"
+      ).all();
+      const pendingReplies = await env.DB.prepare(
+        "SELECT r.*, u.name AS author_name, u.avatar AS author_avatar, u.role AS author_role FROM forum_replies r JOIN users u ON u.id=r.user_id WHERE r.status='pending' ORDER BY r.id DESC LIMIT 50"
+      ).all();
+      const repRows = await env.DB.prepare(
+        "SELECT target_type, target_id, COUNT(*) AS n, GROUP_CONCAT(DISTINCT reason) AS reasons FROM forum_reports WHERE status='open' GROUP BY target_type, target_id ORDER BY n DESC LIMIT 50"
+      ).all();
+      const reported = [];
+      for (const rp of (repRows.results || [])) {
+        const table = rp.target_type === 'reply' ? 'forum_replies' : 'forum_posts';
+        const row = await env.DB.prepare('SELECT t.*, u.name AS author_name, u.avatar AS author_avatar, u.role AS author_role FROM ' + table + ' t JOIN users u ON u.id=t.user_id WHERE t.id=?').bind(rp.target_id).first();
+        if (!row) continue;
+        reported.push({
+          targetType: rp.target_type, targetId: rp.target_id, reports: Number(rp.n), reasons: rp.reasons || '',
+          row: {
+            id: row.id, postId: row.post_id || 0, title: row.title || '', content: row.content || '',
+            media: parseMedia(row.media), status: row.status, category: row.category || '',
+            created_at: row.created_at, author: forumAuthor(row),
+          },
+        });
+      }
+      return authJson({
+        ok: true,
+        pendingPosts: (pendingPosts.results || []).map((x) => ({
+          id: x.id, category: x.category, title: x.title, content: x.content, media: parseMedia(x.media),
+          status: x.status, created_at: x.created_at, author: forumAuthor(x),
+        })),
+        pendingReplies: (pendingReplies.results || []).map((x) => ({
+          id: x.id, postId: x.post_id, content: x.content, media: parseMedia(x.media),
+          status: x.status, created_at: x.created_at, author: forumAuthor(x),
+        })),
+        reported,
+      });
+    }
+
+    if (p === '/api/forum/admin/action' && method === 'POST') {
+      if (!me) return authJson({ error: '请先登录' }, 401);
+      if (forumRole(me) === 'user') return authJson({ error: '没有权限' }, 403);
+      const b = await readJsonBody(request) || {};
+      const tt = b.targetType === 'reply' ? 'reply' : 'post';
+      const table = tt === 'reply' ? 'forum_replies' : 'forum_posts';
+      const id = parseInt(b.targetId || 0, 10) || 0;
+      const action = String(b.action || '');
+      const row = await env.DB.prepare('SELECT * FROM ' + table + ' WHERE id=?').bind(id).first();
+      if (!row) return authJson({ error: '内容不存在' }, 404);
+      if (action === 'approve' || action === 'restore') await env.DB.prepare('UPDATE ' + table + " SET status='published' WHERE id=?").bind(id).run();
+      else if (action === 'hide') await env.DB.prepare('UPDATE ' + table + " SET status='hidden' WHERE id=?").bind(id).run();
+      else if (action === 'delete') await env.DB.prepare('UPDATE ' + table + " SET status='deleted' WHERE id=?").bind(id).run();
+      else if ((action === 'lock' || action === 'unlock') && tt === 'post') await env.DB.prepare('UPDATE forum_posts SET locked=? WHERE id=?').bind(action === 'lock' ? 1 : 0, id).run();
+      else if ((action === 'pin' || action === 'unpin') && tt === 'post') await env.DB.prepare('UPDATE forum_posts SET pinned=? WHERE id=?').bind(action === 'pin' ? 1 : 0, id).run();
+      else return authJson({ error: '未知操作' }, 400);
+      if (['approve', 'hide', 'delete', 'restore'].includes(action)) {
+        await env.DB.prepare("UPDATE forum_reports SET status='resolved' WHERE target_type=? AND target_id=? AND status='open'").bind(tt, id).run();
+      }
+      await forumLog(env, me.id, action, tt, id, String(b.reason || '').slice(0, 200));
+      return authJson({ ok: true, message: '已处理' });
+    }
+
+    if (p === '/api/forum/admin/user' && method === 'POST') {
+      if (!me) return authJson({ error: '请先登录' }, 401);
+      const myRole = forumRole(me);
+      if (myRole === 'user') return authJson({ error: '没有权限' }, 403);
+      const b = await readJsonBody(request) || {};
+      const action = String(b.action || '');
+      const targetAccount = String(b.account || '').trim();
+      let target = null;
+      if (targetAccount) target = await env.DB.prepare('SELECT * FROM users WHERE account=?').bind(targetAccount).first();
+      else if (b.serial) target = await env.DB.prepare('SELECT * FROM users WHERE id=?').bind(parseInt(b.serial, 10) || 0).first();
+      if (!target) return authJson({ error: '找不到这个用户（填对方账号）' }, 404);
+      if (target.id === me.id) return authJson({ error: '不能对自己操作' }, 400);
+      const targetRole = forumRole(target);
+      if (targetRole === 'owner') return authJson({ error: '不能操作超级管理员' }, 403);
+      if (myRole !== 'owner' && targetRole === 'mod') return authJson({ error: '版主不能处理其他版主' }, 403);
+      const now = Date.now();
+      const detail = String(b.reason || '').slice(0, 200);
+      if (action === 'warn') {
+        await env.DB.prepare('UPDATE users SET warn_count=warn_count+1 WHERE id=?').bind(target.id).run();
+        await forumLog(env, me.id, 'warn', 'user', target.id, '警告：' + detail);
+        return authJson({ ok: true, message: '已警告并记录' });
+      }
+      if (action === 'mute' || action === 'ban') {
+        const days = Math.max(0, parseInt(b.days || '0', 10) || 0);
+        const ms = days > 0 ? days * 86400000 : 100 * 365 * 86400000;
+        const until = now + ms;
+        if (action === 'mute') {
+          await env.DB.prepare('UPDATE users SET muted_until=? WHERE id=?').bind(until, target.id).run();
+          await forumLog(env, me.id, 'mute', 'user', target.id, (days > 0 ? days + ' 天' : '永久') + '：' + detail);
+          return authJson({ ok: true, message: '已禁言，到 ' + new Date(until).toLocaleString() });
+        }
+        await env.DB.prepare('UPDATE users SET banned_until=? WHERE id=?').bind(until, target.id).run();
+        await env.DB.prepare('DELETE FROM sessions WHERE user_id=?').bind(target.id).run();
+        await forumLog(env, me.id, 'ban', 'user', target.id, (days > 0 ? days + ' 天' : '永久') + '：' + detail);
+        return authJson({ ok: true, message: '已封禁' });
+      }
+      if (action === 'unmute') {
+        await env.DB.prepare('UPDATE users SET muted_until=0 WHERE id=?').bind(target.id).run();
+        await forumLog(env, me.id, 'unmute', 'user', target.id, detail);
+        return authJson({ ok: true, message: '已解除禁言' });
+      }
+      if (action === 'unban') {
+        await env.DB.prepare('UPDATE users SET banned_until=0 WHERE id=?').bind(target.id).run();
+        await forumLog(env, me.id, 'unban', 'user', target.id, detail);
+        return authJson({ ok: true, message: '已解除封禁' });
+      }
+      if (action === 'role') {
+        if (myRole !== 'owner') return authJson({ error: '只有超级管理员能任免版主' }, 403);
+        const role = b.role === 'mod' ? 'mod' : 'user';
+        await env.DB.prepare('UPDATE users SET role=? WHERE id=?').bind(role, target.id).run();
+        await forumLog(env, me.id, 'setrole', 'user', target.id, (role === 'mod' ? '设为版主' : '取消版主') + (detail ? '：' + detail : ''));
+        return authJson({ ok: true, message: role === 'mod' ? '已设为版主' : '已取消版主' });
+      }
+      return authJson({ error: '未知操作' }, 400);
+    }
+
+    if (p === '/api/forum/admin/logs' && method === 'GET') {
+      if (!me) return authJson({ error: '请先登录' }, 401);
+      if (forumRole(me) === 'user') return authJson({ error: '没有权限' }, 403);
+      const rows = await env.DB.prepare(
+        'SELECT l.*, u.name AS actor_name, u.id AS actor_serial FROM forum_logs l LEFT JOIN users u ON u.id=l.actor_id ORDER BY l.id DESC LIMIT 100'
+      ).all();
+      return authJson({
+        ok: true,
+        items: (rows.results || []).map((x) => ({
+          id: x.id, action: x.action, targetType: x.target_type, targetId: x.target_id,
+          detail: x.detail, created_at: x.created_at, actor: x.actor_name || ('#' + (x.actor_serial || 0)),
+        })),
+      });
+    }
+  } catch (e) {
+    return authJson({ error: '服务器出错：' + (e && e.message || e) }, 500);
+  }
+  return authJson({ error: '接口不存在' }, 404);
+}
+
 export default {
   async fetch(request, env) {
     __ENV = env || {};
@@ -995,6 +1427,8 @@ export default {
     if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: CORS });
     const authRes = await handleAuth(request, env, p);
     if (authRes) return authRes;
+    const forumRes = await handleForum(request, env, p);
+    if (forumRes) return forumRes;
 
     // 调试用：只允许白名单站点的 HTML 探测（返回长度 + 片段）
     if (p === '/api/peek') {
