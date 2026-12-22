@@ -918,9 +918,7 @@ async function handleAuth(request, env, p) {
         ' FROM users WHERE account=?'
       ).bind(account).first();
       if (!u || !(await verifyPassHash(pw, u.pass_hash))) return authJson({ error: '账号或密码不对' }, 403);
-      if (Number(u.banned_until || 0) > Date.now()) {
-        return authJson({ error: '账号已被封禁，如有疑问请加 QQ 群 913371373 申诉' }, 403);
-      }
+      // 封禁不踢出账号：仍然可以登录/使用 App 和查看内容，只是论坛发帖/回帖等被限制
       const now = Date.now();
       await env.DB.prepare('UPDATE users SET last_login_at=? WHERE id=?').bind(now, u.id).run();
       const token = await createSession(env, u.id);
@@ -1048,8 +1046,17 @@ async function handleAuth(request, env, p) {
         return authJson({ ok: true, user: publicUser(me), message: '昵称没变' });
       }
       const nmMod = await forumModerate(env, name);
-      if (nmMod.block) return authJson({ error: '昵称' + nmMod.block }, 400);
-      // 昵称里的链接/数字/引流词不再直接拒绝，只交给管理员人工审核（避免正常昵称被误拦）
+      if (nmMod.block) {
+        await notifyUser(env, me.id, 'audit', '昵称未通过机审', nmMod.block, 'me', 0);
+        return authJson({ error: '昵称' + nmMod.block }, 400);
+      }
+      if (!nmMod.pending) {
+        // 机审通过直接生效，不用其他审核人员再审
+        await env.DB.prepare("UPDATE users SET name=?, pending_name='' WHERE id=?").bind(name, me.id).run();
+        me.name = name; me.pending_name = '';
+        return authJson({ ok: true, user: publicUser(me), message: '昵称已更新' });
+      }
+      // 昵称里的链接/数字/引流词转管理员人工审核
       await env.DB.prepare('UPDATE users SET pending_name=? WHERE id=?').bind(name, me.id).run();
       me.pending_name = name;
       await notifyMods(env, 'review', '有新的待审核昵称', (me.name || ('用户 #' + me.id)) + ' → ' + name, 'admin', me.id);
@@ -1189,7 +1196,31 @@ function parseMedia(raw) {
     if (!m || typeof m !== 'object') continue;
     const url = String(m.url || '');
     if (!FORUM_MEDIA_RE.test(url)) continue;
-    out.push({ url, type: m.type === 'video' ? 'video' : 'image', mime: String(m.mime || '').slice(0, 40), size: Number(m.size || 0) });
+    const type = m.type === 'video' ? 'video' : 'image';
+    const item = { url, type, mime: String(m.mime || '').slice(0, 40), size: Number(m.size || 0) };
+    if (type === 'video' && FORUM_MEDIA_RE.test(String(m.poster || ''))) item.poster = String(m.poster);
+    out.push(item);
+    if (out.length >= 9) break;
+  }
+  return out;
+}
+// 好友私聊附件：图片/视频/任意文件（≤9 个）
+function parseFriendMedia(raw) {
+  let a = raw;
+  if (typeof raw === 'string') { try { a = JSON.parse(raw); } catch (e) { a = []; } }
+  if (!Array.isArray(a)) return [];
+  const out = [];
+  for (const m of a) {
+    if (!m || typeof m !== 'object') continue;
+    const url = String(m.url || '');
+    if (!FORUM_MEDIA_RE.test(url)) continue;
+    const type = m.type === 'video' ? 'video' : (m.type === 'file' ? 'file' : 'image');
+    const item = {
+      url, type, mime: String(m.mime || '').slice(0, 80), size: Number(m.size || 0),
+      name: String(m.name || '').slice(0, 120),
+    };
+    if (type === 'video' && FORUM_MEDIA_RE.test(String(m.poster || ''))) item.poster = String(m.poster);
+    out.push(item);
     if (out.length >= 9) break;
   }
   return out;
@@ -1210,21 +1241,29 @@ async function forumNotices(env, uid) {
   const r = await env.DB.prepare("SELECT action, detail, created_at FROM forum_logs WHERE target_type='user' AND target_id=? ORDER BY id DESC LIMIT 5").bind(uid).all();
   return (r.results || []).map((x) => ({ action: x.action, detail: x.detail || '', at: x.created_at }));
 }
-async function forumUploadFile(env, file, userId) {
+async function forumUploadFile(env, file, userId, allowAny) {
   if (!env.CF_API_TOKEN || !env.CF_ACCOUNT_ID) return { error: '论坛上传服务还没配置（CF_API_TOKEN / CF_ACCOUNT_ID）' };
   const mime = String(file.type || '').toLowerCase();
   const isImage = /^image\/(jpeg|jpg|png|webp|gif)$/.test(mime);
   const isVideo = /^video\//.test(mime);
-  if (!isImage && !isVideo) return { error: '只能上传图片或视频' };
-  const max = isImage ? 5 * 1024 * 1024 : 15 * 1024 * 1024;
-  if (Number(file.size || 0) > max) return { error: isImage ? '图片不能超过 5MB' : '视频不能超过 15MB' };
+  const isFile = !isImage && !isVideo;
+  if (isFile && !allowAny) return { error: '只能上传图片或视频' };
+  const max = isImage ? 5 * 1024 * 1024 : (isVideo ? 15 * 1024 * 1024 : 20 * 1024 * 1024);
+  if (Number(file.size || 0) > max) return { error: isImage ? '图片不能超过 5MB' : (isVideo ? '视频不能超过 15MB' : '文件不能超过 20MB') };
   const buf = new Uint8Array(await file.arrayBuffer());
   if (!buf.length) return { error: '文件是空的' };
   const extMap = {
     'image/jpeg': 'jpg', 'image/jpg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'image/gif': 'gif',
     'video/mp4': 'mp4', 'video/webm': 'webm', 'video/quicktime': 'mov',
   };
-  const ext = extMap[mime] || (isImage ? 'jpg' : 'mp4');
+  let ext = extMap[mime] || (isImage ? 'jpg' : (isVideo ? 'mp4' : 'bin'));
+  if (isFile) {
+    const fnm = String(file.name || '');
+    const em = /\.([A-Za-z0-9]{1,8})$/.exec(fnm);
+    if (em) ext = em[1].toLowerCase();
+  }
+  const outType = isImage ? 'image' : (isVideo ? 'video' : 'file');
+  const fileName = String(file.name || '').slice(0, 120);
   const account = env.CF_ACCOUNT_ID;
   const project = env.MEDIA_PROJECT || 'suizhi-forum-media';
   const api = 'https://api.cloudflare.com/client/v4';
@@ -1266,7 +1305,7 @@ async function forumUploadFile(env, file, userId) {
       const cntRow = await env.DB.prepare('SELECT COUNT(*) AS n FROM forum_media').first();
       if (Number((cntRow && cntRow.n) || 0) === Object.keys(manifest).length) break;
     }
-    return { ok: true, url: 'https://' + project + '.pages.dev' + path, type: isImage ? 'image' : 'video', mime, size: buf.length };
+    return { ok: true, url: 'https://' + project + '.pages.dev' + path, type: outType, mime, size: buf.length, name: fileName };
   } catch (e) {
     try { await env.DB.prepare('DELETE FROM forum_media WHERE path=?').bind(path).run(); } catch (_) {}
     return { error: '上传失败：' + (e && e.message || e) };
@@ -1420,17 +1459,21 @@ async function handleForum(request, env, p) {
       const title = String(b.title || '').trim().slice(0, 80);
       const content = String(b.content || '').trim().slice(0, 5000);
       if (!title) return authJson({ error: '标题不能为空' }, 400);
-      if (!content) return authJson({ error: '内容不能为空' }, 400);
       const media = parseMedia(b.media);
+      if (!content && !media.length) return authJson({ error: '写点内容或加图片/视频' }, 400);
       if (media.filter((m) => m.type === 'video').length > 1) return authJson({ error: '一个帖子最多 1 个视频' }, 400);
-      const mod = await forumModerate(env, title + '\n' + content);
-      if (mod.block) return authJson({ error: mod.block }, 400);
+      // 带图片/视频的帖子不做机审（视频和图片不机审）；纯文字才走机审
+      const mod = media.length ? { block: '', pending: false, flags: [] } : await forumModerate(env, title + '\n' + content);
+      if (mod.block) {
+        await notifyUser(env, me.id, 'audit', '帖子未通过机审', mod.block, '', 0);
+        return authJson({ error: mod.block }, 400);
+      }
       const now = Date.now();
       const last = await env.DB.prepare('SELECT id,created_at,title,content FROM forum_posts WHERE user_id=? ORDER BY id DESC LIMIT 1').bind(me.id).first();
       if (last && now - Number(last.created_at) < 15000) return authJson({ error: '发得太快了，稍等十几秒' }, 429);
       if (last && last.title === title && last.content === content && now - Number(last.created_at) < 600000) return authJson({ error: '不要重复发一样的内容' }, 400);
-      // 普通用户发帖一律先审；版主/超管一般免审，但机审标记（链接/联系方式等）也要转人工；申诉帖始终进审核
-      const status = (cat === 'appeal' || forumRole(me) === 'user' || mod.pending) ? 'pending' : 'published';
+      // 机审通过直接发布（其他审核人员不用再审）；只有机审标记转人工、申诉帖始终待审
+      const status = (cat === 'appeal' || mod.pending) ? 'pending' : 'published';
       const modFlags = mod.flags.join('；');
       const r = await env.DB.prepare('INSERT INTO forum_posts (user_id, category, title, content, media, status, mod_flags, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?)')
         .bind(me.id, cat, title, content, JSON.stringify(media), status, modFlags, now, now).run();
@@ -1469,14 +1512,18 @@ async function handleForum(request, env, p) {
         replyToSnippet = String(tr.content || '').replace(/\s+/g, ' ').trim().slice(0, 80);
         replyToUserId = tr.user_id;
       }
-      const mod = await forumModerate(env, content);
-      if (mod.block) return authJson({ error: mod.block }, 400);
+      // 带图片/视频的回复不做机审；纯文字才走机审
+      const mod = media.length ? { block: '', pending: false, flags: [] } : await forumModerate(env, content);
+      if (mod.block) {
+        await notifyUser(env, me.id, 'audit', '回复未通过机审', mod.block, '', 0);
+        return authJson({ error: mod.block }, 400);
+      }
       const now = Date.now();
       const last = await env.DB.prepare('SELECT created_at,content FROM forum_replies WHERE user_id=? ORDER BY id DESC LIMIT 1').bind(me.id).first();
       if (last && now - Number(last.created_at) < 8000) return authJson({ error: '回帖太快了，稍等几秒' }, 429);
       if (last && last.content === content && now - Number(last.created_at) < 300000) return authJson({ error: '不要重复回一样的内容' }, 400);
-      // 普通用户回帖也要先审；版主/超管一般免审，但机审标记也要转人工
-      const status = (forumRole(me) === 'user' || mod.pending) ? 'pending' : 'published';
+      // 机审通过直接发布；只有机审标记转人工
+      const status = mod.pending ? 'pending' : 'published';
       const modFlags = mod.flags.join('；');
       const r = await env.DB.prepare('INSERT INTO forum_replies (post_id, user_id, content, media, status, mod_flags, created_at, reply_to_id, reply_to_name, reply_to_snippet) VALUES (?,?,?,?,?,?,?,?,?,?)')
         .bind(postId, me.id, content, JSON.stringify(media), status, modFlags, now, replyToId, replyToName, replyToSnippet).run();
@@ -1708,10 +1755,11 @@ async function handleForum(request, env, p) {
           await forumLog(env, me.id, 'mute', 'user', target.id, (days > 0 ? days + ' 天' : '永久') + '：' + detail);
           return authJson({ ok: true, message: '已禁言，到 ' + new Date(until).toLocaleString() });
         }
+        // 封禁只限制论坛发帖/回帖等，不删除 session（不把已登录的人踢出账号）
         await env.DB.prepare('UPDATE users SET banned_until=? WHERE id=?').bind(until, target.id).run();
-        await env.DB.prepare('DELETE FROM sessions WHERE user_id=?').bind(target.id).run();
         await forumLog(env, me.id, 'ban', 'user', target.id, (days > 0 ? days + ' 天' : '永久') + '：' + detail);
-        return authJson({ ok: true, message: '已封禁' });
+        await notifyUser(env, target.id, 'audit', '账号已被封禁', '封禁期间仍可登录和使用 App，但不能在论坛发帖/回帖/上传；' + (detail || '如有疑问请到申诉区'), 'me', me.id);
+        return authJson({ ok: true, message: '已封禁（不会踢出账号）' });
       }
       if (action === 'unmute') {
         await env.DB.prepare('UPDATE users SET muted_until=0 WHERE id=?').bind(target.id).run();
@@ -1945,6 +1993,17 @@ async function handleFriends(request, env, p) {
       return authJson({ ok: true, message: '已删除好友' });
     }
 
+    if (p === '/api/friends/upload' && method === 'POST') {
+      const form = await request.formData().catch(() => null);
+      const file = form && form.get('file');
+      if (!file || typeof file === 'string') return authJson({ error: '没收到文件' }, 400);
+      const serial = parseInt((form.get('serial') || '0'), 10) || 0;
+      if (serial && !(await areFriends(env, me.id, serial))) return authJson({ error: '你们还不是好友' }, 403);
+      const up = await forumUploadFile(env, file, me.id, true);
+      if (up.error) return authJson({ error: up.error }, 400);
+      return authJson(up);
+    }
+
     if (p === '/api/friends/messages' && method === 'GET') {
       const vu = new URL(request.url);
       const withSerial = parseInt(vu.searchParams.get('with') || '0', 10) || 0;
@@ -1971,7 +2030,8 @@ async function handleFriends(request, env, p) {
         friend: other ? friendProfile(other) : null,
         messages: (rows.results || []).map((x) => ({
           id: x.id, from: x.from_id, mine: x.from_id === me.id,
-          content: x.content || '', at: x.created_at, read: !!x.read_at,
+          content: x.content || '', media: parseFriendMedia(x.media),
+          at: x.created_at, read: !!x.read_at,
         })),
       });
     }
@@ -1981,18 +2041,31 @@ async function handleFriends(request, env, p) {
       if (!b) return authJson({ error: '请求格式不对' }, 400);
       const serial = parseInt(b.serial || 0, 10) || 0;
       const content = String(b.content || '').trim().slice(0, 1000);
+      const media = parseFriendMedia(b.media);
       if (!serial) return authJson({ error: '缺少对方编号' }, 400);
-      if (!content) return authJson({ error: '消息不能为空' }, 400);
+      if (!content && !media.length) return authJson({ error: '消息不能为空' }, 400);
+      if (media.length > 9) return authJson({ error: '一次最多发 9 个附件' }, 400);
       if (!(await areFriends(env, me.id, serial))) return authJson({ error: '你们还不是好友' }, 403);
-      const mod = await forumModerate(env, content);
-      if (mod.block) return authJson({ error: mod.block }, 400);
+      // 带图片/视频/文件的私聊不做机审；纯文字才走机审
+      if (!media.length) {
+        const mod = await forumModerate(env, content);
+        if (mod.block) return authJson({ error: mod.block }, 400);
+      }
       const now = Date.now();
-      const r = await env.DB.prepare('INSERT INTO friend_messages (from_id,to_id,content,read_at,created_at) VALUES (?,?,?,0,?)')
-        .bind(me.id, serial, content, now).run();
-      await notifyUser(env, serial, 'friend_msg', '好友消息', (me.name || ('用户 #' + me.id)) + '：' + shortText(content, 80), 'friends:' + me.id, me.id);
+      const mediaJson = JSON.stringify(media);
+      const r = await env.DB.prepare('INSERT INTO friend_messages (from_id,to_id,content,media,read_at,created_at) VALUES (?,?,?,?,0,?)')
+        .bind(me.id, serial, content, mediaJson, now).run();
+      let summary = '';
+      if (content) summary = shortText(content, 80);
+      else if (media.length) {
+        const t0 = media[0];
+        summary = t0.type === 'image' ? '[图片]' : (t0.type === 'video' ? '[视频]' : ('[文件] ' + (t0.name || '')));
+        if (media.length > 1) summary += ' 等 ' + media.length + ' 个附件';
+      }
+      await notifyUser(env, serial, 'friend_msg', '好友消息', (me.name || ('用户 #' + me.id)) + '：' + summary, 'friends:' + me.id, me.id);
       return authJson({
         ok: true,
-        message: { id: r.meta && r.meta.last_row_id, from: me.id, mine: true, content, at: now, read: false },
+        message: { id: r.meta && r.meta.last_row_id, from: me.id, mine: true, content, media, at: now, read: false },
       });
     }
   } catch (e) {

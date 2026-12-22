@@ -2707,3 +2707,28 @@ body.forum-viewer-open { overflow: hidden; }
 .notify-toast[hidden] { display: none !important; }
 .notify-toast b { font-size: 13px; color: var(--accent); }
 .notify-toast span { font-size: 12.5px; color: var(--muted); line-height: 1.5; }
+
+/* ---------- 好友聊天：头像最左、名字在气泡上、附件（2026-12-22 夜） ---------- */
+.fr-chat-head .fr-chat-ava { width: 38px; height: 38px; flex: none; display: block; }
+.fr-chat-head .fr-chat-ava img, .fr-chat-head .fr-chat-ava .fr-ava { width: 38px; height: 38px; border-radius: 50%; object-fit: cover; display: inline-flex; align-items: center; justify-content: center; border: 1px solid var(--line); background: var(--card-2); font-size: 13px; color: var(--muted); }
+.fr-chat-title { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 13.5px; }
+.fr-msg-row { display: flex; align-items: flex-start; gap: 8px; justify-content: flex-start; }
+.fr-msg-row.me { justify-content: flex-start; }
+.fr-msg-ava { width: 34px; height: 34px; flex: none; border-radius: 50%; overflow: hidden; display: inline-flex; }
+.fr-msg-ava img, .fr-msg-ava .fr-ava { width: 34px; height: 34px; border-radius: 50%; object-fit: cover; display: inline-flex; align-items: center; justify-content: center; border: 1px solid var(--line); background: var(--card-2); font-size: 12px; color: var(--muted); }
+.fr-msg-col { min-width: 0; max-width: 78%; display: flex; flex-direction: column; gap: 3px; }
+.fr-msg-name { font-size: 11px; color: var(--muted); line-height: 1.2; }
+.fr-msg-col .fr-bubble { max-width: 100%; }
+.fr-msg-row.me .fr-bubble { background: rgba(var(--accent-rgb), .18); border-color: rgba(var(--accent-rgb), .4); }
+.fr-msg-media { display: flex; flex-direction: column; gap: 6px; margin-top: 6px; }
+.fr-media-img { padding: 0; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; background: #000; cursor: zoom-in; max-width: 220px; }
+.fr-media-img img { display: block; max-width: 220px; max-height: 220px; object-fit: cover; }
+.fr-media-video { max-width: 240px; max-height: 220px; border-radius: 8px; background: #000; display: block; }
+.fr-media-file { display: flex; align-items: center; gap: 6px; padding: 7px 9px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg-soft); color: var(--text); text-decoration: none; font-size: 12px; }
+.fr-file-name { flex: 1 1 auto; min-width: 0; word-break: break-all; }
+.fr-file-size { flex: none; color: var(--muted); font-size: 10.5px; }
+.fr-chat-tools { display: flex; gap: 8px; flex-wrap: wrap; padding: 8px 8px 0; border-top: 1px solid var(--line); }
+.fr-pick-btn { position: relative; display: inline-flex; align-items: center; height: 30px; padding: 0 11px; border-radius: 8px; border: 1px solid var(--line); background: var(--card-2); color: var(--text); font-size: 12px; cursor: pointer; }
+.fr-pick-btn input { position: absolute; top: 0; left: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+.fr-chat-input { border-top: 0; }
+.fr-chat > .hint { margin: 0; padding: 0 10px 8px; }

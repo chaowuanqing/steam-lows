@@ -106,8 +106,9 @@
     }
     vids.forEach(function (m) {
       // 不预加载（preload=none）：视频走 Pages 不支持 Range，预加载会卡很久才出画面；点播放再加载
+      var poster = m.poster || (imgs.length ? imgs[0].url : '');
       h += '<div class="forum-video-wrap"><video class="forum-video" controls playsinline webkit-playsinline preload="none"' +
-        (imgs.length ? ' poster="' + esc(imgs[0].url) + '"' : '') +
+        (poster ? ' poster="' + esc(poster) + '"' : '') +
         ' src="' + esc(m.url) + '"></video></div>';
     });
     return h;
@@ -214,8 +215,11 @@
     } catch (e) {}
   }
   function cardHTML(p) {
+    var vids = (p.media || []).filter(function (m) { return m.type === 'video'; });
     var imgs = (p.media || []).filter(function (m) { return m.type !== 'video'; }).slice(0, 3);
-    var hasVid = (p.media || []).some(function (m) { return m.type === 'video'; });
+    var hasVid = vids.length > 0;
+    // 没有单独配图时，用视频封面当列表缩略图（不再只有一条黑色“视频”标记）
+    if (!imgs.length && vids[0] && vids[0].poster) imgs = [{ url: vids[0].poster }];
     return '<button class="forum-card" type="button" data-fopen="' + p.id + '">' +
       '<div class="forum-card-head"><span class="forum-cat">' + esc(CATNAME[p.category] || p.category) + '</span>' +
       (p.pinned ? '<span class="forum-pin">置顶</span>' : '') +
@@ -540,6 +544,41 @@
       fr.readAsDataURL(file);
     });
   }
+  // 从视频里截一帧当封面（video 上传前生成，上传后作为 media.poster 保存）
+  function videoPosterBlob(file) {
+    return new Promise(function (resolve) {
+      var url = '';
+      try { url = URL.createObjectURL(file); } catch (e) { resolve(null); return; }
+      var v = document.createElement('video');
+      var done = false, blob = null, timer = null;
+      function finish() {
+        if (done) return; done = true;
+        if (timer) clearTimeout(timer);
+        try { URL.revokeObjectURL(url); } catch (e) {}
+        resolve(blob);
+      }
+      timer = setTimeout(finish, 7000);
+      v.preload = 'auto';
+      v.muted = true;
+      v.playsInline = true;
+      v.webkitPlaysInline = true;
+      v.src = url;
+      v.onloadeddata = function () { try { v.currentTime = 0.1; } catch (e) {} };
+      v.onseeked = function () {
+        try {
+          var max = 640;
+          var w = v.videoWidth || 640, h = v.videoHeight || 360;
+          if (w > max) { h = Math.round(h * max / w); w = max; }
+          if (!w || !h) { finish(); return; }
+          var c = document.createElement('canvas'); c.width = w; c.height = h;
+          c.getContext('2d').drawImage(v, 0, 0, w, h);
+          c.toBlob(function (b) { blob = b; finish(); }, 'image/jpeg', 0.82);
+        } catch (e) { finish(); }
+      };
+      v.onerror = function () { finish(); };
+      try { v.load(); } catch (e) { finish(); }
+    });
+  }
   async function uploadPicked() {
     var out = [];
     for (var i = 0; i < state.files.length; i++) {
@@ -550,10 +589,22 @@
         upFile = await loadingFileToJpeg(f);
       }
       if (upFile.size > (f.type.indexOf('video/') === 0 ? 15 : 5) * 1024 * 1024) throw new Error((f.type.indexOf('video/') === 0 ? '视频不能超过 15MB' : '图片不能超过 5MB') + '：' + f.name);
+      var posterUrl = '';
+      if (f.type.indexOf('video/') === 0) {
+        setMsg('生成视频封面…');
+        try {
+          var pb = await videoPosterBlob(f);
+          if (pb) {
+            var pfd = new FormData(); pfd.append('file', pb, 'poster.jpg');
+            var pd = await api('/api/forum/upload', 'POST', pfd, true);
+            if (pd && pd.url) posterUrl = pd.url;
+          }
+        } catch (e) {}
+      }
       setMsg('上传 ' + (i + 1) + '/' + state.files.length + '…');
       var fd = new FormData(); fd.append('file', upFile, f.name);
       var d = await api('/api/forum/upload', 'POST', fd, true);
-      out.push({ url: d.url, type: d.type, mime: d.mime, size: d.size });
+      out.push({ url: d.url, type: d.type, mime: d.mime, size: d.size, poster: posterUrl || undefined });
     }
     return out;
   }
@@ -612,7 +663,7 @@
       '<label class="field"><span>分类</span><select id="forum-compose-cat">' + opts + '</select></label>' +
       '<label class="field"><span>标题（最多 80 字）</span><input id="forum-compose-title" type="text" maxlength="80" placeholder="标题"></label>' +
       '<label class="field"><span>内容（支持换行，最多 5000 字）</span><textarea id="forum-compose-text" maxlength="5000" placeholder="写点什么…"></textarea></label>' +
-      '<div class="forum-file-row"><label class="forum-pick"><input type="file" id="forum-compose-files" accept="image/*,video/*" multiple><span>＋ 图片 / 视频</span></label><span class="hint">图片≤5MB · 视频≤15MB · 最多 1 个视频 · 带链接/联系方式会先转审核</span></div>' +
+      '<div class="forum-file-row"><label class="forum-pick"><input type="file" id="forum-compose-files" accept="image/*,video/*" multiple><span>＋ 图片 / 视频</span></label><span class="hint">图片≤5MB · 视频≤15MB · 最多 1 个视频 · 图片/视频不机审；纯文字带链接/联系方式会转审核</span></div>' +
       '<div id="forum-compose-preview" class="forum-preview"></div>' +
       '<div class="forum-actions"><button class="btn primary" type="button" data-fact="submit-post">发布</button><button class="btn ghost" type="button" data-fact="back">取消</button></div>' +
       '<p class="hint">被禁言时只能在「申诉」区发帖；申诉帖需要管理员通过。</p></div>';
@@ -980,6 +1031,7 @@
     if (!goForumMode()) return;
     openAdmin();
   };
+  window.szForumViewImage = function (list, index) { openViewer(list || [], Number(index) || 0); };
   // 版主/超管：未审核时有红点提醒（进 App 和每 60 秒刷新一次）
   try {
     refreshBadge();

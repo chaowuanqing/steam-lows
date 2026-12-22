@@ -50,6 +50,40 @@
     if (!r.ok || d.error) throw new Error(d.error || ('HTTP ' + r.status));
     return d;
   }
+  async function apiForm(path, fd) {
+    var acc = getAcc();
+    var headers = {};
+    if (acc && acc.token) headers.Authorization = 'Bearer ' + acc.token;
+    var r;
+    try { r = await fetch(API + path, { method: 'POST', headers: headers, body: fd }); }
+    catch (e) { throw new Error('连不上账号服务（检查网络）'); }
+    var t = await r.text(); var d = null;
+    try { d = JSON.parse(t); } catch (e) {}
+    if (!d) throw new Error('服务返回不对（HTTP ' + r.status + '）');
+    if (!r.ok || d.error) throw new Error(d.error || ('HTTP ' + r.status));
+    return d;
+  }
+  function compressChatImage(file) {
+    return new Promise(function (resolve, reject) {
+      var fr = new FileReader();
+      fr.onerror = function () { reject(new Error('读取图片失败')); };
+      fr.onload = function () {
+        var img = new Image();
+        img.onerror = function () { reject(new Error('图片打不开')); };
+        img.onload = function () {
+          try {
+            var max = 1600, w = img.width, h = img.height;
+            if (w > max || h > max) { var s = Math.min(max / w, max / h); w = Math.round(w * s); h = Math.round(h * s); }
+            var c = document.createElement('canvas'); c.width = w; c.height = h;
+            c.getContext('2d').drawImage(img, 0, 0, w, h);
+            c.toBlob(function (b) { resolve(b || file); }, 'image/jpeg', 0.84);
+          } catch (e) { reject(e); }
+        };
+        img.src = fr.result;
+      };
+      fr.readAsDataURL(file);
+    });
+  }
   function displayName(u) { return (u && (u.name || ('用户 #' + u.serial))) || '?'; }
   function levelLabel(u) {
     if (!u) return '';
@@ -106,24 +140,78 @@
     var total = state.incoming.length + state.unread;
     if (fb) { fb.textContent = total > 0 ? String(total) : ''; fb.hidden = total <= 0; }
   }
+  function fmtSize(n) {
+    n = Number(n || 0);
+    if (n >= 1048576) return (n / 1048576).toFixed(1) + 'MB';
+    if (n >= 1024) return Math.round(n / 1024) + 'KB';
+    return n + 'B';
+  }
+  function msgMediaHTML(media) {
+    if (!media || !media.length) return '';
+    return '<div class="fr-msg-media">' + media.map(function (a) {
+      if (a.type === 'video') {
+        return '<video class="fr-media-video" controls playsinline webkit-playsinline preload="none" src="' + esc(a.url) + '"' +
+          (a.poster ? ' poster="' + esc(a.poster) + '"' : '') + '></video>';
+      }
+      if (a.type === 'file') {
+        return '<a class="fr-media-file" href="' + esc(a.url) + '" target="_blank" rel="noopener" data-fr-file="' + esc(a.url) + '" data-fr-fname="' + esc(a.name || '') + '">' +
+          '<span class="fr-file-icon">📎</span><span class="fr-file-name">' + esc(a.name || '文件') + '</span>' +
+          '<span class="fr-file-size">' + esc(fmtSize(a.size)) + '</span></a>';
+      }
+      return '<button class="fr-media-img" type="button" data-fr-img="' + esc(a.url) + '"><img loading="lazy" src="' + esc(a.url) + '" alt="图片"></button>';
+    }).join('') + '</div>';
+  }
   function messageHTML(m) {
-    return '<div class="fr-msg-row' + (m.mine ? ' me' : '') + '"><div class="fr-bubble">' +
-      esc(m.content).replace(/\n/g, '<br>') + '<div class="fr-msg-time">' + esc(timeAgo(m.at)) + '</div></div></div>';
+    var acc = getAcc();
+    var myName = (acc && acc.user && acc.user.name) || '我';
+    var myAv = acc && acc.user && acc.user.avatar;
+    var otherName = state.chat ? displayName(state.chat) : '好友';
+    var otherAv = state.chat && state.chat.avatar;
+    var name = m.mine ? myName : otherName;
+    var av = m.mine ? myAv : otherAv;
+    var avHtml = av ? '<img src="' + esc(av) + '" alt="">' : '<span class="fr-ava">' + esc(String(name).slice(0, 1).toUpperCase()) + '</span>';
+    return '<div class="fr-msg-row' + (m.mine ? ' me' : '') + '">' +
+      '<span class="fr-msg-ava">' + avHtml + '</span>' +
+      '<div class="fr-msg-col"><div class="fr-msg-name">' + esc(name) + '</div>' +
+      '<div class="fr-bubble">' + (m.content ? esc(m.content).replace(/\n/g, '<br>') : '') + msgMediaHTML(m.media) +
+      '<div class="fr-msg-time">' + esc(timeAgo(m.at)) + '</div></div></div></div>';
+  }
+  function renderPreview() {
+    var box = $('#fr-chat-preview');
+    if (!box) return;
+    var files = (state.chat && state.chat.files) || [];
+    if (!files.length) { box.innerHTML = ''; return; }
+    box.innerHTML = files.map(function (f, i) {
+      var u = '';
+      try { if (/^image\//.test(f.type || '')) u = URL.createObjectURL(f); } catch (e) {}
+      return '<div class="forum-preview-item">' +
+        (u ? '<img src="' + u + '" alt="">' : '<span class="fr-file-icon">' + (/^video\//.test(f.type || '') ? '🎬' : '📎') + '</span>') +
+        '<button type="button" data-fr-rmfile="' + i + '">×</button><span>' + esc(f.name) + '</span></div>';
+    }).join('');
   }
   function renderChat() {
     var box = $('#fr-body');
     if (!box || !state.chat) return;
     var c = state.chat;
+    if (!c.files) c.files = [];
     var h = '<div class="fr-chat">' +
-      '<div class="fr-chat-head"><button class="btn ghost" type="button" data-fr-back="1">← 返回</button>' +
-      avatarHTML(c) + '<b>' + esc(displayName(c)) + ' <span class="fr-lv">' + esc(levelLabel(c)) + '</span></b></div>' +
+      '<div class="fr-chat-head"><span class="fr-chat-ava">' + avatarHTML(c) + '</span>' +
+      '<div class="fr-chat-title"><b>' + esc(displayName(c)) + '</b> <span class="fr-lv">' + esc(levelLabel(c)) + '</span></div>' +
+      '<button class="btn ghost" type="button" data-fr-back="1">← 返回</button></div>' +
       '<div class="fr-chat-body" id="fr-chat-body">' + (c.messages.length ? c.messages.map(messageHTML).join('') : '<p class="hint">还没有消息，打个招呼吧～</p>') + '</div>' +
+      '<div class="fr-chat-tools">' +
+      '<label class="fr-pick-btn"><input type="file" id="fr-chat-img" accept="image/*,video/*" multiple>🖼 图片/视频</label>' +
+      '<label class="fr-pick-btn"><input type="file" id="fr-chat-any" multiple>📎 文件</label>' +
+      '</div>' +
+      '<div id="fr-chat-preview" class="forum-preview"></div>' +
       '<div class="fr-chat-input"><textarea id="fr-chat-text" maxlength="1000" placeholder="输入消息…"></textarea>' +
       '<button class="btn primary" type="button" id="fr-chat-send">发送</button></div>' +
+      '<p class="hint" id="fr-chat-status"></p>' +
       '</div>';
     box.innerHTML = h;
     var body = $('#fr-chat-body');
     if (body) body.scrollTop = body.scrollHeight;
+    renderPreview();
     updateUnread();
   }
   function stopPoll() {
@@ -182,7 +270,7 @@
     for (var i = 0; i < state.friends.length; i++) if (state.friends[i].serial === serial) { u = state.friends[i]; break; }
     if (!u) { await reload(); for (var j = 0; j < state.friends.length; j++) if (state.friends[j].serial === serial) { u = state.friends[j]; break; } }
     if (!u) { setMsg('好友不存在或已删除', true); renderList(); return; }
-    state.chat = { serial: u.serial, name: u.name || '', avatar: u.avatar || '', level: u.level, levelName: u.levelName, messages: [], after: 0 };
+    state.chat = { serial: u.serial, name: u.name || '', avatar: u.avatar || '', level: u.level, levelName: u.levelName, messages: [], after: 0, files: [] };
     state.tab = 'friends';
     setMsg('');
     var box = $('#fr-body');
@@ -207,12 +295,35 @@
     if (!state.chat) return;
     var ta = $('#fr-chat-text');
     var text = ta ? ta.value.trim() : '';
-    if (!text) return;
+    var files = state.chat.files || [];
+    if (!text && !files.length) return;
     var btn = $('#fr-chat-send');
+    var st = $('#fr-chat-status');
     if (btn) btn.disabled = true;
     try {
-      var d = await api('/api/friends/message', 'POST', { serial: state.chat.serial, content: text });
+      var media = [];
+      for (var i = 0; i < files.length; i++) {
+        var f = files[i];
+        if (st) st.textContent = '上传 ' + (i + 1) + '/' + files.length + '：' + f.name;
+        var up = f;
+        if (/^image\//.test(f.type || '') && f.type !== 'image/gif') {
+          try { up = await compressChatImage(f); } catch (e) { up = f; }
+        }
+        var isImg = /^image\//.test(f.type || ''), isVid = /^video\//.test(f.type || '');
+        var cap = isImg ? 5 : (isVid ? 15 : 20);
+        if (up.size > cap * 1024 * 1024) throw new Error((isImg ? '图片不能超过 5MB' : (isVid ? '视频不能超过 15MB' : '文件不能超过 20MB')) + '：' + f.name);
+        var fd = new FormData();
+        fd.append('file', up, f.name);
+        fd.append('serial', String(state.chat.serial));
+        var ud = await apiForm('/api/friends/upload', fd);
+        media.push({ url: ud.url, type: ud.type, mime: ud.mime, size: ud.size, name: ud.name || f.name });
+      }
+      if (st) st.textContent = '发送中…';
+      var d = await api('/api/friends/message', 'POST', { serial: state.chat.serial, content: text, media: media });
       if (ta) ta.value = '';
+      state.chat.files = [];
+      renderPreview();
+      if (st) st.textContent = '';
       if (d.message) {
         state.chat.messages.push(d.message);
         if (d.message.id > state.chat.after) state.chat.after = d.message.id;
@@ -223,16 +334,59 @@
           body.scrollTop = body.scrollHeight;
         }
       }
-    } catch (e) { setMsg('发送失败：' + e.message, true); }
+    } catch (e) {
+      if (st) { st.textContent = '发送失败：' + e.message; st.className = 'hint warn'; }
+      setMsg('发送失败：' + e.message, true);
+    }
     finally { if (btn) btn.disabled = false; }
   }
 
+  function pickChatFiles(list, allowAny) {
+    if (!state.chat) return;
+    var files = state.chat.files || (state.chat.files = []);
+    for (var i = 0; i < list.length; i++) {
+      var f = list[i];
+      if (files.length >= 9) { setMsg('一次最多发 9 个附件', true); break; }
+      var type = f.type || '';
+      if (!allowAny && !/^(image|video)\//.test(type)) { setMsg('这里只能选图片或视频，其他文件用「文件」按钮', true); continue; }
+      if (/^image\//.test(type) && f.size > 20 * 1024 * 1024) { setMsg('图片太大：' + f.name, true); continue; }
+      if (/^video\//.test(type) && f.size > 15 * 1024 * 1024) { setMsg('视频不能超过 15MB：' + f.name, true); continue; }
+      if (!/^image\//.test(type) && !/^video\//.test(type) && f.size > 20 * 1024 * 1024) { setMsg('文件不能超过 20MB：' + f.name, true); continue; }
+      if (/^video\//.test(type) && files.some(function (x) { return /^video\//.test(x.type || ''); })) { setMsg('一次最多发 1 个视频', true); continue; }
+      files.push(f);
+    }
+    renderPreview();
+  }
   function bind() {
     var card = $('#friends-card');
     if (!card) return;
     card.addEventListener('click', async function (e) {
+      // 聊天里的图片/文件
+      var imgBtn = e.target.closest ? e.target.closest('[data-fr-img]') : null;
+      if (imgBtn) {
+        var grid = imgBtn.closest('.fr-msg-media');
+        var urls = [];
+        if (grid) Array.prototype.forEach.call(grid.querySelectorAll('[data-fr-img]'), function (x) { urls.push(x.getAttribute('data-fr-img')); });
+        var idx = urls.indexOf(imgBtn.getAttribute('data-fr-img'));
+        if (window.szForumViewImage) window.szForumViewImage(urls, idx < 0 ? 0 : idx);
+        return;
+      }
+      var fileLink = e.target.closest ? e.target.closest('[data-fr-file]') : null;
+      if (fileLink) {
+        var p = null;
+        try { p = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.ScreenLingo; } catch (er) {}
+        if (p && p.openWeb) {
+          e.preventDefault();
+          try { p.openWeb({ url: fileLink.getAttribute('data-fr-file'), title: fileLink.getAttribute('data-fr-fname') || '文件' }); } catch (er) {}
+        }
+        return;
+      }
       var t = e.target.closest ? e.target.closest('button') : null;
       if (!t) return;
+      if (t.hasAttribute('data-fr-rmfile')) {
+        if (state.chat && state.chat.files) { state.chat.files.splice(Number(t.getAttribute('data-fr-rmfile')), 1); renderPreview(); }
+        return;
+      }
       if (t.id === 'fr-add-btn') {
         var inp = $('#fr-add-serial');
         var serial = Number((inp && inp.value || '').replace(/\D/g, ''));
@@ -284,6 +438,12 @@
         e.preventDefault();
         sendMessage();
       }
+    });
+    card.addEventListener('change', function (e) {
+      var el = e.target;
+      if (!el || !el.files) return;
+      if (el.id === 'fr-chat-img') { if (el.files.length) pickChatFiles([].slice.call(el.files), false); el.value = ''; }
+      else if (el.id === 'fr-chat-any') { if (el.files.length) pickChatFiles([].slice.call(el.files), true); el.value = ''; }
     });
   }
   document.addEventListener('DOMContentLoaded', bind);
