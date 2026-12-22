@@ -21,7 +21,7 @@ import java.net.URL;
 
 /**
  * 后台消息提醒服务：每 30 秒拉一次 /api/notifications（帖子回复/好友消息/审核），
- * 自己在前台时（App 可见）不弹系统通知（页面里会弹提示），退后台/关掉页面后照常弹系统通知。
+ * 不管 App 在不在前台都用系统通知提醒（像微信/QQ 一样）。
  * 开关/账号由 JS 通过 ScreenLingoPlugin.setNotifySettings 写入 SharedPreferences("sz_notify")。
  */
 public class NotifyService extends Service {
@@ -95,14 +95,13 @@ public class NotifyService extends Service {
             if (items == null || items.length() == 0) return;
             long maxId = lastId;
             boolean baseline = lastId == 0L;
-            boolean foreground = sp.getBoolean("fg", false);
             for (int i = 0; i < items.length(); i++) {
                 JSONObject it = items.optJSONObject(i);
                 if (it == null) continue;
                 long id = it.optLong("id", 0L);
                 if (id <= lastId) continue;
                 if (id > maxId) maxId = id;
-                if (baseline || foreground) continue;
+                if (baseline) continue;
                 String type = it.optString("type", "");
                 boolean allowed;
                 if ("reply".equals(type)) allowed = sp.getBoolean("reply", true);

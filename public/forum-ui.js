@@ -5,7 +5,7 @@
   var CATS = [['all', '全部'], ['chat', '综合讨论'], ['help', '求助/报 Bug'], ['dl', '资源交流'], ['show', '玩过晒图'], ['appeal', '申诉'], ['announce', '公告']];
   var CATNAME = {};
   CATS.forEach(function (c) { CATNAME[c[0]] = c[1]; });
-  var ROLE_NAME = { owner: '超管', mod: '版主' };
+  var ROLE_NAME = { owner: '神主', mod: '版主' };
   var state = {
     tab: 'all', page: 1, items: [], total: 0, loading: false,
     view: 'list', postId: 0, post: null, replies: [],
@@ -147,9 +147,11 @@
     h += '</div></div>';
     top.innerHTML = h;
   }
-  function setNavBadge(n) {
+  var modNavCount = 0;
+  function updateForumNavBadge() {
     var btn = document.querySelector('.mode-btn[data-mode="forum"]');
     if (!btn) return;
+    var n = Number(modNavCount || 0) + Number(window.__szFriendBadge || 0);
     var b = btn.querySelector('.nav-badge');
     if (n > 0) {
       if (!b) { b = document.createElement('span'); b.className = 'nav-badge'; btn.appendChild(b); }
@@ -158,6 +160,11 @@
       b.remove();
     }
   }
+  function setNavBadge(n) {
+    modNavCount = Number(n || 0);
+    updateForumNavBadge();
+  }
+  window.szRefreshForumNavBadge = updateForumNavBadge;
   function renderNotice() {
     var box = $('#forum-notice');
     if (!box) return;
@@ -216,17 +223,30 @@
   }
   function cardHTML(p) {
     var vids = (p.media || []).filter(function (m) { return m.type === 'video'; });
-    var imgs = (p.media || []).filter(function (m) { return m.type !== 'video'; }).slice(0, 3);
+    var imgs = (p.media || []).filter(function (m) { return m.type !== 'video'; });
     var hasVid = vids.length > 0;
-    // 没有单独配图时，用视频封面当列表缩略图（不再只有一条黑色“视频”标记）
-    if (!imgs.length && vids[0] && vids[0].poster) imgs = [{ url: vids[0].poster }];
+    var thumbs = [];
+    if (hasVid) {
+      // 视频封面优先用自己截的封面；没有就用帖子第一张配图，并在图上叠播放按钮
+      if (vids[0].poster) thumbs.push({ url: vids[0].poster, vid: true });
+      else if (imgs.length) { thumbs.push({ url: imgs[0].url, vid: true }); imgs = imgs.slice(1); }
+      else thumbs.push({ url: '', vid: true });
+    }
+    imgs.slice(0, Math.max(0, 3 - thumbs.length)).forEach(function (m) { thumbs.push({ url: m.url, vid: false }); });
+    var thumbsHtml = '';
+    if (thumbs.length) {
+      thumbsHtml = '<div class="forum-thumbs">' + thumbs.map(function (t) {
+        return '<span class="forum-thumb">' + (t.url ? '<img loading="lazy" src="' + esc(t.url) + '" alt="">' : '<span class="forum-thumb-empty">视频</span>') +
+          (t.vid ? '<i class="forum-play-badge">▶</i>' : '') + '</span>';
+      }).join('') + '</div>';
+    }
     return '<button class="forum-card" type="button" data-fopen="' + p.id + '">' +
       '<div class="forum-card-head"><span class="forum-cat">' + esc(CATNAME[p.category] || p.category) + '</span>' +
       (p.pinned ? '<span class="forum-pin">置顶</span>' : '') +
       (p.locked ? '<span class="forum-pin">已锁</span>' : '') +
       '<b class="forum-card-title">' + esc(p.title) + '</b></div>' +
       '<p class="forum-card-text">' + esc(p.content || '') + '</p>' +
-      (imgs.length ? '<div class="forum-thumbs">' + imgs.map(function (m) { return '<img loading="lazy" src="' + esc(m.url) + '" alt="">'; }).join('') + (hasVid ? '<span class="forum-vid-tag">▶ 视频</span>' : '') + '</div>' : (hasVid ? '<span class="forum-vid-tag">▶ 视频</span>' : '')) +
+      thumbsHtml +
       '<div class="forum-card-meta">' + avatarHTML(p.author) + '<span class="forum-author">' + esc(authorName(p.author)) + roleBadge(p.author) + '</span>' +
       '<span class="forum-meta-dot">·</span><span>' + timeAgo(p.created_at) + '</span>' +
       '<span class="forum-meta-dot">·</span><span>' + (p.reply_count || 0) + ' 回复</span><span class="forum-meta-dot">·</span><span>' + (p.views || 0) + ' 浏览</span></div>' +

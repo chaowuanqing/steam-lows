@@ -43,7 +43,7 @@
   } catch (e) {}
 })();
 </script>
-<link rel="stylesheet" href="/style.css?v=40">
+<link rel="stylesheet" href="/style.css?v=41">
 <script>
 /* 最早加载：把 JS 报错记下来，自检面板能直接看到（排查白屏/点了没反应用） */
 (function () {
@@ -513,20 +513,6 @@
       <p class="hint" id="theme-msg"></p>
     </div>
 
-    <div class="me-card" id="notify-card">
-      <h3>消息通知 <span class="hint" id="notify-badge"></span></h3>
-      <p class="hint">帖子被回复、好友私聊/申请、审核结果和审核待办都会提醒。手机版开启后，不打开软件也会通过系统通知提醒（需要允许通知、允许后台运行）。</p>
-      <label class="me-toggle"><input type="checkbox" id="notify-enabled"><span>开启通知总开关</span></label>
-      <div class="notify-cats">
-        <label class="me-toggle"><input type="checkbox" id="notify-reply"><span>帖子回复</span></label>
-        <label class="me-toggle"><input type="checkbox" id="notify-friend"><span>好友消息/申请</span></label>
-        <label class="me-toggle"><input type="checkbox" id="notify-audit"><span>审核结果/审核待办</span></label>
-      </div>
-      <p class="hint" id="notify-msg"></p>
-      <div class="notify-actions"><button class="btn" id="notify-all-read" type="button">全部标为已读</button></div>
-      <div class="notify-list" id="notify-list"><p class="hint">暂无通知</p></div>
-    </div>
-
     <div class="me-card" id="me-plays-card">
       <h3>玩过记录</h3>
       <p class="hint" id="me-plays-stats">读取中…</p>
@@ -535,6 +521,14 @@
 
     <div class="me-card">
       <h3>设置</h3>
+      <h4 class="settings-h4">消息通知（系统通知，像微信/QQ 一样）</h4>
+      <label class="me-toggle"><input type="checkbox" id="notify-enabled"><span>开启通知总开关</span></label>
+      <div class="notify-cats">
+        <label class="me-toggle"><input type="checkbox" id="notify-reply"><span>帖子回复</span></label>
+        <label class="me-toggle"><input type="checkbox" id="notify-friend"><span>好友消息/申请</span></label>
+        <label class="me-toggle"><input type="checkbox" id="notify-audit"><span>审核结果/审核待办</span></label>
+      </div>
+      <p class="hint" id="notify-msg">开启后新回复、好友消息和审核结果直接弹手机系统通知（不在软件里显示通知列表）；需要允许通知权限，部分手机还需允许后台运行。</p>
       <h4 class="settings-h4">史低数据源</h4>
       <p class="hint">
         本机档案只能从今天开始攒。想立刻看到<strong>真·历史最低</strong>，填一个
@@ -705,9 +699,9 @@
   <script src="/report-ui.js?v=5"></script>
   <script src="/file-ui.js?v=6"></script>
   <script src="/dl-ui.js?v=13"></script>
-<script src="/forum-ui.js?v=8"></script>
-<script src="/notify-ui.js?v=1"></script>
-<script src="/friends-ui.js?v=3"></script>
+<script src="/forum-ui.js?v=9"></script>
+<script src="/notify-ui.js?v=2"></script>
+<script src="/friends-ui.js?v=4"></script>
 <script src="/account-ui.js?v=9"></script>
 <script src="/update-check.js?v=1"></script>
 </body>

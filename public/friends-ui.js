@@ -139,6 +139,9 @@
     var fb = $('#fr-forum-badge');
     var total = state.incoming.length + state.unread;
     if (fb) { fb.textContent = total > 0 ? String(total) : ''; fb.hidden = total <= 0; }
+    // 底栏「论坛」红点：和版主待审数合并显示
+    window.__szFriendBadge = total;
+    if (window.szRefreshForumNavBadge) { try { window.szRefreshForumNavBadge(); } catch (e) {} }
   }
   function fmtSize(n) {
     n = Number(n || 0);
@@ -158,7 +161,8 @@
           '<span class="fr-file-icon">📎</span><span class="fr-file-name">' + esc(a.name || '文件') + '</span>' +
           '<span class="fr-file-size">' + esc(fmtSize(a.size)) + '</span></a>';
       }
-      return '<button class="fr-media-img" type="button" data-fr-img="' + esc(a.url) + '"><img loading="lazy" src="' + esc(a.url) + '" alt="图片"></button>';
+      // 聊天图片不懒加载：隐藏面板/滚动容器里懒加载常常一直不显示
+      return '<button class="fr-media-img" type="button" data-fr-img="' + esc(a.url) + '"><img src="' + esc(a.url) + '" alt="图片"></button>';
     }).join('') + '</div>';
   }
   function messageHTML(m) {
@@ -200,7 +204,8 @@
       '<button class="btn ghost" type="button" data-fr-back="1">← 返回</button></div>' +
       '<div class="fr-chat-body" id="fr-chat-body">' + (c.messages.length ? c.messages.map(messageHTML).join('') : '<p class="hint">还没有消息，打个招呼吧～</p>') + '</div>' +
       '<div class="fr-chat-tools">' +
-      '<label class="fr-pick-btn"><input type="file" id="fr-chat-img" accept="image/*,video/*" multiple>🖼 图片/视频</label>' +
+      '<label class="fr-pick-btn"><input type="file" id="fr-chat-img" accept="image/*" multiple>🖼 图片</label>' +
+      '<label class="fr-pick-btn"><input type="file" id="fr-chat-vid" accept="video/*">🎬 视频</label>' +
       '<label class="fr-pick-btn"><input type="file" id="fr-chat-any" multiple>📎 文件</label>' +
       '</div>' +
       '<div id="fr-chat-preview" class="forum-preview"></div>' +
@@ -241,6 +246,7 @@
         body.insertAdjacentHTML('beforeend', msgs.map(messageHTML).join(''));
         if (nearBottom) body.scrollTop = body.scrollHeight;
       }
+      refreshFriendSummary();
     } catch (e) { /* 轮询失败静默，下次再试 */ }
   }
   async function reload() {
@@ -443,10 +449,54 @@
       var el = e.target;
       if (!el || !el.files) return;
       if (el.id === 'fr-chat-img') { if (el.files.length) pickChatFiles([].slice.call(el.files), false); el.value = ''; }
+      else if (el.id === 'fr-chat-vid') { if (el.files.length) pickChatFiles([].slice.call(el.files), false); el.value = ''; }
       else if (el.id === 'fr-chat-any') { if (el.files.length) pickChatFiles([].slice.call(el.files), true); el.value = ''; }
     });
+    // 聊天记录滚到顶/底时别再带着整个好友界面一起滑
+    var lastTouchY = null;
+    card.addEventListener('touchstart', function (e) {
+      if (e.target.closest && e.target.closest('#fr-chat-body') && e.touches && e.touches[0]) lastTouchY = e.touches[0].clientY;
+      else lastTouchY = null;
+    }, { passive: true });
+    card.addEventListener('touchmove', function (e) {
+      var body = e.target.closest ? e.target.closest('#fr-chat-body') : null;
+      if (!body || !e.touches || !e.touches[0] || e.touches.length !== 1 || lastTouchY == null) return;
+      var y = e.touches[0].clientY, dy = y - lastTouchY;
+      var atTop = body.scrollTop <= 0;
+      var atBottom = body.scrollTop + body.clientHeight >= body.scrollHeight - 1;
+      if ((atTop && dy > 0) || (atBottom && dy < 0)) e.preventDefault();
+      lastTouchY = y;
+    }, { passive: false });
+    card.addEventListener('touchend', function () { lastTouchY = null; }, { passive: true });
   }
-  document.addEventListener('DOMContentLoaded', bind);
+  async function refreshFriendSummary() {
+    if (!getAcc()) {
+      state.friends = []; state.incoming = []; state.outgoing = []; state.unread = 0;
+      updateUnread();
+      return;
+    }
+    try {
+      var d = await api('/api/friends', 'GET');
+      state.friends = d.friends || [];
+      state.incoming = d.incoming || [];
+      state.outgoing = d.outgoing || [];
+      state.unread = Number(d.unread || 0);
+      // 不在聊天里且好友面板可见时刷新列表
+      if (!state.chat) {
+        var panel = $('#forum-friends-panel');
+        if (panel && !panel.hidden) renderList();
+        else updateUnread();
+      } else {
+        updateUnread();
+      }
+    } catch (e) {}
+  }
+  document.addEventListener('DOMContentLoaded', function () {
+    bind();
+    refreshFriendSummary();
+    setInterval(function () { if (!document.hidden) refreshFriendSummary(); }, 20000);
+    document.addEventListener('visibilitychange', function () { if (!document.hidden) refreshFriendSummary(); });
+  });
   window.szFriendsShow = function () {
     if (state.chat) { pullMessages(); return; }
     reload();
