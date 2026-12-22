@@ -1305,7 +1305,16 @@ async function forumUploadFile(env, file, userId, allowAny) {
       const cntRow = await env.DB.prepare('SELECT COUNT(*) AS n FROM forum_media').first();
       if (Number((cntRow && cntRow.n) || 0) === Object.keys(manifest).length) break;
     }
-    return { ok: true, url: 'https://' + project + '.pages.dev' + path, type: outType, mime, size: buf.length, name: fileName };
+    // 上传后等媒体部署生效再返回（Pages 传播有几秒延迟，太早把 URL 发给聊天/帖子会显示破图）
+    const finalUrl = 'https://' + project + '.pages.dev' + path;
+    for (let i = 0; i < 12; i++) {
+      try {
+        const chk = await fetch(finalUrl, { method: 'HEAD' });
+        if (chk.ok) break;
+      } catch (e) {}
+      await new Promise((r) => setTimeout(r, 700));
+    }
+    return { ok: true, url: finalUrl, type: outType, mime, size: buf.length, name: fileName };
   } catch (e) {
     try { await env.DB.prepare('DELETE FROM forum_media WHERE path=?').bind(path).run(); } catch (_) {}
     return { error: '上传失败：' + (e && e.message || e) };

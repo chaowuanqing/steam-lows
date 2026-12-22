@@ -452,6 +452,16 @@
       else if (el.id === 'fr-chat-vid') { if (el.files.length) pickChatFiles([].slice.call(el.files), false); el.value = ''; }
       else if (el.id === 'fr-chat-any') { if (el.files.length) pickChatFiles([].slice.call(el.files), true); el.value = ''; }
     });
+    // 聊天图片如果第一次加载失败（媒体刚上传还在传播），自动等一下重试，避免一直破图
+    card.addEventListener('error', function (e) {
+      var img = e.target;
+      if (!img || img.tagName !== 'IMG' || !img.closest || !img.closest('.fr-media-img')) return;
+      var n = Number(img.getAttribute('data-retry') || 0);
+      if (n >= 4) return;
+      img.setAttribute('data-retry', String(n + 1));
+      var base = String(img.getAttribute('src') || '').split('?')[0];
+      setTimeout(function () { img.src = base + '?r=' + Date.now(); }, 1200 + n * 800);
+    }, true);
     // 聊天记录滚到顶/底时别再带着整个好友界面一起滑
     var lastTouchY = null;
     card.addEventListener('touchstart', function (e) {
