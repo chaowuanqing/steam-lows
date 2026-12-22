@@ -9,7 +9,11 @@ CREATE TABLE IF NOT EXISTS users (
   last_login_at INTEGER NOT NULL DEFAULT 0,
   avatar TEXT,
   avatar_pending TEXT,
-  pending_name TEXT NOT NULL DEFAULT ''
+  pending_name TEXT NOT NULL DEFAULT '',
+  xp INTEGER NOT NULL DEFAULT 0,
+  xp_open_day TEXT NOT NULL DEFAULT '',
+  xp_post_day TEXT NOT NULL DEFAULT '',
+  xp_reply_day TEXT NOT NULL DEFAULT ''
 );
 
 CREATE TABLE IF NOT EXISTS sessions (

@@ -1880,18 +1880,17 @@
   }
   var PAN_PROVIDERS = { baidu: 1, quark: 1, uc: 1, xunlei: 1, caiyun: 1, aliyun: 1, lanzou: 1, '123pan': 1, mega: 1, pikpak: 1, other: 1 };
 
-  /** 直链的显示名：优先用文件名（URL 最后一段解码），否则用 域名+路径，太长截断 */
+  /** 直链的显示名：优先用文件名（URL 最后一段解码），否则用 域名+路径；不截断，完整显示 */
   function shortLinkLabel(u) {
     u = String(u || '');
     var base = '';
     try { base = decodeURIComponent(String(new URL(u).pathname || '').split('/').pop() || ''); } catch (e) {}
-    if (base && base !== '/' && base.length <= 56) return base;
+    if (base && base !== '/') return base;
     try {
       var x = new URL(u);
-      var s = x.hostname + (x.pathname === '/' ? '' : x.pathname);
-      return s.length > 56 ? s.slice(0, 56) + '…' : s;
+      return x.hostname + (x.pathname === '/' ? '' : x.pathname);
     } catch (e) {}
-    return u.length > 56 ? u.slice(0, 56) + '…' : u;
+    return u;
   }
 
   function inariItemsHtml(detail, queries) {
@@ -2229,7 +2228,7 @@
                 : (/lanzou/i.test(host) ? '蓝奏云' : '链接'))));
               html += '<div class="gal-file gal-file-sub">' +
                 '<span class="gal-file-tag">' + esc(label) + '</span>' +
-                '<a class="gal-file-link" href="' + esc(u) + '" target="_blank" rel="noopener">' + esc(u.length > 64 ? u.slice(0, 64) + '…' : u) + '</a>' +
+                '<a class="gal-file-link" href="' + esc(u) + '" target="_blank" rel="noopener" title="' + esc(u) + '">' + esc(shortLinkLabel(u)) + '</a>' +
                 (r.code ? '<span class="gal-file-size">提取码 ' + esc(r.code) + '</span>' : '') +
                 (isFile ? '<button class="btn primary gal-file-btn" type="button" data-my-dl="1" data-url="' + esc(u) + '" data-name="' + esc(r.name || '') + '">下载</button>' : '') +
                 '</div>';

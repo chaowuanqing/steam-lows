@@ -18,7 +18,24 @@
 <link rel="apple-touch-icon" href="/icons/icon-192.png">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<link rel="stylesheet" href="/style.css?v=37">
+<script>
+/* 尽早应用主题色，避免刷新时先闪一下默认蓝色 */
+(function () {
+  try {
+    var c = localStorage.getItem('steam-lows.themeColor');
+    if (!/^#[0-9a-fA-F]{6}$/.test(c || '')) return;
+    var n = parseInt(c.slice(1), 16), r = (n >> 16) & 255, g = (n >> 8) & 255, b = n & 255;
+    function sh(v, f) { v = Math.max(0, Math.min(255, v + f)); return v.toString(16).padStart(2, '0'); }
+    var d = document.documentElement.style;
+    d.setProperty('--accent', c);
+    d.setProperty('--accent-2', c);
+    d.setProperty('--accent-deep', '#' + sh(r, -55) + sh(g, -55) + sh(b, -55));
+    d.setProperty('--accent-rgb', r + ',' + g + ',' + b);
+    d.setProperty('--accent-fg', (0.299 * r + 0.587 * g + 0.114 * b) / 255 > 0.62 ? '#08131d' : '#ffffff');
+  } catch (e) {}
+})();
+</script>
+<link rel="stylesheet" href="/style.css?v=38">
 <script>
 /* 最早加载：把 JS 报错记下来，自检面板能直接看到（排查白屏/点了没反应用） */
 (function () {
@@ -377,6 +394,15 @@
       </div>
       <div id="acc-logged-in" hidden>
         <p class="acc-id">账号：<b id="acc-show-account"></b> <span class="hint" id="acc-show-serial"></span></p>
+        <div class="acc-level" id="acc-level-box">
+          <div class="acc-level-head">
+            <b id="acc-level-name">Lv.1 线头</b>
+            <span class="hint" id="acc-level-xp">0 丝线</span>
+          </div>
+          <div class="acc-level-bar"><i id="acc-level-fill" style="width:0%"></i></div>
+          <p class="hint" id="acc-level-next">还差 50 丝线升到 2 级「指结」</p>
+          <p class="hint">丝线怎么获得：每天打开软件 +1 · 发帖 +5 · 回复 +3（每项每天只加一次）</p>
+        </div>
         <div class="acc-avatar-row">
           <span class="acc-avatar-wrap">
             <img id="acc-avatar-img" class="acc-avatar" alt="头像" hidden>
@@ -448,6 +474,34 @@
           <button class="btn acc-danger" id="acc-delete" type="button">注销账号</button>
         </div>
       </div>
+    </div>
+
+    <div class="me-card" id="friends-card">
+      <h3>好友 <span class="hint" id="fr-unread"></span></h3>
+      <p class="hint">通过编号申请好友（编号在账号那里，例如 #721）；成为好友后可以私聊。</p>
+      <div class="fr-add-row">
+        <input id="fr-add-serial" type="text" inputmode="numeric" maxlength="9" placeholder="对方编号，例如 721" autocomplete="off">
+        <button class="btn primary" id="fr-add-btn" type="button">申请好友</button>
+      </div>
+      <p class="hint" id="fr-msg"></p>
+      <div id="fr-body"><p class="hint">登录后可以使用好友功能。</p></div>
+    </div>
+
+    <div class="me-card" id="theme-card">
+      <h3>主题色</h3>
+      <p class="hint">点一个颜色立即生效并记住；按钮、页签、论坛标签、等级条都会跟着变色。</p>
+      <div class="theme-swatches" id="theme-swatches">
+        <button type="button" class="theme-swatch" data-theme="#66c0f4" style="background:#66c0f4" title="天蓝" aria-label="天蓝"></button>
+        <button type="button" class="theme-swatch" data-theme="#ff8fb1" style="background:#ff8fb1" title="樱花粉" aria-label="樱花粉"></button>
+        <button type="button" class="theme-swatch" data-theme="#a78bfa" style="background:#a78bfa" title="紫罗兰" aria-label="紫罗兰"></button>
+        <button type="button" class="theme-swatch" data-theme="#34d399" style="background:#34d399" title="薄荷绿" aria-label="薄荷绿"></button>
+        <button type="button" class="theme-swatch" data-theme="#ffb020" style="background:#ffb020" title="琥珀橙" aria-label="琥珀橙"></button>
+        <button type="button" class="theme-swatch" data-theme="#ff6b6b" style="background:#ff6b6b" title="珊瑚红" aria-label="珊瑚红"></button>
+        <button type="button" class="theme-swatch" data-theme="#22d3ee" style="background:#22d3ee" title="青色" aria-label="青色"></button>
+        <button type="button" class="theme-swatch" data-theme="#ffd166" style="background:#ffd166" title="金色" aria-label="金色"></button>
+      </div>
+      <label class="field theme-custom"><span>自定义颜色</span><input type="color" id="theme-custom" value="#66c0f4"></label>
+      <p class="hint" id="theme-msg"></p>
     </div>
 
     <div class="me-card" id="me-plays-card">
@@ -548,8 +602,13 @@
     <div class="settings-body">
       <h3>裁剪头像</h3>
       <div class="acc-crop-wrap"><canvas id="acc-crop-canvas" width="256" height="256"></canvas></div>
+      <div class="acc-crop-rotate">
+        <button class="btn" id="acc-crop-rot-l" type="button">↺ 左转 90°</button>
+        <button class="btn" id="acc-crop-rot-r" type="button">右转 90° ↻</button>
+        <span class="hint" id="acc-crop-deg">0°</span>
+      </div>
       <label class="field"><span>缩放</span><input id="acc-crop-zoom" type="range" min="1" max="3" step="0.01" value="1"></label>
-      <p class="hint">拖动图片调整位置；头像提交后要等管理员审核通过才显示。</p>
+      <p class="hint">拖动图片调整位置、用按钮旋转；头像提交后要等管理员审核通过才显示。</p>
       <div class="settings-actions">
         <button class="btn primary" id="acc-crop-ok" type="button">确定并提交审核</button>
         <button class="btn" id="acc-crop-cancel" type="button">取消</button>
@@ -614,15 +673,16 @@
 
 <script src="/splash.js?v=2"></script>
 <script src="/query.js?v=2"></script>
-<script src="/app.js?v=26"></script>
+<script src="/app.js?v=27"></script>
 <script src="/translate-ui.js?v=1"></script>
-<script src="/galgame-ui.js?v=17"></script>
+<script src="/galgame-ui.js?v=18"></script>
 <script src="/selftest.js?v=2"></script>
   <script src="/report-ui.js?v=5"></script>
   <script src="/file-ui.js?v=6"></script>
   <script src="/dl-ui.js?v=13"></script>
-<script src="/forum-ui.js?v=5"></script>
-<script src="/account-ui.js?v=7"></script>
+<script src="/forum-ui.js?v=6"></script>
+<script src="/friends-ui.js?v=1"></script>
+<script src="/account-ui.js?v=8"></script>
 <script src="/update-check.js?v=1"></script>
 </body>
 </html>

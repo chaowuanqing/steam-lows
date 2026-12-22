@@ -887,7 +887,7 @@ let brandJobs = 0;
   const LS_SAVER = 'steam-lows.dataSaver';
 
   // 测试致谢名单：以后加人直接往这个数组里加昵称（按展示顺序）
-  const THANKS_NAMES = ['林虎三', '黑塔Sana转圈圈'];
+  const THANKS_NAMES = ['林虎三', '黑塔Sana转圈圈', '超级无敌究极厉害纯洁无瑕正人君子之人——小亮之丛亮喵'];
   function renderThanks() {
     const ul = $('#thanks-list');
     if (!ul) return;
@@ -1003,6 +1003,9 @@ let brandJobs = 0;
     }
     if (window.szAccRefresh) {
       try { window.szAccRefresh(); } catch (e) {}
+    }
+    if (window.szFriendsShow) {
+      try { window.szFriendsShow(); } catch (e) {}
     }
     try {
       const c = await api('/api/config');

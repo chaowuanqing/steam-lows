@@ -105,7 +105,10 @@
       }).join('') + '</div>';
     }
     vids.forEach(function (m) {
-      h += '<video class="forum-video" controls playsinline preload="metadata" src="' + esc(m.url) + '"></video>';
+      // 不预加载（preload=none）：视频走 Pages 不支持 Range，预加载会卡很久才出画面；点播放再加载
+      h += '<div class="forum-video-wrap"><video class="forum-video" controls playsinline webkit-playsinline preload="none"' +
+        (imgs.length ? ' poster="' + esc(imgs[0].url) + '"' : '') +
+        ' src="' + esc(m.url) + '"></video></div>';
     });
     return h;
   }
@@ -212,7 +215,7 @@
       (p.locked ? '<span class="forum-pin">已锁</span>' : '') +
       '<b class="forum-card-title">' + esc(p.title) + '</b></div>' +
       '<p class="forum-card-text">' + esc(p.content || '') + '</p>' +
-      (imgs.length ? '<div class="forum-thumbs">' + imgs.map(function (m) { return '<img loading="lazy" src="' + esc(m.url) + '" alt="">'; }).join('') + (hasVid ? '<span class="forum-vid-tag">视频</span>' : '') + '</div>' : (hasVid ? '<span class="forum-vid-tag">视频</span>' : '')) +
+      (imgs.length ? '<div class="forum-thumbs">' + imgs.map(function (m) { return '<img loading="lazy" src="' + esc(m.url) + '" alt="">'; }).join('') + (hasVid ? '<span class="forum-vid-tag">▶ 视频</span>' : '') + '</div>' : (hasVid ? '<span class="forum-vid-tag">▶ 视频</span>' : '')) +
       '<div class="forum-card-meta">' + avatarHTML(p.author) + '<span class="forum-author">' + esc(authorName(p.author)) + roleBadge(p.author) + '</span>' +
       '<span class="forum-meta-dot">·</span><span>' + timeAgo(p.created_at) + '</span>' +
       '<span class="forum-meta-dot">·</span><span>' + (p.reply_count || 0) + ' 回复</span><span class="forum-meta-dot">·</span><span>' + (p.views || 0) + ' 浏览</span></div>' +

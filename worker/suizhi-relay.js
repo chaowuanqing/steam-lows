@@ -716,7 +716,7 @@ async function authUser(request, env) {
   if (!m) return null;
   const token = m[1].toLowerCase();
   const row = await env.DB.prepare(
-    'SELECT u.id,u.account,u.name,u.email,u.pending_name,u.role,u.muted_until,u.banned_until,u.warn_count,u.created_at,u.last_login_at,s.expires_at,' +
+    'SELECT u.id,u.account,u.name,u.email,u.pending_name,u.role,u.muted_until,u.banned_until,u.warn_count,u.created_at,u.last_login_at,s.expires_at,u.xp,' +
     ' length(u.avatar) AS avatar_len, hex(substr(u.avatar,-8)) AS avatar_tail, length(u.avatar_pending) AS avatar_pending_len' +
     ' FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.token=?'
   ).bind(token).first();
@@ -738,7 +738,42 @@ async function authUser(request, env) {
     pending_name: row.pending_name || '', serial: row.id, token,
     role: row.role || 'user', muted_until: Number(row.muted_until || 0),
     banned_until: Number(row.banned_until || 0), warn_count: Number(row.warn_count || 0),
+    xp: Number(row.xp || 0),
   };
+}
+// 等级：由「丝线」(xp) 决定；1 线头 → 2 指结 → 3 牵线 → 4 同心 → 5 结缘
+const XP_LEVELS = [
+  { level: 1, name: '线头', min: 0 },
+  { level: 2, name: '指结', min: 50 },
+  { level: 3, name: '牵线', min: 200 },
+  { level: 4, name: '同心', min: 600 },
+  { level: 5, name: '结缘', min: 1500 },
+];
+function xpLevelInfo(xp) {
+  xp = Math.max(0, Number(xp || 0));
+  let idx = 0;
+  for (let i = 0; i < XP_LEVELS.length; i++) if (xp >= XP_LEVELS[i].min) idx = i;
+  const cur = XP_LEVELS[idx];
+  const next = XP_LEVELS[idx + 1] || null;
+  return {
+    xp, level: cur.level, levelName: cur.name,
+    nextLevel: next ? next.level : 0, nextLevelName: next ? next.name : '',
+    nextXp: next ? next.min : 0, remainXp: next ? Math.max(0, next.min - xp) : 0,
+  };
+}
+function cnDay() {
+  // 按北京时间算「每天」（每天 0 点重置），不依赖服务器时区
+  return new Date(Date.now() + 8 * 3600000).toISOString().slice(0, 10);
+}
+async function awardXp(env, userId, kind, amount) {
+  const col = kind === 'post' ? 'xp_post_day' : kind === 'reply' ? 'xp_reply_day' : 'xp_open_day';
+  const day = cnDay();
+  try {
+    const r = await env.DB.prepare(
+      'UPDATE users SET xp=xp+?, ' + col + "=? WHERE id=? AND IFNULL(" + col + ",'')!=?"
+    ).bind(amount, day, userId, day).run();
+    return Number((r && r.meta && r.meta.changes) || 0) > 0;
+  } catch (e) { return false; }
 }
 // 头像不再以 base64 塞进每个 JSON 响应（帖子列表/详情/me 会涨到几 MB）：
 // 统一改成短 URL，浏览器按 URL 里的版本号长期缓存，图片请求才由 worker 读出二进制
@@ -755,11 +790,14 @@ function publicAvatarUrl(av) {
   return av;
 }
 function publicUser(u) {
+  const lv = xpLevelInfo(u.xp);
   return {
     account: u.account, serial: u.serial, name: u.name || '', email: u.email || '',
     avatar: publicAvatarUrl(u.avatar), avatarPending: !!u.avatar_pending, pendingName: u.pending_name || '',
     role: u.role || 'user',
     mutedUntil: u.muted_until || 0, bannedUntil: u.banned_until || 0, warnCount: u.warn_count || 0,
+    xp: lv.xp, level: lv.level, levelName: lv.levelName,
+    nextLevel: lv.nextLevel, nextLevelName: lv.nextLevelName, nextXp: lv.nextXp, remainXp: lv.remainXp,
   };
 }
 function isForumBanned(u) { return Number(u && u.banned_until || 0) > Date.now(); }
@@ -858,7 +896,7 @@ async function handleAuth(request, env, p) {
       const pw = String(b.password || '');
       if (!/^\d{6,12}$/.test(account) || !pw) return authJson({ error: '账号或密码不对' }, 403);
       const u = await env.DB.prepare(
-        'SELECT id,account,name,email,pass_hash,created_at,last_login_at,pending_name,role,muted_until,banned_until,warn_count,' +
+        'SELECT id,account,name,email,pass_hash,created_at,last_login_at,pending_name,role,muted_until,banned_until,warn_count,xp,' +
         ' length(avatar) AS avatar_len, hex(substr(avatar,-8)) AS avatar_tail,' +
         " (CASE WHEN avatar_pending IS NOT NULL AND avatar_pending!='' THEN 1 ELSE 0 END) AS avatar_pending_flag" +
         ' FROM users WHERE account=?'
@@ -870,7 +908,7 @@ async function handleAuth(request, env, p) {
       const now = Date.now();
       await env.DB.prepare('UPDATE users SET last_login_at=? WHERE id=?').bind(now, u.id).run();
       const token = await createSession(env, u.id);
-      return authJson({ ok: true, token, user: publicUser({ account: u.account, serial: u.id, name: u.name, email: u.email, avatar: avatarPath(u.id, u.avatar_len, u.avatar_tail, false), avatar_pending: u.avatar_pending_flag, pending_name: u.pending_name, role: u.role, muted_until: u.muted_until, banned_until: u.banned_until, warn_count: u.warn_count }) });
+      return authJson({ ok: true, token, user: publicUser({ account: u.account, serial: u.id, name: u.name, email: u.email, avatar: avatarPath(u.id, u.avatar_len, u.avatar_tail, false), avatar_pending: u.avatar_pending_flag, pending_name: u.pending_name, role: u.role, muted_until: u.muted_until, banned_until: u.banned_until, warn_count: u.warn_count, xp: u.xp }) });
     }
 
     if (p === '/api/auth/logout' && method === 'POST') {
@@ -960,7 +998,10 @@ async function handleAuth(request, env, p) {
     if (p === '/api/me' && method === 'GET') {
       const me = await authUser(request, env);
       if (!me) return authJson({ error: '还没登录' }, 401);
-      return authJson({ ok: true, user: publicUser(me) });
+      // 每天打开软件 +1 丝线（同一天只加一次；/api/me 是 App 启动/进「我的」时必调的）
+      const gained = await awardXp(env, me.id, 'open', 1);
+      if (gained) me.xp = Number(me.xp || 0) + 1;
+      return authJson({ ok: true, user: publicUser(me), xpGained: gained ? 1 : 0 });
     }
 
     if (p === '/api/profile' && method === 'PUT') {
@@ -1314,6 +1355,8 @@ async function handleForum(request, env, p) {
         pendingCount = Number((c && c.pending) || 0);
         reportCount = Number((c && c.reports) || 0);
       }
+      // 每天打开软件 +1 丝线（论坛也会调 /me，和 /api/me 共用同一天的去重）
+      if (await awardXp(env, me.id, 'open', 1)) me.xp = Number(me.xp || 0) + 1;
       return authJson({
         ok: true, loggedIn: true, user: publicUser(me), role,
         notices: await forumNotices(env, me.id), muted: isForumMuted(me), banned: isForumBanned(me),
@@ -1369,7 +1412,10 @@ async function handleForum(request, env, p) {
       const r = await env.DB.prepare('INSERT INTO forum_posts (user_id, category, title, content, media, status, mod_flags, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?)')
         .bind(me.id, cat, title, content, JSON.stringify(media), status, modFlags, now, now).run();
       const msg = status === 'published' ? '已发布' : (modFlags ? '机审标记：' + modFlags + '，已转人工审核' : '已提交，等待管理员审核');
-      return authJson({ ok: true, id: r.meta && r.meta.last_row_id, status, modFlags, message: msg });
+      // 发帖 +5 丝线（每天一次）
+      const gainedXp = (await awardXp(env, me.id, 'post', 5)) ? 5 : 0;
+      if (gainedXp) me.xp = Number(me.xp || 0) + gainedXp;
+      return authJson({ ok: true, id: r.meta && r.meta.last_row_id, status, modFlags, message: msg, xpGained: gainedXp, xp: Number(me.xp || 0) });
     }
 
     if (p === '/api/forum/reply' && method === 'POST') {
@@ -1408,7 +1454,10 @@ async function handleForum(request, env, p) {
       const r = await env.DB.prepare('INSERT INTO forum_replies (post_id, user_id, content, media, status, mod_flags, created_at, reply_to_id, reply_to_name, reply_to_snippet) VALUES (?,?,?,?,?,?,?,?,?,?)')
         .bind(postId, me.id, content, JSON.stringify(media), status, modFlags, now, replyToId, replyToName, replyToSnippet).run();
       const msg = status === 'published' ? '已回复' : (modFlags ? '机审标记：' + modFlags + '，已转人工审核' : '已提交，等待管理员审核');
-      return authJson({ ok: true, id: r.meta && r.meta.last_row_id, status, modFlags, message: msg });
+      // 回复 +3 丝线（每天一次）
+      const gainedXp = (await awardXp(env, me.id, 'reply', 3)) ? 3 : 0;
+      if (gainedXp) me.xp = Number(me.xp || 0) + gainedXp;
+      return authJson({ ok: true, id: r.meta && r.meta.last_row_id, status, modFlags, message: msg, xpGained: gainedXp, xp: Number(me.xp || 0) });
     }
 
     if (p === '/api/forum/delete' && method === 'POST') {
@@ -1658,6 +1707,178 @@ async function handleForum(request, env, p) {
   return authJson({ error: '接口不存在' }, 404);
 }
 
+// ================= 好友 + 私聊（/api/friends/*） =================
+function friendProfile(u) {
+  const lv = xpLevelInfo(u.xp);
+  return {
+    serial: u.id, account: u.account, name: u.name || '', role: u.role || 'user',
+    avatar: publicAvatarUrl(avatarPath(u.id, u.avatar_len, u.avatar_tail, false)),
+    xp: lv.xp, level: lv.level, levelName: lv.levelName,
+    nextLevel: lv.nextLevel, nextLevelName: lv.nextLevelName, nextXp: lv.nextXp, remainXp: lv.remainXp,
+  };
+}
+async function friendsUnread(env, meId) {
+  try {
+    const r = await env.DB.prepare(
+      "SELECT COUNT(*) AS n FROM friend_messages m WHERE m.to_id=? AND m.read_at=0 AND EXISTS (SELECT 1 FROM friend_requests fr WHERE fr.status='accepted' AND ((fr.from_id=m.from_id AND fr.to_id=m.to_id) OR (fr.from_id=m.to_id AND fr.to_id=m.from_id)))"
+    ).bind(meId).first();
+    return Number((r && r.n) || 0);
+  } catch (e) { return 0; }
+}
+async function areFriends(env, a, b) {
+  const row = await env.DB.prepare(
+    "SELECT id FROM friend_requests WHERE status='accepted' AND ((from_id=? AND to_id=?) OR (from_id=? AND to_id=?)) LIMIT 1"
+  ).bind(a, b, b, a).first();
+  return !!row;
+}
+async function handleFriends(request, env, p) {
+  if (p.indexOf('/api/friends/') !== 0 && p !== '/api/friends') return null;
+  if (!env.DB) return authJson({ error: '数据库还没绑定' }, 503);
+  const method = request.method.toUpperCase();
+  try {
+    const me = await authUser(request, env);
+    if (!me) return authJson({ error: '请先登录' }, 401);
+    const PROFILE_COLS = 'u.id,u.account,u.name,u.role,u.xp,u.last_login_at, length(u.avatar) AS avatar_len, hex(substr(u.avatar,-8)) AS avatar_tail';
+
+    if (p === '/api/friends' && method === 'GET') {
+      const rows = await env.DB.prepare(
+        'SELECT ' + PROFILE_COLS + ', fr.updated_at AS since' +
+        ' FROM friend_requests fr JOIN users u ON u.id = CASE WHEN fr.from_id=? THEN fr.to_id ELSE fr.from_id END' +
+        " WHERE fr.status='accepted' AND (fr.from_id=? OR fr.to_id=?) ORDER BY fr.updated_at DESC"
+      ).bind(me.id, me.id, me.id).all();
+      const incoming = await env.DB.prepare(
+        'SELECT ' + PROFILE_COLS + ', fr.id AS req_id, fr.created_at AS req_at' +
+        ' FROM friend_requests fr JOIN users u ON u.id=fr.from_id' +
+        " WHERE fr.to_id=? AND fr.status='pending' ORDER BY fr.created_at DESC LIMIT 50"
+      ).bind(me.id).all();
+      const outgoing = await env.DB.prepare(
+        'SELECT ' + PROFILE_COLS + ', fr.id AS req_id, fr.created_at AS req_at' +
+        ' FROM friend_requests fr JOIN users u ON u.id=fr.to_id' +
+        " WHERE fr.from_id=? AND fr.status='pending' ORDER BY fr.created_at DESC LIMIT 50"
+      ).bind(me.id).all();
+      return authJson({
+        ok: true,
+        friends: (rows.results || []).map((x) => Object.assign(friendProfile(x), { since: x.since })),
+        incoming: (incoming.results || []).map((x) => Object.assign(friendProfile(x), { requestId: x.req_id, at: x.req_at })),
+        outgoing: (outgoing.results || []).map((x) => Object.assign(friendProfile(x), { requestId: x.req_id, at: x.req_at })),
+        unread: await friendsUnread(env, me.id),
+      });
+    }
+
+    if (p === '/api/friends/request' && method === 'POST') {
+      const b = await readJsonBody(request);
+      if (!b) return authJson({ error: '请求格式不对' }, 400);
+      const serial = parseInt(b.serial || 0, 10) || 0;
+      if (!serial) return authJson({ error: '填对方编号（数字）' }, 400);
+      if (serial === me.id) return authJson({ error: '不能加自己为好友' }, 400);
+      const target = await env.DB.prepare('SELECT id,name FROM users WHERE id=?').bind(serial).first();
+      if (!target) return authJson({ error: '没有这个编号的用户' }, 404);
+      const ex = await env.DB.prepare(
+        'SELECT * FROM friend_requests WHERE (from_id=? AND to_id=?) OR (from_id=? AND to_id=?) LIMIT 1'
+      ).bind(me.id, serial, serial, me.id).first();
+      if (ex && ex.status === 'accepted') return authJson({ ok: true, status: 'accepted', message: '你们已经是好友了' });
+      if (ex && ex.from_id === me.id && ex.status === 'pending') return authJson({ ok: true, status: 'pending', message: '已经申请过了，等对方同意' });
+      if (ex && ex.to_id === me.id && ex.status === 'pending') {
+        await env.DB.prepare("UPDATE friend_requests SET status='accepted', updated_at=? WHERE id=?").bind(Date.now(), ex.id).run();
+        return authJson({ ok: true, status: 'accepted', message: '对方也向你发过申请，已自动成为好友' });
+      }
+      // 清除旧记录（被拒/取消），避免唯一约束冲突
+      await env.DB.prepare('DELETE FROM friend_requests WHERE (from_id=? AND to_id=?) OR (from_id=? AND to_id=?)')
+        .bind(me.id, serial, serial, me.id).run();
+      const now = Date.now();
+      await env.DB.prepare("INSERT INTO friend_requests (from_id,to_id,status,created_at,updated_at) VALUES (?,?,'pending',?,?)")
+        .bind(me.id, serial, now, now).run();
+      return authJson({ ok: true, status: 'pending', message: '好友申请已发出，等对方同意' });
+    }
+
+    if (p === '/api/friends/accept' && method === 'POST') {
+      const b = await readJsonBody(request) || {};
+      const reqId = parseInt(b.id || 0, 10) || 0;
+      const serial = parseInt(b.serial || 0, 10) || 0;
+      let req = null;
+      if (reqId) req = await env.DB.prepare("SELECT * FROM friend_requests WHERE id=? AND to_id=? AND status='pending'").bind(reqId, me.id).first();
+      else if (serial) req = await env.DB.prepare("SELECT * FROM friend_requests WHERE from_id=? AND to_id=? AND status='pending'").bind(serial, me.id).first();
+      if (!req) return authJson({ error: '没有这条好友申请' }, 404);
+      await env.DB.prepare("UPDATE friend_requests SET status='accepted', updated_at=? WHERE id=?").bind(Date.now(), req.id).run();
+      return authJson({ ok: true, message: '已同意好友申请' });
+    }
+
+    if (p === '/api/friends/reject' && method === 'POST') {
+      const b = await readJsonBody(request) || {};
+      const reqId = parseInt(b.id || 0, 10) || 0;
+      const serial = parseInt(b.serial || 0, 10) || 0;
+      let req = null;
+      if (reqId) req = await env.DB.prepare("SELECT * FROM friend_requests WHERE id=? AND to_id=? AND status='pending'").bind(reqId, me.id).first();
+      else if (serial) req = await env.DB.prepare("SELECT * FROM friend_requests WHERE from_id=? AND to_id=? AND status='pending'").bind(serial, me.id).first();
+      if (!req) return authJson({ error: '没有这条好友申请' }, 404);
+      await env.DB.prepare("UPDATE friend_requests SET status='rejected', updated_at=? WHERE id=?").bind(Date.now(), req.id).run();
+      return authJson({ ok: true, message: '已拒绝' });
+    }
+
+    if (p === '/api/friends/remove' && method === 'POST') {
+      const b = await readJsonBody(request) || {};
+      const serial = parseInt(b.serial || 0, 10) || 0;
+      if (!serial) return authJson({ error: '缺少对方编号' }, 400);
+      await env.DB.prepare('DELETE FROM friend_requests WHERE (from_id=? AND to_id=?) OR (from_id=? AND to_id=?)')
+        .bind(me.id, serial, serial, me.id).run();
+      return authJson({ ok: true, message: '已删除好友' });
+    }
+
+    if (p === '/api/friends/messages' && method === 'GET') {
+      const vu = new URL(request.url);
+      const withSerial = parseInt(vu.searchParams.get('with') || '0', 10) || 0;
+      const after = parseInt(vu.searchParams.get('after') || '0', 10) || 0;
+      if (!withSerial) return authJson({ error: '缺少对方编号' }, 400);
+      if (!(await areFriends(env, me.id, withSerial))) return authJson({ error: '你们还不是好友' }, 403);
+      let rows;
+      if (after > 0) {
+        rows = await env.DB.prepare(
+          'SELECT * FROM friend_messages WHERE ((from_id=? AND to_id=?) OR (from_id=? AND to_id=?)) AND id>? ORDER BY id ASC LIMIT 200'
+        ).bind(me.id, withSerial, withSerial, me.id, after).all();
+      } else {
+        rows = await env.DB.prepare(
+          'SELECT * FROM (SELECT * FROM friend_messages WHERE ((from_id=? AND to_id=?) OR (from_id=? AND to_id=?)) ORDER BY id DESC LIMIT 100) ORDER BY id ASC'
+        ).bind(me.id, withSerial, withSerial, me.id).all();
+      }
+      await env.DB.prepare('UPDATE friend_messages SET read_at=? WHERE to_id=? AND from_id=? AND read_at=0')
+        .bind(Date.now(), me.id, withSerial).run();
+      const other = await env.DB.prepare(
+        'SELECT ' + PROFILE_COLS + ' FROM users u WHERE u.id=?'
+      ).bind(withSerial).first();
+      return authJson({
+        ok: true,
+        friend: other ? friendProfile(other) : null,
+        messages: (rows.results || []).map((x) => ({
+          id: x.id, from: x.from_id, mine: x.from_id === me.id,
+          content: x.content || '', at: x.created_at, read: !!x.read_at,
+        })),
+      });
+    }
+
+    if (p === '/api/friends/message' && method === 'POST') {
+      const b = await readJsonBody(request);
+      if (!b) return authJson({ error: '请求格式不对' }, 400);
+      const serial = parseInt(b.serial || 0, 10) || 0;
+      const content = String(b.content || '').trim().slice(0, 1000);
+      if (!serial) return authJson({ error: '缺少对方编号' }, 400);
+      if (!content) return authJson({ error: '消息不能为空' }, 400);
+      if (!(await areFriends(env, me.id, serial))) return authJson({ error: '你们还不是好友' }, 403);
+      const mod = await forumModerate(env, content);
+      if (mod.block) return authJson({ error: mod.block }, 400);
+      const now = Date.now();
+      const r = await env.DB.prepare('INSERT INTO friend_messages (from_id,to_id,content,read_at,created_at) VALUES (?,?,?,0,?)')
+        .bind(me.id, serial, content, now).run();
+      return authJson({
+        ok: true,
+        message: { id: r.meta && r.meta.last_row_id, from: me.id, mine: true, content, at: now, read: false },
+      });
+    }
+  } catch (e) {
+    return authJson({ error: '服务器出错：' + String(e && e.message || e) }, 500);
+  }
+  return authJson({ error: '接口不存在' }, 404);
+}
+
 export default {
   async fetch(request, env) {
     __ENV = env || {};
@@ -1666,6 +1887,8 @@ export default {
     if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: CORS });
     const authRes = await handleAuth(request, env, p);
     if (authRes) return authRes;
+    const friendsRes = await handleFriends(request, env, p);
+    if (friendsRes) return friendsRes;
     const forumRes = await handleForum(request, env, p);
     if (forumRes) return forumRes;
 

@@ -12,6 +12,53 @@
 
   var KEY_ACC = 'steam-lows.account';
   var $ = function (s) { return document.querySelector(s); };
+  // 等级：丝线(经验) 1 线头 → 2 指结 → 3 牵线 → 4 同心 → 5 结缘
+  var LEVELS = [
+    { level: 1, name: '线头', min: 0 },
+    { level: 2, name: '指结', min: 50 },
+    { level: 3, name: '牵线', min: 200 },
+    { level: 4, name: '同心', min: 600 },
+    { level: 5, name: '结缘', min: 1500 },
+  ];
+  function levelOf(xp) {
+    xp = Math.max(0, Number(xp || 0));
+    var idx = 0;
+    for (var i = 0; i < LEVELS.length; i++) if (xp >= LEVELS[i].min) idx = i;
+    return { cur: LEVELS[idx], next: LEVELS[idx + 1] || null, xp: xp, idx: idx };
+  }
+
+  // ---------- 主题色 ----------
+  var THEME_KEY = 'steam-lows.themeColor';
+  function applyThemeColor(color, save) {
+    color = String(color || '').trim();
+    if (!/^#[0-9a-fA-F]{6}$/.test(color)) return false;
+    color = color.toLowerCase();
+    var n = parseInt(color.slice(1), 16), r = (n >> 16) & 255, g = (n >> 8) & 255, b = n & 255;
+    function sh(v, f) { v = Math.max(0, Math.min(255, Math.round(v + f))); return v.toString(16).padStart(2, '0'); }
+    var st = document.documentElement.style;
+    st.setProperty('--accent', color);
+    st.setProperty('--accent-2', color);
+    st.setProperty('--accent-deep', '#' + sh(r, -55) + sh(g, -55) + sh(b, -55));
+    st.setProperty('--accent-rgb', r + ',' + g + ',' + b);
+    var light = (0.299 * r + 0.587 * g + 0.114 * b) / 255 > 0.62;
+    st.setProperty('--accent-fg', light ? '#08131d' : '#ffffff');
+    if (save) { try { localStorage.setItem(THEME_KEY, color); } catch (e) {} }
+    Array.prototype.forEach.call(document.querySelectorAll('.theme-swatch'), function (b) {
+      b.classList.toggle('active', String(b.getAttribute('data-theme')).toLowerCase() === color);
+    });
+    var custom = $('#theme-custom'); if (custom) custom.value = color;
+    return true;
+  }
+  function initThemeUi() {
+    var saved = '';
+    try { saved = localStorage.getItem(THEME_KEY) || ''; } catch (e) {}
+    if (/^#[0-9a-fA-F]{6}$/.test(saved)) applyThemeColor(saved, false);
+    else {
+      var cur = '';
+      try { cur = getComputedStyle(document.documentElement).getPropertyValue('--accent').trim(); } catch (e) {}
+      applyThemeColor(cur || '#66c0f4', false);
+    }
+  }
 
   function getAcc() {
     try {
@@ -37,6 +84,7 @@
     if (window.szReloadWatch) { try { window.szReloadWatch(); } catch (e) {} }
     if (window.szGalReload) { try { window.szGalReload(); } catch (e) {} }
     renderMePlays();
+    if (window.szFriendsShow) { try { window.szFriendsShow(); } catch (e) {} }
   }
 
   function setMsg(sel, text, warn) {
@@ -153,7 +201,26 @@
     if (!acc) return;
     var u = acc.user || {};
     var a = $('#acc-show-account'); if (a) a.textContent = u.account || '–';
-    var s = $('#acc-show-serial'); if (s) s.textContent = u.serial ? '编号 #' + u.serial + '（按注册顺序）' : '';
+    var lv = levelOf(u.xp);
+    var lvName = u.levelName || lv.cur.name;
+    var lvNo = u.level || lv.cur.level;
+    var s = $('#acc-show-serial'); if (s) s.textContent = u.serial ? '编号 #' + u.serial + ' · Lv.' + lvNo + ' ' + lvName + '（按注册顺序）' : '';
+    // 等级 + 进度 + 还差多少
+    var ln = $('#acc-level-name'); if (ln) ln.textContent = 'Lv.' + lvNo + ' ' + lvName;
+    var lx = $('#acc-level-xp'); if (lx) lx.textContent = lv.xp + ' 丝线';
+    var lf = $('#acc-level-fill');
+    var lnext = $('#acc-level-next');
+    if (lnext) {
+      if (lv.next) {
+        var curMin = lv.cur.min, nextMin = lv.next.min;
+        var pct = Math.max(0, Math.min(100, ((lv.xp - curMin) / (nextMin - curMin)) * 100));
+        if (lf) lf.style.width = pct.toFixed(1) + '%';
+        lnext.textContent = '还差 ' + Math.max(0, nextMin - lv.xp) + ' 丝线升到 ' + lv.next.level + ' 级「' + lv.next.name + '」';
+      } else {
+        if (lf) lf.style.width = '100%';
+        lnext.textContent = '已满级（Lv.5 结缘 ✦）';
+      }
+    }
     var n = $('#acc-name'); if (n && document.activeElement !== n) n.value = u.name || '';
     var nm = $('#acc-name-msg');
     if (nm) nm.textContent = u.pendingName ? '昵称审核中：' + u.pendingName + '（通过后生效；点「撤回昵称申请」可取消）' : '';
@@ -201,31 +268,37 @@
   }
   window.szAccRefresh = refreshUser;
 
-  // ---------- 头像裁剪（拖动 + 缩放） ----------
-  var cropState = { img: null, zoom: 1, ox: 0, oy: 0, dragging: false, lastX: 0, lastY: 0 };
-  function drawCrop() {
+  // ---------- 头像裁剪（拖动 + 缩放 + 旋转 90°） ----------
+  var cropState = { img: null, zoom: 1, ox: 0, oy: 0, rotate: 0, dragging: false, lastX: 0, lastY: 0 };
+  function cropMetrics() {
     var cv = $('#acc-crop-canvas');
-    if (!cv || !cropState.img) return;
-    var x = cv.getContext('2d');
-    var W = cv.width, H = cv.height;
     var img = cropState.img;
-    x.clearRect(0, 0, W, H);
-    var base = Math.max(W / img.width, H / img.height);
+    if (!cv || !img) return null;
+    var W = cv.width, H = cv.height;
+    var rot = ((cropState.rotate % 360) + 360) % 360;
+    var rw = (rot % 180) ? img.height : img.width;
+    var rh = (rot % 180) ? img.width : img.height;
+    var base = Math.max(W / rw, H / rh);
     var scale = base * cropState.zoom;
-    var dw = img.width * scale, dh = img.height * scale;
-    var dx = (W - dw) / 2 + cropState.ox;
-    var dy = (H - dh) / 2 + cropState.oy;
-    x.drawImage(img, dx, dy, dw, dh);
+    return { cv: cv, W: W, H: H, rot: rot, rw: rw, rh: rh, scale: scale, dw: rw * scale, dh: rh * scale };
+  }
+  function drawCrop() {
+    var m = cropMetrics();
+    if (!m) return;
+    var x = m.cv.getContext('2d');
+    var img = cropState.img;
+    x.clearRect(0, 0, m.W, m.H);
+    x.save();
+    x.translate(m.W / 2 + cropState.ox, m.H / 2 + cropState.oy);
+    x.rotate(m.rot * Math.PI / 180);
+    x.drawImage(img, -img.width * m.scale / 2, -img.height * m.scale / 2, img.width * m.scale, img.height * m.scale);
+    x.restore();
+    var d = $('#acc-crop-deg'); if (d) d.textContent = m.rot + '°';
   }
   function clampCrop() {
-    var cv = $('#acc-crop-canvas');
-    var img = cropState.img;
-    if (!cv || !img) return;
-    var W = cv.width, H = cv.height;
-    var base = Math.max(W / img.width, H / img.height);
-    var scale = base * cropState.zoom;
-    var dw = img.width * scale, dh = img.height * scale;
-    var maxX = Math.max(0, (dw - W) / 2), maxY = Math.max(0, (dh - H) / 2);
+    var m = cropMetrics();
+    if (!m) return;
+    var maxX = Math.max(0, (m.dw - m.W) / 2), maxY = Math.max(0, (m.dh - m.H) / 2);
     cropState.ox = Math.max(-maxX, Math.min(maxX, cropState.ox));
     cropState.oy = Math.max(-maxY, Math.min(maxY, cropState.oy));
   }
@@ -235,9 +308,10 @@
     fr.onload = function () {
       var img = new Image();
       img.onload = function () {
-        cropState = { img: img, zoom: 1, ox: 0, oy: 0, dragging: false, lastX: 0, lastY: 0 };
+        cropState = { img: img, zoom: 1, ox: 0, oy: 0, rotate: 0, dragging: false, lastX: 0, lastY: 0 };
         var m = $('#acc-avatar-crop'); if (m) m.hidden = false;
         var z = $('#acc-crop-zoom'); if (z) z.value = '1';
+        var d = $('#acc-crop-deg'); if (d) d.textContent = '0°';
         setMsg('#acc-crop-msg', '');
         drawCrop();
       };
@@ -247,6 +321,12 @@
     fr.onerror = function () { setMsg('#acc-avatar-msg', '读取图片失败', true); };
     fr.readAsDataURL(file);
   }
+  function rotateCrop(delta) {
+    if (!cropState.img) return;
+    cropState.rotate = ((cropState.rotate + delta) % 360 + 360) % 360;
+    cropState.ox = 0; cropState.oy = 0;
+    clampCrop(); drawCrop();
+  }
   function closeCrop() {
     var m = $('#acc-avatar-crop'); if (m) m.hidden = true;
     cropState.img = null;
@@ -254,7 +334,7 @@
 
   // ---------- 注册时的账号卡图片（账号 + 密码，可保存） ----------
   var cardDataUrl = '', cardAccount = '';
-  function renderAccountCard(account, password, serial, name) {
+  function renderAccountCard(account, password, serial, name, levelLabel) {
     var W = 900, H = 560;
     var c = document.createElement('canvas');
     c.width = W; c.height = H;
@@ -275,6 +355,13 @@
     x.fillStyle = '#e6edf5'; x.font = 'bold 50px Consolas, "Microsoft YaHei", monospace'; x.fillText(String(password), 56, 370);
     x.fillStyle = '#8b9bb0'; x.font = '18px "Microsoft YaHei", sans-serif'; x.fillText('编号', 640, 190);
     x.fillStyle = '#ffd479'; x.font = 'bold 34px "Microsoft YaHei", sans-serif'; x.fillText('#' + serial, 640, 236);
+    if (levelLabel) {
+      var lvW = x.measureText('#' + serial).width;
+      var themeAccent = '#66c0f4';
+      try { themeAccent = getComputedStyle(document.documentElement).getPropertyValue('--accent').trim() || themeAccent; } catch (e) {}
+      x.fillStyle = themeAccent; x.font = 'bold 19px "Microsoft YaHei", sans-serif';
+      x.fillText(levelLabel, 640 + lvW + 8, 236);
+    }
     x.fillStyle = '#8b9bb0'; x.font = '17px "Microsoft YaHei", sans-serif';
     x.fillText('昵称：' + (name || '（未设置）'), 56, 424);
     x.fillStyle = '#8b9bb0'; x.font = '17px "Microsoft YaHei", sans-serif';
@@ -283,9 +370,9 @@
     x.fillText('穗织工坊 · ' + new Date().toLocaleDateString(), 56, 505);
     return c.toDataURL('image/png');
   }
-  function showAccountCardImage(account, password, serial, name) {
+  function showAccountCardImage(account, password, serial, name, levelLabel) {
     cardAccount = account;
-    cardDataUrl = renderAccountCard(account, password, serial, name);
+    cardDataUrl = renderAccountCard(account, password, serial, name, levelLabel);
     var img = $('#acc-card-img'); if (img) img.src = cardDataUrl;
     var m = $('#acc-img-modal'); if (m) m.hidden = false;
     setMsg('#acc-img-msg', '');
@@ -379,6 +466,19 @@
 
   function bind() {
     var card = $('#acc-card');
+    // 主题色按钮（在 #theme-card 里，不在 #acc-card 内，所以先绑）
+    Array.prototype.forEach.call(document.querySelectorAll('.theme-swatch'), function (b) {
+      b.addEventListener('click', function () {
+        var c = b.getAttribute('data-theme');
+        if (applyThemeColor(c, true)) setMsg('#theme-msg', '主题色已改为 ' + c);
+      });
+    });
+    var themeCustom = $('#theme-custom');
+    if (themeCustom) {
+      themeCustom.addEventListener('input', function () {
+        if (applyThemeColor(themeCustom.value, true)) setMsg('#theme-msg', '主题色已改为 ' + themeCustom.value);
+      });
+    }
     if (!card) return;
 
     Array.prototype.forEach.call(document.querySelectorAll('[data-close-acc-img]'), function (el) {
@@ -442,7 +542,7 @@
         var p1 = $('#acc-reg-password'); if (p1) p1.value = '';
         var p2 = $('#acc-reg-password2'); if (p2) p2.value = '';
         // 第一次注册：生成一张带账号密码的图片，用户可保存（没有邮箱找回）
-        showAccountCardImage(d.user.account, pw, d.user.serial || 0, '');
+        showAccountCardImage(d.user.account, pw, d.user.serial || 0, '', 'Lv.1 线头');
         await afterLogin(d.user, d.token, '注册成功！账号 ' + d.user.account + '（编号 #' + d.user.serial + '）');
         var nm = $('#acc-name'); if (nm) nm.focus();
       } catch (e) {
@@ -469,6 +569,10 @@
     if (cropZoom) cropZoom.addEventListener('input', function () {
       cropState.zoom = Number(cropZoom.value) || 1; clampCrop(); drawCrop();
     });
+    var cropRotL = $('#acc-crop-rot-l');
+    if (cropRotL) cropRotL.addEventListener('click', function () { rotateCrop(-90); });
+    var cropRotR = $('#acc-crop-rot-r');
+    if (cropRotR) cropRotR.addEventListener('click', function () { rotateCrop(90); });
     var cropCanvas = $('#acc-crop-canvas');
     if (cropCanvas) {
       cropCanvas.addEventListener('pointerdown', function (e) {
@@ -622,7 +726,9 @@
       try {
         await api('/api/auth/checkpw', 'POST', { password: pw });
         var acc = getAcc(); if (!acc) throw new Error('还没登录');
-        showAccountCardImage(acc.user.account, pw, acc.user.serial || 0, acc.user.name || '');
+        var lvNow = levelOf(acc.user.xp);
+        showAccountCardImage(acc.user.account, pw, acc.user.serial || 0, acc.user.name || '',
+          'Lv.' + (acc.user.level || lvNow.cur.level) + ' ' + (acc.user.levelName || lvNow.cur.name));
         saveAccountCardImage();
         setMsg('#acc-card-msg', '已生成并开始保存（也可以在弹窗里再点保存图片）');
       } catch (e) { setMsg('#acc-card-msg', e.message, true); }
@@ -694,6 +800,7 @@
   }
 
   function init() {
+    initThemeUi();
     bind();
     render();
     renderMePlays();
