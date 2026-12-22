@@ -1,9 +1,13 @@
 package com.chaowuanqing.screeningo;
 
+import android.Manifest;
 import android.app.Activity;
 import android.content.Context;
 import android.content.Intent;
+import android.content.SharedPreferences;
+import android.content.pm.PackageManager;
 import android.graphics.Rect;
+import android.os.Build;
 import android.media.projection.MediaProjectionManager;
 import android.net.Uri;
 import android.provider.Settings;
@@ -1605,5 +1609,60 @@ public class ScreenLingoPlugin extends Plugin {
         JSObject ok = new JSObject();
         ok.put("ok", true);
         call.resolve(ok);
+    }
+
+    /** 消息通知：保存账号 token/开关，并启动/停止后台轮询服务（不打开 App 也能收提醒） */
+    @PluginMethod
+    public void setNotifySettings(PluginCall call) {
+        try {
+            Context ctx = getContext();
+            SharedPreferences sp = ctx.getSharedPreferences("sz_notify", Context.MODE_PRIVATE);
+            SharedPreferences.Editor ed = sp.edit();
+            String token = call.getString("token", "");
+            if (token == null) token = "";
+            boolean enabled = Boolean.TRUE.equals(call.getBoolean("enabled", false)) && !token.isEmpty();
+            ed.putString("token", token);
+            ed.putBoolean("enabled", enabled);
+            ed.putBoolean("reply", Boolean.TRUE.equals(call.getBoolean("reply", true)));
+            ed.putBoolean("friend", Boolean.TRUE.equals(call.getBoolean("friend", true)));
+            ed.putBoolean("audit", Boolean.TRUE.equals(call.getBoolean("audit", true)));
+            ed.putBoolean("fg", true);
+            String base = call.getString("base", "https://suizhi-relay.pages.dev");
+            if (base != null && !base.isEmpty()) ed.putString("base", base);
+            ed.apply();
+            if (enabled) {
+                if (Build.VERSION.SDK_INT >= 33) {
+                    if (ContextCompat.checkSelfPermission(ctx, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+                        Activity act = getActivity();
+                        if (act != null) act.requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, 8811);
+                    }
+                }
+                Intent i = new Intent(ctx, NotifyService.class);
+                ContextCompat.startForegroundService(ctx, i);
+            } else {
+                ctx.stopService(new Intent(ctx, NotifyService.class));
+            }
+            JSObject ok = new JSObject();
+            ok.put("ok", true);
+            call.resolve(ok);
+        } catch (Throwable e) {
+            call.reject(String.valueOf(e.getMessage() == null ? e : e.getMessage()));
+        }
+    }
+
+    @Override
+    protected void handleOnResume() {
+        try {
+            getContext().getSharedPreferences("sz_notify", Context.MODE_PRIVATE).edit().putBoolean("fg", true).apply();
+        } catch (Throwable ignored) {}
+        super.handleOnResume();
+    }
+
+    @Override
+    protected void handleOnPause() {
+        try {
+            getContext().getSharedPreferences("sz_notify", Context.MODE_PRIVATE).edit().putBoolean("fg", false).apply();
+        } catch (Throwable ignored) {}
+        super.handleOnPause();
     }
 }

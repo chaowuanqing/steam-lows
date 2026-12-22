@@ -102,6 +102,9 @@
     if (state.incoming.length) parts.push('新申请 ' + state.incoming.length);
     if (state.unread) parts.push('未读消息 ' + state.unread);
     el.textContent = parts.length ? '· ' + parts.join(' · ') : '';
+    var fb = $('#fr-forum-badge');
+    var total = state.incoming.length + state.unread;
+    if (fb) { fb.textContent = total > 0 ? String(total) : ''; fb.hidden = total <= 0; }
   }
   function messageHTML(m) {
     return '<div class="fr-msg-row' + (m.mine ? ' me' : '') + '"><div class="fr-bubble">' +
@@ -287,5 +290,19 @@
   window.szFriendsShow = function () {
     if (state.chat) { pullMessages(); return; }
     reload();
+  };
+  window.szFriendsOpenChat = async function (serial) {
+    serial = Number(serial) || 0;
+    if (!serial) return;
+    if (!getAcc()) { renderList(); return; }
+    state.tab = 'friends';
+    await reload();
+    if (state.friends.some(function (u) { return u.serial === serial; })) {
+      openChat(serial);
+    } else {
+      state.chat = null;
+      renderList();
+      setMsg('你们还不是好友（或者好友已被删除）', true);
+    }
   };
 })();

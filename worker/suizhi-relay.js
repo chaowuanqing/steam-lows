@@ -775,6 +775,22 @@ async function awardXp(env, userId, kind, amount) {
     return Number((r && r.meta && r.meta.changes) || 0) > 0;
   } catch (e) { return false; }
 }
+// 通知：写进 notifications 表，App 前台轮询/安卓后台服务/网页通知都靠它
+async function notifyUser(env, userId, type, title, body, link, actorId) {
+  try {
+    if (!userId || (actorId && Number(userId) === Number(actorId))) return;
+    await env.DB.prepare(
+      'INSERT INTO notifications (user_id,type,title,body,link,actor_id,read_at,created_at) VALUES (?,?,?,?,?,?,0,?)'
+    ).bind(Number(userId), String(type || ''), String(title || '').slice(0, 80), String(body || '').slice(0, 200), String(link || '').slice(0, 80), Number(actorId || 0), Date.now()).run();
+  } catch (e) {}
+}
+async function notifyMods(env, type, title, body, link, actorId) {
+  try {
+    const r = await env.DB.prepare("SELECT id FROM users WHERE role IN ('mod','owner')").all();
+    for (const u of (r.results || [])) await notifyUser(env, u.id, type, title, body, link, actorId);
+  } catch (e) {}
+}
+function shortText(s, n) { return String(s || '').replace(/\s+/g, ' ').trim().slice(0, n || 60); }
 // 头像不再以 base64 塞进每个 JSON 响应（帖子列表/详情/me 会涨到几 MB）：
 // 统一改成短 URL，浏览器按 URL 里的版本号长期缓存，图片请求才由 worker 读出二进制
 const RELAY_BASE = 'https://suizhi-relay.pages.dev';
@@ -991,6 +1007,11 @@ async function handleAuth(request, env, p) {
       await env.DB.prepare('DELETE FROM forum_replies WHERE user_id=?').bind(me.id).run();
       await env.DB.prepare('DELETE FROM forum_posts WHERE user_id=?').bind(me.id).run();
       await env.DB.prepare('DELETE FROM forum_reports WHERE reporter_id=?').bind(me.id).run();
+      try {
+        await env.DB.prepare('DELETE FROM friend_messages WHERE from_id=? OR to_id=?').bind(me.id, me.id).run();
+        await env.DB.prepare('DELETE FROM friend_requests WHERE from_id=? OR to_id=?').bind(me.id, me.id).run();
+        await env.DB.prepare('DELETE FROM notifications WHERE user_id=? OR actor_id=?').bind(me.id, me.id).run();
+      } catch (e) {}
       await env.DB.prepare('DELETE FROM users WHERE id=?').bind(me.id).run();
       return authJson({ ok: true, message: '账号已注销' });
     }
@@ -1031,6 +1052,7 @@ async function handleAuth(request, env, p) {
       // 昵称里的链接/数字/引流词不再直接拒绝，只交给管理员人工审核（避免正常昵称被误拦）
       await env.DB.prepare('UPDATE users SET pending_name=? WHERE id=?').bind(name, me.id).run();
       me.pending_name = name;
+      await notifyMods(env, 'review', '有新的待审核昵称', (me.name || ('用户 #' + me.id)) + ' → ' + name, 'admin', me.id);
       return authJson({ ok: true, pending: true, user: publicUser(me), message: '昵称已提交审核，通过后生效' });
     }
 
@@ -1050,6 +1072,7 @@ async function handleAuth(request, env, p) {
       // 头像也要审核：先存 avatar_pending，管理员通过后才替换展示头像
       await env.DB.prepare('UPDATE users SET avatar_pending=? WHERE id=?').bind(avatar, me.id).run();
       me.avatar_pending = '1';
+      await notifyMods(env, 'review', '有新的待审核头像', (me.name || ('用户 #' + me.id)) + ' 提交了新头像', 'admin', me.id);
       return authJson({ ok: true, pending: true, user: publicUser(me), message: '头像已提交审核，通过后显示' });
     }
 
@@ -1415,6 +1438,9 @@ async function handleForum(request, env, p) {
       // 发帖 +5 丝线（每天一次）
       const gainedXp = (await awardXp(env, me.id, 'post', 5)) ? 5 : 0;
       if (gainedXp) me.xp = Number(me.xp || 0) + gainedXp;
+      if (status === 'pending') {
+        await notifyMods(env, 'review', '有新的待审核帖子', (me.name || ('用户 #' + me.id)) + '：' + shortText(title, 60), 'admin', me.id);
+      }
       return authJson({ ok: true, id: r.meta && r.meta.last_row_id, status, modFlags, message: msg, xpGained: gainedXp, xp: Number(me.xp || 0) });
     }
 
@@ -1433,7 +1459,7 @@ async function handleForum(request, env, p) {
       if (media.filter((m) => m.type === 'video').length > 1) return authJson({ error: '一个回复最多 1 个视频' }, 400);
       // 回复某一条回复（楼中楼）：记录被回复的回复 id + 当时昵称/内容摘录
       const replyToId = parseInt(b.replyTo || 0, 10) || 0;
-      let replyToName = '', replyToSnippet = '';
+      let replyToName = '', replyToSnippet = '', replyToUserId = 0;
       if (replyToId) {
         const tr = await env.DB.prepare(
           'SELECT r.id, r.post_id, r.content, r.status, r.user_id, u.name AS author_name FROM forum_replies r JOIN users u ON u.id=r.user_id WHERE r.id=?'
@@ -1441,6 +1467,7 @@ async function handleForum(request, env, p) {
         if (!tr || tr.post_id !== postId || tr.status === 'deleted') return authJson({ error: '要回复的那条回复不存在或已删除' }, 404);
         replyToName = tr.author_name || ('用户 #' + tr.user_id);
         replyToSnippet = String(tr.content || '').replace(/\s+/g, ' ').trim().slice(0, 80);
+        replyToUserId = tr.user_id;
       }
       const mod = await forumModerate(env, content);
       if (mod.block) return authJson({ error: mod.block }, 400);
@@ -1457,6 +1484,19 @@ async function handleForum(request, env, p) {
       // 回复 +3 丝线（每天一次）
       const gainedXp = (await awardXp(env, me.id, 'reply', 3)) ? 3 : 0;
       if (gainedXp) me.xp = Number(me.xp || 0) + gainedXp;
+      const actorLabel = me.name || ('用户 #' + me.id);
+      const excerpt = content ? shortText(content, 80) : '[图片/视频]';
+      if (status === 'published') {
+        // 帖子回复/回复的回复提醒（同一个人只发一条）
+        const recips = {};
+        if (post.user_id && post.user_id !== me.id) recips[post.user_id] = '有人回复了你的帖子';
+        if (replyToUserId && replyToUserId !== me.id) recips[replyToUserId] = '有人回复了你的回复';
+        for (const rid of Object.keys(recips)) {
+          await notifyUser(env, rid, 'reply', recips[rid], actorLabel + '：' + excerpt, 'forum:' + postId, me.id);
+        }
+      } else if (status === 'pending') {
+        await notifyMods(env, 'review', '有新的待审核回复', actorLabel + '：' + excerpt, 'admin', me.id);
+      }
       return authJson({ ok: true, id: r.meta && r.meta.last_row_id, status, modFlags, message: msg, xpGained: gainedXp, xp: Number(me.xp || 0) });
     }
 
@@ -1496,6 +1536,9 @@ async function handleForum(request, env, p) {
         await env.DB.prepare('UPDATE ' + table + " SET status='hidden' WHERE id=?").bind(id).run();
         hidden = true;
         await forumLog(env, 0, 'auto_hide', tt, id, '举报达到 ' + n + ' 条，自动隐藏待人工审核');
+        const pid = tt === 'reply' ? row.post_id : id;
+        await notifyUser(env, row.user_id, 'audit', '你的' + (tt === 'reply' ? '回复' : '帖子') + '因被举报已暂时隐藏', '等待管理员审核，没问题会恢复显示', 'forum:' + pid, me.id);
+        await notifyMods(env, 'review', '有内容被举报自动隐藏', (tt === 'reply' ? '回复 #' + id : '帖子 #' + id) + ' 被 ' + n + ' 个用户举报，已自动隐藏待审核', 'admin', me.id);
       }
       return authJson({ ok: true, reports: n, hidden, threshold: FORUM_REPORT_THRESHOLD, message: hidden ? '已收到举报，内容已暂时隐藏等待审核' : '已收到举报' });
     }
@@ -1591,6 +1634,10 @@ async function handleForum(request, env, p) {
         } else return authJson({ error: '未知操作' }, 400);
         await forumLog(env, me.id, action, tt, id, msg);
         await forumLog(env, 0, 'notice', 'user', target.id, msg);
+        const auditTitle = (tt === 'name' ? '昵称' : '头像') + (action === 'approve' ? '已通过审核' : '审核未通过');
+        await notifyUser(env, target.id, 'audit', auditTitle,
+          action === 'approve' ? '你的' + (tt === 'name' ? '昵称' : '头像') + '已经通过审核，现在生效了' : '你的' + (tt === 'name' ? '昵称申请' : '头像申请') + '被驳回，可以重新提交',
+          'me', me.id);
         return authJson({ ok: true, message: msg });
       }
       const table = tt === 'reply' ? 'forum_replies' : 'forum_posts';
@@ -1604,6 +1651,27 @@ async function handleForum(request, env, p) {
       else return authJson({ error: '未知操作' }, 400);
       if (['approve', 'hide', 'delete', 'restore'].includes(action)) {
         await env.DB.prepare("UPDATE forum_reports SET status='resolved' WHERE target_type=? AND target_id=? AND status='open'").bind(tt, id).run();
+      }
+      if (['approve', 'restore', 'hide', 'delete'].includes(action)) {
+        const isPost = tt === 'post';
+        const label = isPost ? '帖子' : '回复';
+        const title = (action === 'approve' || action === 'restore') ? '你的' + label + '已通过审核' : (action === 'hide' ? '你的' + label + '被隐藏' : '你的' + label + '被删除');
+        const body = isPost ? shortText(row.title, 60) : (shortText(row.content, 60) || '[图片/视频]');
+        const pid = isPost ? id : row.post_id;
+        await notifyUser(env, row.user_id, 'audit', title, body, 'forum:' + pid, me.id);
+        if ((action === 'approve' || action === 'restore') && tt === 'reply') {
+          // 回复通过审核后，提醒帖子作者/被回复的人
+          const postRow = await env.DB.prepare('SELECT user_id FROM forum_posts WHERE id=?').bind(row.post_id).first();
+          const recips = {};
+          if (postRow && postRow.user_id && postRow.user_id !== row.user_id) recips[postRow.user_id] = '有人回复了你的帖子';
+          if (row.reply_to_id) {
+            const tr = await env.DB.prepare('SELECT user_id FROM forum_replies WHERE id=?').bind(row.reply_to_id).first();
+            if (tr && tr.user_id && tr.user_id !== row.user_id) recips[tr.user_id] = '有人回复了你的回复';
+          }
+          for (const rid of Object.keys(recips)) {
+            await notifyUser(env, rid, 'reply', recips[rid], shortText(row.content, 60) || '[图片/视频]', 'forum:' + row.post_id, row.user_id);
+          }
+        }
       }
       await forumLog(env, me.id, action, tt, id, String(b.reason || '').slice(0, 200));
       return authJson({ ok: true, message: '已处理' });
@@ -1707,6 +1775,56 @@ async function handleForum(request, env, p) {
   return authJson({ error: '接口不存在' }, 404);
 }
 
+// ================= 通知（/api/notifications） =================
+async function handleNotifications(request, env, p) {
+  if (p.indexOf('/api/notifications') !== 0) return null;
+  if (!env.DB) return authJson({ error: '数据库还没绑定' }, 503);
+  const method = request.method.toUpperCase();
+  try {
+    const me = await authUser(request, env);
+    if (!me) return authJson({ error: '请先登录' }, 401);
+    if (p === '/api/notifications' && method === 'GET') {
+      const vu = new URL(request.url);
+      const after = parseInt(vu.searchParams.get('after') || '0', 10) || 0;
+      const limit = Math.min(100, Math.max(1, parseInt(vu.searchParams.get('limit') || '50', 10) || 50));
+      let rows;
+      if (after > 0) {
+        rows = await env.DB.prepare('SELECT * FROM notifications WHERE user_id=? AND id>? ORDER BY id ASC LIMIT ?')
+          .bind(me.id, after, limit).all();
+      } else {
+        rows = await env.DB.prepare(
+          'SELECT * FROM (SELECT * FROM notifications WHERE user_id=? ORDER BY id DESC LIMIT ?) ORDER BY id ASC'
+        ).bind(me.id, limit).all();
+      }
+      const unread = await env.DB.prepare('SELECT COUNT(*) AS n FROM notifications WHERE user_id=? AND read_at=0').bind(me.id).first();
+      const items = (rows.results || []).map((x) => ({
+        id: x.id, type: x.type, title: x.title || '', body: x.body || '', link: x.link || '',
+        at: x.created_at, read: !!x.read_at,
+      }));
+      return authJson({ ok: true, items, unread: Number((unread && unread.n) || 0), lastId: items.length ? items[items.length - 1].id : after });
+    }
+    if (p === '/api/notifications/read' && method === 'POST') {
+      const b = await readJsonBody(request) || {};
+      const now = Date.now();
+      if (b.all) {
+        await env.DB.prepare('UPDATE notifications SET read_at=? WHERE user_id=? AND read_at=0').bind(now, me.id).run();
+      } else if (Array.isArray(b.ids) && b.ids.length) {
+        const ids = b.ids.map((x) => parseInt(x, 10) || 0).filter(Boolean).slice(0, 100);
+        if (ids.length) {
+          await env.DB.prepare('UPDATE notifications SET read_at=? WHERE user_id=? AND read_at=0 AND id IN (' + ids.map(() => '?').join(',') + ')')
+            .bind(now, me.id, ...ids).run();
+        }
+      } else if (b.id) {
+        await env.DB.prepare('UPDATE notifications SET read_at=? WHERE user_id=? AND id=? AND read_at=0').bind(now, me.id, parseInt(b.id, 10) || 0).run();
+      }
+      return authJson({ ok: true });
+    }
+  } catch (e) {
+    return authJson({ error: '服务器出错：' + String(e && e.message || e) }, 500);
+  }
+  return authJson({ error: '接口不存在' }, 404);
+}
+
 // ================= 好友 + 私聊（/api/friends/*） =================
 function friendProfile(u) {
   const lv = xpLevelInfo(u.xp);
@@ -1780,6 +1898,7 @@ async function handleFriends(request, env, p) {
       if (ex && ex.from_id === me.id && ex.status === 'pending') return authJson({ ok: true, status: 'pending', message: '已经申请过了，等对方同意' });
       if (ex && ex.to_id === me.id && ex.status === 'pending') {
         await env.DB.prepare("UPDATE friend_requests SET status='accepted', updated_at=? WHERE id=?").bind(Date.now(), ex.id).run();
+        await notifyUser(env, serial, 'friend_req', '好友申请已通过', (me.name || ('用户 #' + me.id)) + ' 也向你申请过，你们已成为好友', 'friends:' + me.id, me.id);
         return authJson({ ok: true, status: 'accepted', message: '对方也向你发过申请，已自动成为好友' });
       }
       // 清除旧记录（被拒/取消），避免唯一约束冲突
@@ -1788,6 +1907,7 @@ async function handleFriends(request, env, p) {
       const now = Date.now();
       await env.DB.prepare("INSERT INTO friend_requests (from_id,to_id,status,created_at,updated_at) VALUES (?,?,'pending',?,?)")
         .bind(me.id, serial, now, now).run();
+      await notifyUser(env, serial, 'friend_req', '新的好友申请', (me.name || ('用户 #' + me.id)) + ' 申请加你为好友', 'friends:' + me.id, me.id);
       return authJson({ ok: true, status: 'pending', message: '好友申请已发出，等对方同意' });
     }
 
@@ -1800,6 +1920,7 @@ async function handleFriends(request, env, p) {
       else if (serial) req = await env.DB.prepare("SELECT * FROM friend_requests WHERE from_id=? AND to_id=? AND status='pending'").bind(serial, me.id).first();
       if (!req) return authJson({ error: '没有这条好友申请' }, 404);
       await env.DB.prepare("UPDATE friend_requests SET status='accepted', updated_at=? WHERE id=?").bind(Date.now(), req.id).run();
+      await notifyUser(env, req.from_id, 'friend_req', '好友申请已通过', (me.name || ('用户 #' + me.id)) + ' 同意了你的好友申请', 'friends:' + me.id, me.id);
       return authJson({ ok: true, message: '已同意好友申请' });
     }
 
@@ -1868,6 +1989,7 @@ async function handleFriends(request, env, p) {
       const now = Date.now();
       const r = await env.DB.prepare('INSERT INTO friend_messages (from_id,to_id,content,read_at,created_at) VALUES (?,?,?,0,?)')
         .bind(me.id, serial, content, now).run();
+      await notifyUser(env, serial, 'friend_msg', '好友消息', (me.name || ('用户 #' + me.id)) + '：' + shortText(content, 80), 'friends:' + me.id, me.id);
       return authJson({
         ok: true,
         message: { id: r.meta && r.meta.last_row_id, from: me.id, mine: true, content, at: now, read: false },
@@ -1887,6 +2009,8 @@ export default {
     if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: CORS });
     const authRes = await handleAuth(request, env, p);
     if (authRes) return authRes;
+    const notifyRes = await handleNotifications(request, env, p);
+    if (notifyRes) return notifyRes;
     const friendsRes = await handleFriends(request, env, p);
     if (friendsRes) return friendsRes;
     const forumRes = await handleForum(request, env, p);

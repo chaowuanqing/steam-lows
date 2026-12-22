@@ -27,22 +27,81 @@
     return { cur: LEVELS[idx], next: LEVELS[idx + 1] || null, xp: xp, idx: idx };
   }
 
-  // ---------- 主题色 ----------
+  // ---------- 主题色（整站配色：背景/卡片/边框/文字/强调都用同一个色相） ----------
   var THEME_KEY = 'steam-lows.themeColor';
+  var THEME_PAL_KEY = 'steam-lows.themePalette';
+  function rgbToHsl(r, g, b) {
+    r /= 255; g /= 255; b /= 255;
+    var max = Math.max(r, g, b), min = Math.min(r, g, b), h = 0, s = 0, l = (max + min) / 2;
+    var d = max - min;
+    if (d) {
+      s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
+      if (max === r) h = (g - b) / d + (g < b ? 6 : 0);
+      else if (max === g) h = (b - r) / d + 2;
+      else h = (r - g) / d + 4;
+      h /= 6;
+    }
+    return [h, s, l];
+  }
+  function hslToRgb(h, s, l) {
+    h = ((h % 1) + 1) % 1; s = Math.max(0, Math.min(1, s)); l = Math.max(0, Math.min(1, l));
+    if (!s) { var c = Math.round(l * 255); return [c, c, c]; }
+    function hue2rgb(p, q, t) {
+      t = ((t % 1) + 1) % 1;
+      if (t < 1 / 6) return p + (q - p) * 6 * t;
+      if (t < 1 / 2) return q;
+      if (t < 2 / 3) return p + (q - p) * (2 / 3 - t) * 6;
+      return p;
+    }
+    var q = l < 0.5 ? l * (1 + s) : l + s - l * s, p = 2 * l - q;
+    return [Math.round(hue2rgb(p, q, h + 1 / 3) * 255), Math.round(hue2rgb(p, q, h) * 255), Math.round(hue2rgb(p, q, h - 1 / 3) * 255)];
+  }
+  function hslHex(h, s, l) {
+    var c = hslToRgb(h, s, l);
+    return '#' + c.map(function (v) { return v.toString(16).padStart(2, '0'); }).join('');
+  }
+  function hslRgbStr(h, s, l) {
+    var c = hslToRgb(h, s, l);
+    return c[0] + ',' + c[1] + ',' + c[2];
+  }
+  function buildThemePalette(color) {
+    var n = parseInt(color.slice(1), 16), r = (n >> 16) & 255, g = (n >> 8) & 255, b = n & 255;
+    var hsl = rgbToHsl(r, g, b), h = hsl[0], s = hsl[1], l = hsl[2];
+    // 背景/卡片按所选颜色的色相染成深色系；饱和度按选中颜色的浓度给，灰/白也会保持中性深色
+    var bgS = Math.min(0.52, 0.10 + s * 0.42);
+    var txtS = Math.min(0.28, s * 0.28);
+    var accentLum = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
+    var deepL = Math.max(0.20, Math.min(0.42, l * 0.52));
+    var pal = {
+      '--bg': hslHex(h, bgS, 0.055),
+      '--bg-soft': hslHex(h, bgS * 0.95, 0.085),
+      '--input-bg': hslHex(h, bgS * 0.9, 0.072),
+      '--card': hslHex(h, bgS * 0.88, 0.115),
+      '--card-2': hslHex(h, bgS * 0.85, 0.155),
+      '--line': hslHex(h, Math.min(0.5, bgS * 0.85 + 0.04), 0.24),
+      '--text': hslHex(h, txtS, 0.93),
+      '--muted': hslHex(h, txtS * 0.8, 0.63),
+      '--dim': hslHex(h, txtS * 0.8, 0.48),
+      '--bg-rgb': hslRgbStr(h, bgS, 0.055),
+      '--accent': color,
+      '--accent-2': color,
+      '--accent-deep': hslHex(h, Math.min(1, Math.max(0.25, s)), deepL),
+      '--accent-rgb': r + ',' + g + ',' + b,
+      '--accent-fg': accentLum > 0.62 ? '#08131d' : '#ffffff',
+    };
+    return pal;
+  }
   function applyThemeColor(color, save) {
     color = String(color || '').trim();
     if (!/^#[0-9a-fA-F]{6}$/.test(color)) return false;
     color = color.toLowerCase();
-    var n = parseInt(color.slice(1), 16), r = (n >> 16) & 255, g = (n >> 8) & 255, b = n & 255;
-    function sh(v, f) { v = Math.max(0, Math.min(255, Math.round(v + f))); return v.toString(16).padStart(2, '0'); }
+    var pal = buildThemePalette(color);
     var st = document.documentElement.style;
-    st.setProperty('--accent', color);
-    st.setProperty('--accent-2', color);
-    st.setProperty('--accent-deep', '#' + sh(r, -55) + sh(g, -55) + sh(b, -55));
-    st.setProperty('--accent-rgb', r + ',' + g + ',' + b);
-    var light = (0.299 * r + 0.587 * g + 0.114 * b) / 255 > 0.62;
-    st.setProperty('--accent-fg', light ? '#08131d' : '#ffffff');
-    if (save) { try { localStorage.setItem(THEME_KEY, color); } catch (e) {} }
+    Object.keys(pal).forEach(function (k) { st.setProperty(k, pal[k]); });
+    try {
+      localStorage.setItem(THEME_PAL_KEY, JSON.stringify(pal));
+      if (save) localStorage.setItem(THEME_KEY, color);
+    } catch (e) {}
     Array.prototype.forEach.call(document.querySelectorAll('.theme-swatch'), function (b) {
       b.classList.toggle('active', String(b.getAttribute('data-theme')).toLowerCase() === color);
     });
@@ -85,6 +144,7 @@
     if (window.szGalReload) { try { window.szGalReload(); } catch (e) {} }
     renderMePlays();
     if (window.szFriendsShow) { try { window.szFriendsShow(); } catch (e) {} }
+    if (window.szNotifyRefresh) { try { window.szNotifyRefresh(); } catch (e) {} }
   }
 
   function setMsg(sel, text, warn) {
@@ -276,8 +336,10 @@
     if (!cv || !img) return null;
     var W = cv.width, H = cv.height;
     var rot = ((cropState.rotate % 360) + 360) % 360;
-    var rw = (rot % 180) ? img.height : img.width;
-    var rh = (rot % 180) ? img.width : img.height;
+    var rad = rot * Math.PI / 180;
+    var ca = Math.abs(Math.cos(rad)), sa = Math.abs(Math.sin(rad));
+    var rw = img.width * ca + img.height * sa;
+    var rh = img.width * sa + img.height * ca;
     var base = Math.max(W / rw, H / rh);
     var scale = base * cropState.zoom;
     return { cv: cv, W: W, H: H, rot: rot, rw: rw, rh: rh, scale: scale, dw: rw * scale, dh: rh * scale };
@@ -294,6 +356,7 @@
     x.drawImage(img, -img.width * m.scale / 2, -img.height * m.scale / 2, img.width * m.scale, img.height * m.scale);
     x.restore();
     var d = $('#acc-crop-deg'); if (d) d.textContent = m.rot + '°';
+    var rs = $('#acc-crop-rot'); if (rs) rs.value = String(m.rot);
   }
   function clampCrop() {
     var m = cropMetrics();
@@ -311,6 +374,7 @@
         cropState = { img: img, zoom: 1, ox: 0, oy: 0, rotate: 0, dragging: false, lastX: 0, lastY: 0 };
         var m = $('#acc-avatar-crop'); if (m) m.hidden = false;
         var z = $('#acc-crop-zoom'); if (z) z.value = '1';
+        var rs = $('#acc-crop-rot'); if (rs) rs.value = '0';
         var d = $('#acc-crop-deg'); if (d) d.textContent = '0°';
         setMsg('#acc-crop-msg', '');
         drawCrop();
@@ -327,6 +391,12 @@
     cropState.ox = 0; cropState.oy = 0;
     clampCrop(); drawCrop();
   }
+  function setCropAngle(deg) {
+    if (!cropState.img) return;
+    cropState.rotate = ((Number(deg || 0) % 360) + 360) % 360;
+    cropState.ox = 0; cropState.oy = 0;
+    clampCrop(); drawCrop();
+  }
   function closeCrop() {
     var m = $('#acc-avatar-crop'); if (m) m.hidden = true;
     cropState.img = null;
@@ -339,34 +409,36 @@
     var c = document.createElement('canvas');
     c.width = W; c.height = H;
     var x = c.getContext('2d');
+    var cssVar = function (nm, fb) { try { return getComputedStyle(document.documentElement).getPropertyValue(nm).trim() || fb; } catch (e) { return fb; } };
+    var tBg = cssVar('--bg', '#0b1220'), tCard = cssVar('--card', '#102033'), tCard2 = cssVar('--card-2', '#14283d');
+    var tAccent = cssVar('--accent', '#66c0f4'), tAccRgb = cssVar('--accent-rgb', '102,192,244');
+    var tText = cssVar('--text', '#e6edf5'), tMuted = cssVar('--muted', '#8b9bb0'), tDim = cssVar('--dim', '#66788d');
     var g = x.createLinearGradient(0, 0, W, H);
-    g.addColorStop(0, '#0b1220'); g.addColorStop(0.55, '#102033'); g.addColorStop(1, '#14283d');
+    g.addColorStop(0, tBg); g.addColorStop(0.55, tCard); g.addColorStop(1, tCard2);
     x.fillStyle = g; x.fillRect(0, 0, W, H);
-    x.fillStyle = 'rgba(102,192,244,.10)'; x.beginPath(); x.arc(790, 70, 190, 0, Math.PI * 2); x.fill();
+    x.fillStyle = 'rgba(' + tAccRgb + ',.10)'; x.beginPath(); x.arc(790, 70, 190, 0, Math.PI * 2); x.fill();
     x.fillStyle = 'rgba(164,208,7,.07)'; x.beginPath(); x.arc(90, 520, 210, 0, Math.PI * 2); x.fill();
-    x.fillStyle = 'rgba(102,192,244,.5)'; x.fillRect(56, 130, W - 112, 2);
-    x.fillStyle = '#e6edf5'; x.font = 'bold 34px "Microsoft YaHei", "PingFang SC", sans-serif';
+    x.fillStyle = 'rgba(' + tAccRgb + ',.5)'; x.fillRect(56, 130, W - 112, 2);
+    x.fillStyle = tText; x.font = 'bold 34px "Microsoft YaHei", "PingFang SC", sans-serif';
     x.fillText('穗织工坊 · 账号卡', 56, 86);
-    x.fillStyle = '#8b9bb0'; x.font = '18px "Microsoft YaHei", "PingFang SC", sans-serif';
+    x.fillStyle = tMuted; x.font = '18px "Microsoft YaHei", "PingFang SC", sans-serif';
     x.fillText('注册时生成，请保存这张图片', 56, 118);
-    x.fillStyle = '#8b9bb0'; x.font = '18px "Microsoft YaHei", sans-serif'; x.fillText('账号', 56, 190);
-    x.fillStyle = '#66c0f4'; x.font = 'bold 50px Consolas, "Microsoft YaHei", monospace'; x.fillText(String(account), 56, 244);
-    x.fillStyle = '#8b9bb0'; x.font = '18px "Microsoft YaHei", sans-serif'; x.fillText('密码', 56, 316);
-    x.fillStyle = '#e6edf5'; x.font = 'bold 50px Consolas, "Microsoft YaHei", monospace'; x.fillText(String(password), 56, 370);
-    x.fillStyle = '#8b9bb0'; x.font = '18px "Microsoft YaHei", sans-serif'; x.fillText('编号', 640, 190);
+    x.fillStyle = tMuted; x.font = '18px "Microsoft YaHei", sans-serif'; x.fillText('账号', 56, 190);
+    x.fillStyle = tAccent; x.font = 'bold 50px Consolas, "Microsoft YaHei", monospace'; x.fillText(String(account), 56, 244);
+    x.fillStyle = tMuted; x.font = '18px "Microsoft YaHei", sans-serif'; x.fillText('密码', 56, 316);
+    x.fillStyle = tText; x.font = 'bold 50px Consolas, "Microsoft YaHei", monospace'; x.fillText(String(password), 56, 370);
+    x.fillStyle = tMuted; x.font = '18px "Microsoft YaHei", sans-serif'; x.fillText('编号', 640, 190);
     x.fillStyle = '#ffd479'; x.font = 'bold 34px "Microsoft YaHei", sans-serif'; x.fillText('#' + serial, 640, 236);
     if (levelLabel) {
       var lvW = x.measureText('#' + serial).width;
-      var themeAccent = '#66c0f4';
-      try { themeAccent = getComputedStyle(document.documentElement).getPropertyValue('--accent').trim() || themeAccent; } catch (e) {}
-      x.fillStyle = themeAccent; x.font = 'bold 19px "Microsoft YaHei", sans-serif';
+      x.fillStyle = tAccent; x.font = 'bold 19px "Microsoft YaHei", sans-serif';
       x.fillText(levelLabel, 640 + lvW + 8, 236);
     }
-    x.fillStyle = '#8b9bb0'; x.font = '17px "Microsoft YaHei", sans-serif';
+    x.fillStyle = tMuted; x.font = '17px "Microsoft YaHei", sans-serif';
     x.fillText('昵称：' + (name || '（未设置）'), 56, 424);
-    x.fillStyle = '#8b9bb0'; x.font = '17px "Microsoft YaHei", sans-serif';
+    x.fillStyle = tMuted; x.font = '17px "Microsoft YaHei", sans-serif';
     x.fillText('请妥善保存：忘记密码没法用邮箱找回，登录后可用原密码修改。', 56, 462);
-    x.fillStyle = '#66788d'; x.font = '15px "Microsoft YaHei", sans-serif';
+    x.fillStyle = tDim; x.font = '15px "Microsoft YaHei", sans-serif';
     x.fillText('穗织工坊 · ' + new Date().toLocaleDateString(), 56, 505);
     return c.toDataURL('image/png');
   }
@@ -570,9 +642,13 @@
       cropState.zoom = Number(cropZoom.value) || 1; clampCrop(); drawCrop();
     });
     var cropRotL = $('#acc-crop-rot-l');
-    if (cropRotL) cropRotL.addEventListener('click', function () { rotateCrop(-90); });
+    if (cropRotL) cropRotL.addEventListener('click', function () { rotateCrop(-15); });
     var cropRotR = $('#acc-crop-rot-r');
-    if (cropRotR) cropRotR.addEventListener('click', function () { rotateCrop(90); });
+    if (cropRotR) cropRotR.addEventListener('click', function () { rotateCrop(15); });
+    var cropRotReset = $('#acc-crop-rot-reset');
+    if (cropRotReset) cropRotReset.addEventListener('click', function () { setCropAngle(0); });
+    var cropRotSlider = $('#acc-crop-rot');
+    if (cropRotSlider) cropRotSlider.addEventListener('input', function () { setCropAngle(cropRotSlider.value); });
     var cropCanvas = $('#acc-crop-canvas');
     if (cropCanvas) {
       cropCanvas.addEventListener('pointerdown', function (e) {

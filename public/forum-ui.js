@@ -119,15 +119,22 @@
     var top = $('#forum-top');
     if (!top) return;
     var detail = state.view === 'detail';
+    var friendsView = state.view === 'friends';
     top.hidden = detail;
     var notice = $('#forum-notice');
     if (notice) notice.hidden = detail;
+    // 好友面板（从「我的」挪到论坛里）
+    var fp = $('#forum-friends-panel');
+    if (fp) fp.hidden = !friendsView;
+    var fbody = $('#forum-body');
+    if (fbody) fbody.hidden = friendsView;
     if (detail) return;
     var h = '<div class="forum-bar"><div class="forum-tabs">';
     CATS.forEach(function (c) {
       h += '<button class="btn ' + (state.view === 'list' && state.tab === c[0] ? 'primary' : 'ghost') + '" type="button" data-fcat="' + c[0] + '">' + c[1] + '</button>';
     });
     h += '</div><div class="forum-bar-actions">';
+    if (state.loggedIn) h += '<button class="btn ' + (friendsView ? 'primary' : 'ghost') + '" type="button" data-fact="friends">好友 <span class="forum-badge" id="fr-forum-badge" hidden></span></button>';
     if (state.loggedIn) h += '<button class="btn ghost" type="button" data-fact="profile">我的账号</button>';
     if (state.loggedIn) h += '<button class="btn ' + (state.view === 'mine' ? 'primary' : 'ghost') + '" type="button" data-fact="mine">我的发布</button>';
     h += '<button class="btn ' + (state.view === 'compose' ? 'primary' : 'ghost') + '" type="button" data-fact="compose">＋ 发帖</button>';
@@ -762,6 +769,12 @@
       }
       var act = t.getAttribute('data-fact');
       if (act === 'compose') { state.files = []; state.composeCat = 'chat'; setMsg(''); renderCompose(); return; }
+      if (act === 'friends') {
+        state.view = 'friends'; state.report = null; state.replyTo = null; setMsg('');
+        renderTop();
+        if (window.szFriendsShow) { try { window.szFriendsShow(); } catch (e) {} }
+        return;
+      }
       if (act === 'mine') { setMsg(''); renderMine(); return; }
       if (act === 'admin') { openAdmin(); return; }
       if (act === 'back') { state.view = 'list'; state.report = null; state.replyTo = null; setMsg(''); loadList(true); return; }
@@ -922,6 +935,9 @@
     var meP = loadMe();
     if (state.view === 'detail' && state.postId) {
       openDetail(state.postId, true);
+    } else if (state.view === 'friends') {
+      renderTop();
+      if (window.szFriendsShow) { try { window.szFriendsShow(); } catch (e) {} }
     } else if (state.view === 'compose') {
       meP.then(function () { if (state.view === 'compose') renderCompose(); });
     } else if (state.view === 'admin') {
@@ -934,6 +950,35 @@
       loadList(true);
     }
     return meP;
+  };
+  // 供通知/好友跳转用
+  function goForumMode() {
+    var mb = document.querySelector('.mode-btn[data-mode="forum"]');
+    if (mb && !mb.classList.contains('active')) { mb.click(); return false; }
+    return true;
+  }
+  window.szForumOpenPost = function (id) {
+    id = Number(id) || 0;
+    if (!id) return;
+    state.view = 'detail'; state.postId = id; state.post = null; state.replies = [];
+    state.report = null; state.replyTo = null; state.files = [];
+    if (!goForumMode()) return; // 切模式后 szForumShow 会按 state 打开详情
+    openDetail(id);
+  };
+  window.szForumOpenFriends = function (serial) {
+    state.view = 'friends'; state.report = null; state.replyTo = null; setMsg('');
+    if (!goForumMode()) {
+      setTimeout(function () { if (serial && window.szFriendsOpenChat) window.szFriendsOpenChat(serial); }, 450);
+      return;
+    }
+    renderTop();
+    if (window.szFriendsShow) { try { window.szFriendsShow(); } catch (e) {} }
+    if (serial) setTimeout(function () { if (window.szFriendsOpenChat) window.szFriendsOpenChat(serial); }, 450);
+  };
+  window.szForumOpenAdmin = function () {
+    state.view = 'admin';
+    if (!goForumMode()) return;
+    openAdmin();
   };
   // 版主/超管：未审核时有红点提醒（进 App 和每 60 秒刷新一次）
   try {

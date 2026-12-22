@@ -1004,8 +1004,8 @@ let brandJobs = 0;
     if (window.szAccRefresh) {
       try { window.szAccRefresh(); } catch (e) {}
     }
-    if (window.szFriendsShow) {
-      try { window.szFriendsShow(); } catch (e) {}
+    if (window.szNotifyRefresh) {
+      try { window.szNotifyRefresh(); } catch (e) {}
     }
     try {
       const c = await api('/api/config');

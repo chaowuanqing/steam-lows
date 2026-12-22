@@ -19,14 +19,22 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <script>
-/* 尽早应用主题色，避免刷新时先闪一下默认蓝色 */
+/* 尽早应用主题色（整站配色），避免刷新时先闪一下默认蓝色 */
 (function () {
   try {
+    var d = document.documentElement.style;
+    var pal = null;
+    try { pal = JSON.parse(localStorage.getItem('steam-lows.themePalette') || 'null'); } catch (e) {}
+    if (pal && typeof pal === 'object') {
+      Object.keys(pal).forEach(function (k) {
+        if (/^--[a-z0-9-]+$/i.test(k)) d.setProperty(k, String(pal[k]));
+      });
+      return;
+    }
     var c = localStorage.getItem('steam-lows.themeColor');
     if (!/^#[0-9a-fA-F]{6}$/.test(c || '')) return;
     var n = parseInt(c.slice(1), 16), r = (n >> 16) & 255, g = (n >> 8) & 255, b = n & 255;
     function sh(v, f) { v = Math.max(0, Math.min(255, v + f)); return v.toString(16).padStart(2, '0'); }
-    var d = document.documentElement.style;
     d.setProperty('--accent', c);
     d.setProperty('--accent-2', c);
     d.setProperty('--accent-deep', '#' + sh(r, -55) + sh(g, -55) + sh(b, -55));
@@ -35,7 +43,7 @@
   } catch (e) {}
 })();
 </script>
-<link rel="stylesheet" href="/style.css?v=38">
+<link rel="stylesheet" href="/style.css?v=39">
 <script>
 /* 最早加载：把 JS 报错记下来，自检面板能直接看到（排查白屏/点了没反应用） */
 (function () {
@@ -349,6 +357,18 @@
     <div id="forum-notice"></div>
     <p class="hint" id="forum-msg"></p>
     <div id="forum-body"></div>
+    <div id="forum-friends-panel" hidden>
+      <div class="me-card" id="friends-card">
+        <h3>好友 <span class="hint" id="fr-unread"></span></h3>
+        <p class="hint">通过编号申请好友（编号在「我的 → 账号」里，例如 #721）；成为好友后可以私聊。</p>
+        <div class="fr-add-row">
+          <input id="fr-add-serial" type="text" inputmode="numeric" maxlength="9" placeholder="对方编号，例如 721" autocomplete="off">
+          <button class="btn primary" id="fr-add-btn" type="button">申请好友</button>
+        </div>
+        <p class="hint" id="fr-msg"></p>
+        <div id="fr-body"><p class="hint">登录后可以使用好友功能。</p></div>
+      </div>
+    </div>
   </section>
 
   <section class="tr-page" id="me-page" hidden>
@@ -476,17 +496,6 @@
       </div>
     </div>
 
-    <div class="me-card" id="friends-card">
-      <h3>好友 <span class="hint" id="fr-unread"></span></h3>
-      <p class="hint">通过编号申请好友（编号在账号那里，例如 #721）；成为好友后可以私聊。</p>
-      <div class="fr-add-row">
-        <input id="fr-add-serial" type="text" inputmode="numeric" maxlength="9" placeholder="对方编号，例如 721" autocomplete="off">
-        <button class="btn primary" id="fr-add-btn" type="button">申请好友</button>
-      </div>
-      <p class="hint" id="fr-msg"></p>
-      <div id="fr-body"><p class="hint">登录后可以使用好友功能。</p></div>
-    </div>
-
     <div class="me-card" id="theme-card">
       <h3>主题色</h3>
       <p class="hint">点一个颜色立即生效并记住；按钮、页签、论坛标签、等级条都会跟着变色。</p>
@@ -502,6 +511,20 @@
       </div>
       <label class="field theme-custom"><span>自定义颜色</span><input type="color" id="theme-custom" value="#66c0f4"></label>
       <p class="hint" id="theme-msg"></p>
+    </div>
+
+    <div class="me-card" id="notify-card">
+      <h3>消息通知 <span class="hint" id="notify-badge"></span></h3>
+      <p class="hint">帖子被回复、好友私聊/申请、审核结果和审核待办都会提醒。手机版开启后，不打开软件也会通过系统通知提醒（需要允许通知、允许后台运行）。</p>
+      <label class="me-toggle"><input type="checkbox" id="notify-enabled"><span>开启通知总开关</span></label>
+      <div class="notify-cats">
+        <label class="me-toggle"><input type="checkbox" id="notify-reply"><span>帖子回复</span></label>
+        <label class="me-toggle"><input type="checkbox" id="notify-friend"><span>好友消息/申请</span></label>
+        <label class="me-toggle"><input type="checkbox" id="notify-audit"><span>审核结果/审核待办</span></label>
+      </div>
+      <p class="hint" id="notify-msg"></p>
+      <div class="notify-actions"><button class="btn" id="notify-all-read" type="button">全部标为已读</button></div>
+      <div class="notify-list" id="notify-list"><p class="hint">暂无通知</p></div>
     </div>
 
     <div class="me-card" id="me-plays-card">
@@ -603,10 +626,12 @@
       <h3>裁剪头像</h3>
       <div class="acc-crop-wrap"><canvas id="acc-crop-canvas" width="256" height="256"></canvas></div>
       <div class="acc-crop-rotate">
-        <button class="btn" id="acc-crop-rot-l" type="button">↺ 左转 90°</button>
-        <button class="btn" id="acc-crop-rot-r" type="button">右转 90° ↻</button>
+        <button class="btn" id="acc-crop-rot-l" type="button">↺ 15°</button>
+        <button class="btn" id="acc-crop-rot-r" type="button">15° ↻</button>
+        <button class="btn ghost" id="acc-crop-rot-reset" type="button">回正</button>
         <span class="hint" id="acc-crop-deg">0°</span>
       </div>
+      <label class="field"><span>旋转角度（可拖到任意角度）</span><input id="acc-crop-rot" type="range" min="0" max="360" step="1" value="0"></label>
       <label class="field"><span>缩放</span><input id="acc-crop-zoom" type="range" min="1" max="3" step="0.01" value="1"></label>
       <p class="hint">拖动图片调整位置、用按钮旋转；头像提交后要等管理员审核通过才显示。</p>
       <div class="settings-actions">
@@ -673,16 +698,17 @@
 
 <script src="/splash.js?v=2"></script>
 <script src="/query.js?v=2"></script>
-<script src="/app.js?v=27"></script>
+<script src="/app.js?v=28"></script>
 <script src="/translate-ui.js?v=1"></script>
 <script src="/galgame-ui.js?v=18"></script>
 <script src="/selftest.js?v=2"></script>
   <script src="/report-ui.js?v=5"></script>
   <script src="/file-ui.js?v=6"></script>
   <script src="/dl-ui.js?v=13"></script>
-<script src="/forum-ui.js?v=6"></script>
-<script src="/friends-ui.js?v=1"></script>
-<script src="/account-ui.js?v=8"></script>
+<script src="/forum-ui.js?v=7"></script>
+<script src="/notify-ui.js?v=1"></script>
+<script src="/friends-ui.js?v=2"></script>
+<script src="/account-ui.js?v=9"></script>
 <script src="/update-check.js?v=1"></script>
 </body>
 </html>
