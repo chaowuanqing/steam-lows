@@ -1650,10 +1650,40 @@ public class ScreenLingoPlugin extends Plugin {
         }
     }
 
+    private String pendingNotifyLink = "";
+
+    @PluginMethod
+    public void getPendingLink(PluginCall call) {
+        JSObject out = new JSObject();
+        out.put("link", pendingNotifyLink == null ? "" : pendingNotifyLink);
+        pendingNotifyLink = "";
+        call.resolve(out);
+    }
+
+    @Override
+    protected void handleOnNewIntent(Intent intent) {
+        try {
+            if (intent != null) {
+                String link = intent.getStringExtra("sz_link");
+                if (link != null && !link.isEmpty()) pendingNotifyLink = link;
+            }
+        } catch (Throwable ignored) {}
+        super.handleOnNewIntent(intent);
+    }
+
     @Override
     protected void handleOnResume() {
         try {
             getContext().getSharedPreferences("sz_notify", Context.MODE_PRIVATE).edit().putBoolean("fg", true).apply();
+            Activity act = getActivity();
+            Intent it = act == null ? null : act.getIntent();
+            if (it != null) {
+                String link = it.getStringExtra("sz_link");
+                if (link != null && !link.isEmpty()) {
+                    pendingNotifyLink = link;
+                    it.removeExtra("sz_link");
+                }
+            }
         } catch (Throwable ignored) {}
         super.handleOnResume();
     }

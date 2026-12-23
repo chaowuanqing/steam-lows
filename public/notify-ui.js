@@ -144,6 +144,34 @@
       });
     });
   }
+  function switchMode(name) {
+    var b = document.querySelector('.mode-btn[data-mode="' + name + '"]');
+    if (b) b.click();
+  }
+  function navigate(link) {
+    link = String(link || '');
+    if (link.indexOf('forum:') === 0) {
+      var pid = Number(link.slice(6)) || 0;
+      if (window.szForumOpenPost) window.szForumOpenPost(pid); else switchMode('forum');
+    } else if (link.indexOf('friends:') === 0) {
+      var serial = Number(link.slice(8)) || 0;
+      if (window.szForumOpenFriends) window.szForumOpenFriends(serial); else switchMode('forum');
+    } else if (link === 'admin') {
+      if (window.szForumOpenAdmin) window.szForumOpenAdmin(); else switchMode('forum');
+    } else {
+      switchMode('me');
+    }
+  }
+  function checkPendingLink() {
+    var p = getPlugin();
+    if (!p || !p.getPendingLink) return;
+    try {
+      p.getPendingLink().then(function (r) {
+        var link = r && r.link ? String(r.link) : '';
+        if (link) navigate(link);
+      }).catch(function () {});
+    } catch (e) {}
+  }
   document.addEventListener('DOMContentLoaded', function () {
     state.cfg = loadCfg();
     renderConfigUi();
@@ -151,12 +179,15 @@
     syncAccount();
     syncNative();
     poll();
+    setTimeout(checkPendingLink, 600);
     state.timer = setInterval(function () {
       if (!getPlugin() || !document.hidden) poll();
     }, 20000);
     document.addEventListener('visibilitychange', function () {
-      if (!document.hidden) { state.cfg = loadCfg(); renderConfigUi(); syncNative(); poll(); }
-      else if (getPlugin()) syncNative();
+      if (!document.hidden) {
+        state.cfg = loadCfg(); renderConfigUi(); syncNative(); poll();
+        setTimeout(checkPendingLink, 300);
+      } else if (getPlugin()) syncNative();
     });
   });
   window.szNotifyRefresh = function () {

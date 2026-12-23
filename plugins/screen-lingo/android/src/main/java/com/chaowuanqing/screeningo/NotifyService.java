@@ -108,7 +108,7 @@ public class NotifyService extends Service {
                 else if ("friend_msg".equals(type) || "friend_req".equals(type)) allowed = sp.getBoolean("friend", true);
                 else if ("audit".equals(type) || "review".equals(type)) allowed = sp.getBoolean("audit", true);
                 else allowed = false;
-                if (allowed) postMessage(id, it.optString("title", "新通知"), it.optString("body", ""));
+                if (allowed) postMessage(id, it.optString("title", "新通知"), it.optString("body", ""), it.optString("link", ""));
             }
             if (maxId > lastId) sp.edit().putLong("lastId", maxId).apply();
         } catch (Throwable ignored) {}
@@ -136,19 +136,21 @@ public class NotifyService extends Service {
         }
     }
 
-    private void postMessage(long id, String title, String body) {
+    private void postMessage(long id, String title, String body, String link) {
         try {
             NotificationManager nm = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
             if (nm == null) return;
             Notification.Builder b = new Notification.Builder(this);
             b.setContentTitle(title == null || title.isEmpty() ? "穗织工坊" : title);
             b.setContentText(body == null ? "" : body);
+            b.setStyle(new Notification.BigTextStyle().bigText(body == null ? "" : body));
             b.setSmallIcon(android.R.drawable.ic_dialog_info);
             b.setAutoCancel(true);
             if (Build.VERSION.SDK_INT >= 26) b.setChannelId(CHANNEL_MSG);
             Intent launch = getPackageManager().getLaunchIntentForPackage(getPackageName());
             if (launch != null) {
                 launch.addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+                launch.putExtra("sz_link", link == null ? "" : link);
                 int flags = PendingIntent.FLAG_UPDATE_CURRENT;
                 if (Build.VERSION.SDK_INT >= 23) flags |= PendingIntent.FLAG_IMMUTABLE;
                 PendingIntent pi = PendingIntent.getActivity(this, (int) (id & 0x7fffffff), launch, flags);

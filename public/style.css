@@ -2771,3 +2771,7 @@ body.forum-viewer-open { overflow: hidden; }
 .fr-chat-input textarea { height: 34px; padding: 6px 8px; font-size: 12px; border-radius: 8px; }
 .fr-chat-input .btn { padding: 5px 10px; font-size: 12px; }
 .fr-chat > .hint { padding: 0 8px 6px; font-size: 11.5px; }
+
+/* 自己的消息：row-reverse 下 flex-start 才是靠右（头像在最右） */
+.fr-msg-row.me { justify-content: flex-start; }
+

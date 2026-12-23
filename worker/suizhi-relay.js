@@ -1964,7 +1964,7 @@ async function handleFriends(request, env, p) {
       const now = Date.now();
       await env.DB.prepare("INSERT INTO friend_requests (from_id,to_id,status,created_at,updated_at) VALUES (?,?,'pending',?,?)")
         .bind(me.id, serial, now, now).run();
-      await notifyUser(env, serial, 'friend_req', '新的好友申请', (me.name || ('用户 #' + me.id)) + ' 申请加你为好友', 'friends:' + me.id, me.id);
+      await notifyUser(env, serial, 'friend_req', (me.name || ('用户 #' + me.id)) + ' 请求加你好友', '点开查看并处理好友申请', 'friends:' + me.id, me.id);
       return authJson({ ok: true, status: 'pending', message: '好友申请已发出，等对方同意' });
     }
 
@@ -2071,7 +2071,7 @@ async function handleFriends(request, env, p) {
         summary = t0.type === 'image' ? '[图片]' : (t0.type === 'video' ? '[视频]' : ('[文件] ' + (t0.name || '')));
         if (media.length > 1) summary += ' 等 ' + media.length + ' 个附件';
       }
-      await notifyUser(env, serial, 'friend_msg', '好友消息', (me.name || ('用户 #' + me.id)) + '：' + summary, 'friends:' + me.id, me.id);
+      await notifyUser(env, serial, 'friend_msg', me.name || ('用户 #' + me.id), summary || '给你发来一条消息', 'friends:' + me.id, me.id);
       return authJson({
         ok: true,
         message: { id: r.meta && r.meta.last_row_id, from: me.id, mine: true, content, media, at: now, read: false },

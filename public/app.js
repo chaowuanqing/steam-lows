@@ -174,6 +174,10 @@
     $('#c-free').textContent = c.free || 0;    $('#c-tie').textContent = c.tieLow || 0;
     $('#c-near').textContent = c.nearLow || 0;
     $('#c-watch').textContent = Object.keys(watch).length;
+    // 数字和列表对不上（页签有数字但列表空）时自动补拉一次
+    if (S.tab === 'deals' && S.items.length === 0 && Number(c.deals || 0) > 0 && !S.loading && !S.q && !S.minDiscount && !S.maxPrice) {
+      setTimeout(() => { if (S.tab === 'deals' && S.items.length === 0) load(true); }, 80);
+    }
 
     $('#subtitle').textContent = `档案第 ${a.days || 0} 天 · ${timeAgo(st.updatedAt)}`;
     renderFreshness(st.updatedAt);
@@ -494,7 +498,10 @@ let brandJobs = 0;
       await renderEvents();
       return;
     }
-    if (S.loading) return;
+    if (S.loading) {
+      if (reset) S.reloadQueued = true;
+      return;
+    }
     if (reset) {
       S.page = 1;
       S.items = [];
@@ -529,11 +536,20 @@ let brandJobs = 0;
         showCatalogResults(S.q.trim(), S.items.length === 0);
       }
       if (S.tab === 'watch') renderWatch();
+      // 首屏快数据没接上时兜底重试一次，避免出现「页签数字 6 但列表空」的假空状态
+      if (reset && S.tab === 'deals' && !S.q && !S.minDiscount && !S.maxPrice && S.items.length === 0 && !window.__dealsRetry) {
+        window.__dealsRetry = 1;
+        setTimeout(() => { window.__dealsRetry = 0; load(true); }, 1200);
+      }
     } catch (e) {
       if (reset) $('#grid').innerHTML = '';
       toast('读取失败：' + e.message);
     } finally {
       S.loading = false;
+      if (S.reloadQueued) {
+        S.reloadQueued = false;
+        setTimeout(() => { load(true); }, 0);
+      }
     }
   }
 
@@ -1243,6 +1259,11 @@ let brandJobs = 0;
     // 首屏用的是「史低雷达」快数据，全量数据到位后把头部数字修正一下
     window.addEventListener('full-ready', () => {
       loadState().catch(() => {});
+      // 全量数据到位后把当前列表也重拉一遍，避免首屏快数据/全量数据衔接时计数和列表对不上
+      if (S.tab !== 'watch' && S.tab !== 'translate' && S.tab !== 'events') {
+        if (S.loading) S.reloadQueued = true;
+        else load(true);
+      }
     });
     // 调试信息（也方便用户反馈问题）：视口宽度 / 像素比 / 版本
     const dbg = document.getElementById('vp');

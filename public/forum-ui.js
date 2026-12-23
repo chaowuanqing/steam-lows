@@ -135,7 +135,10 @@
       h += '<button class="btn ' + (state.view === 'list' && state.tab === c[0] ? 'primary' : 'ghost') + '" type="button" data-fcat="' + c[0] + '">' + c[1] + '</button>';
     });
     h += '</div><div class="forum-bar-actions">';
-    if (state.loggedIn) h += '<button class="btn ' + (friendsView ? 'primary' : 'ghost') + '" type="button" data-fact="friends">好友 <span class="forum-badge" id="fr-forum-badge" hidden></span></button>';
+    if (state.loggedIn) {
+      var frN = Number(window.__szFriendBadge || 0);
+      h += '<button class="btn ' + (friendsView ? 'primary' : 'ghost') + '" type="button" data-fact="friends">好友 <span class="forum-badge" id="fr-forum-badge"' + (frN > 0 ? '' : ' hidden') + '>' + (frN > 0 ? String(frN) : '') + '</span></button>';
+    }
     if (state.loggedIn) h += '<button class="btn ghost" type="button" data-fact="profile">我的账号</button>';
     if (state.loggedIn) h += '<button class="btn ' + (state.view === 'mine' ? 'primary' : 'ghost') + '" type="button" data-fact="mine">我的发布</button>';
     h += '<button class="btn ' + (state.view === 'compose' ? 'primary' : 'ghost') + '" type="button" data-fact="compose">＋ 发帖</button>';
