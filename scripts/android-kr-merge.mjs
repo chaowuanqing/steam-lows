@@ -90,6 +90,6 @@ run(apksigner, [
   '--out', signed,
   aligned,
 ]);
-run(apksigner, ['verify', '--verbose', signed]);
+run(apksigner, ['verify', '--verbose', '--min-sdk-version', '26', signed]);
 fs.copyFileSync(signed, OUT_APK);
 console.log('[kr-merge] 已合并引擎 dex 并重新签名：' + OUT_APK);
