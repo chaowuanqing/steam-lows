@@ -96,7 +96,13 @@ if (!NO_DATA) {
     console.error('没有 data/latest.json，先跑一次 node scripts/refresh.mjs');
     process.exit(1);
   }
-  const archive = readJson(path.join(DATA, 'archive.json'), { games: {}, firstAt: null, refreshes: 0 });
+  const archiveRaw = readJson(path.join(DATA, 'archive.json'), null);
+  // 没有 archive.json（比如快速发布没带缓存）时，用 latest.json 里已有的档案信息兜底，绝不把档案清零
+  const archive = {
+    games: (archiveRaw && archiveRaw.games) || {},
+    firstAt: (archiveRaw && archiveRaw.firstAt) || latest.firstAt || null,
+    refreshes: (archiveRaw && archiveRaw.refreshes != null ? archiveRaw.refreshes : latest.refreshes) || 0,
+  };
   days = archive.firstAt ? Math.max(1, Math.floor((Date.now() - archive.firstAt) / 86400000) + 1) : 1;
   for (const g of Object.values(archive.games || {})) if (g.itadLow != null) itadCount++;
 
