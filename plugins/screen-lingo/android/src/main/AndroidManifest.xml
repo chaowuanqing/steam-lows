@@ -60,6 +60,14 @@
         <!-- 打开文件用的是 App 模板里自带的 FileProvider（authority 同为 ${applicationId}.fileprovider），
              这里不再重复声明，否则 manifest 合并会冲突。 -->
 
+        <!-- 桌面快捷方式中转：写入游戏路径后拉起内置 KR 引擎 -->
+        <activity
+            android:name="com.chaowuanqing.screeningo.KrShortcutActivity"
+            android:exported="true"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+
     </application>
 
 </manifest>

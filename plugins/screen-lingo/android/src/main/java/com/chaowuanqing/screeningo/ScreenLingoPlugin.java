@@ -2035,4 +2035,143 @@ public class ScreenLingoPlugin extends Plugin {
             call.reject("删除失败：" + e.getMessage());
         }
     }
+
+    @PluginMethod
+    public void krShortcut(PluginCall call) {
+        if (Build.VERSION.SDK_INT < 26) {
+            call.reject("当前系统不支持桌面快捷方式（需要 Android 8+）");
+            return;
+        }
+        String id = call.getString("id", "");
+        if (id == null || id.isEmpty()) { call.reject("缺少游戏 id"); return; }
+        try {
+            java.io.File dir = new java.io.File(krRoot(), id);
+            java.io.File xp3 = krFindXp3(dir, 3);
+            if (xp3 == null) { call.reject("找不到这个 KR 游戏"); return; }
+            android.content.pm.ShortcutManager sm = (android.content.pm.ShortcutManager)
+                    getContext().getSystemService(Context.SHORTCUT_SERVICE);
+            if (sm == null || !sm.isRequestPinShortcutSupported()) {
+                call.reject("这个桌面不支持创建快捷方式");
+                return;
+            }
+            String name = krNameOf(dir);
+            String shortName = name.length() > 10 ? name.substring(0, 10) : name;
+            Intent intent = new Intent(getContext(), KrShortcutActivity.class);
+            intent.setAction(Intent.ACTION_VIEW);
+            intent.putExtra("id", id);
+            android.content.pm.ShortcutInfo info = new android.content.pm.ShortcutInfo.Builder(getContext(), "kr_" + id)
+                    .setShortLabel(shortName)
+                    .setLongLabel(name)
+                    .setIcon(android.graphics.drawable.Icon.createWithResource(getContext(), getContext().getApplicationInfo().icon))
+                    .setIntent(intent)
+                    .build();
+            boolean requested = sm.requestPinShortcut(info, null);
+            JSObject ret = new JSObject();
+            ret.put("ok", true);
+            ret.put("requested", requested);
+            call.resolve(ret);
+        } catch (Throwable e) {
+            call.reject("创建快捷方式失败：" + (e.getMessage() == null ? "系统不允许" : e.getMessage()));
+        }
+    }
+
+    @PluginMethod
+    public void pickKrArchive(PluginCall call) {
+        try {
+            Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+            intent.addCategory(Intent.CATEGORY_OPENABLE);
+            intent.setType("*/*");
+            intent.putExtra(Intent.EXTRA_MIME_TYPES, new String[]{
+                    "application/zip", "application/x-zip-compressed", "application/x-rar-compressed",
+                    "application/vnd.rar", "application/x-7z-compressed", "application/octet-stream"
+            });
+            intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            startActivityForResult(call, intent, "krArchivePicked");
+        } catch (Throwable e) {
+            call.reject("打不开文件选择器：" + e.getMessage());
+        }
+    }
+
+    private String krUriName(Uri uri) {
+        try {
+            android.database.Cursor c = getContext().getContentResolver().query(uri,
+                    new String[]{android.provider.OpenableColumns.DISPLAY_NAME}, null, null, null);
+            if (c != null) {
+                try {
+                    if (c.moveToFirst()) {
+                        String s = c.getString(0);
+                        if (s != null && !s.trim().isEmpty()) return s.trim();
+                    }
+                } finally { c.close(); }
+            }
+        } catch (Throwable ignored) {}
+        String last = uri == null ? null : uri.getLastPathSegment();
+        return last == null ? "游戏压缩包.zip" : last;
+    }
+
+    @ActivityCallback
+    private void krArchivePicked(PluginCall call, ActivityResult result) {
+        if (call == null) return;
+        if (result == null || result.getResultCode() != Activity.RESULT_OK
+                || result.getData() == null || result.getData().getData() == null) {
+            call.reject("没有选择压缩包");
+            return;
+        }
+        final Uri uri = result.getData().getData();
+        final String display = krUriName(uri);
+        new Thread(() -> {
+            java.io.File tmp = null;
+            java.io.File dest = null;
+            try {
+                String lower = display.toLowerCase(java.util.Locale.ROOT);
+                int dot = lower.lastIndexOf('.');
+                String ext = dot >= 0 ? lower.substring(dot) : ".zip";
+                String base = dot > 0 ? display.substring(0, dot) : display;
+                String id = krSafeName(base) + "_" + System.currentTimeMillis();
+                tmp = new java.io.File(getContext().getCacheDir(), "kr-import-" + System.currentTimeMillis() + ext);
+                java.io.InputStream in = getContext().getContentResolver().openInputStream(uri);
+                if (in == null) throw new Exception("打不开压缩包");
+                java.io.FileOutputStream out = new java.io.FileOutputStream(tmp);
+                byte[] buf = new byte[64 * 1024];
+                int n;
+                while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+                out.flush();
+                out.close();
+                in.close();
+                dest = new java.io.File(krRoot(), id);
+                final String jobId = FsManager.startExtract(tmp.getAbsolutePath(), dest.getAbsolutePath(), "", new java.util.ArrayList<>());
+                String status = "running";
+                String message = "";
+                for (int i = 0; i < 28800; i++) {
+                    JSObject j = FsManager.job(jobId);
+                    status = j.getString("status", "running");
+                    message = j.getString("message", "");
+                    if (!"running".equals(status)) break;
+                    try { Thread.sleep(250L); } catch (InterruptedException e) { break; }
+                }
+                if (!"done".equals(status)) {
+                    throw new Exception(message == null || message.isEmpty() ? "解压失败" : message);
+                }
+                java.io.File xp3 = krFindXp3(dest, 4);
+                if (xp3 == null) throw new Exception("压缩包里没有找到 data.xp3 或其他 .xp3 文件");
+                try {
+                    java.io.FileOutputStream nf = new java.io.FileOutputStream(new java.io.File(dest, ".krname"));
+                    nf.write(base.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                    nf.close();
+                } catch (Throwable ignored) {}
+                JSObject ret = new JSObject();
+                ret.put("ok", true);
+                ret.put("id", id);
+                ret.put("name", base);
+                ret.put("path", dest.getAbsolutePath());
+                ret.put("xp3", xp3.getAbsolutePath());
+                call.resolve(ret);
+            } catch (Throwable e) {
+                if (dest != null) krDelete(dest);
+                call.reject("安装压缩包失败：" + (e.getMessage() == null ? "解压失败" : e.getMessage()));
+            } finally {
+                if (tmp != null) { try { tmp.delete(); } catch (Throwable ignored) {} }
+            }
+        }, "sz-kr-archive").start();
+    }
 }

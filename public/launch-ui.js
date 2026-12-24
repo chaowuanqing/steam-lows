@@ -34,6 +34,7 @@
         '<div class="kr-path">' + esc(g.path || '') + '</div></div>' +
         '<div class="kr-item-actions">' +
         '<button class="btn primary" type="button" data-kr-launch="' + esc(g.id) + '">启动</button>' +
+        '<button class="btn ghost" type="button" data-kr-shortcut="' + esc(g.id) + '">快捷方式</button>' +
         '<button class="btn ghost" type="button" data-kr-del="' + esc(g.id) + '">删除</button>' +
         '</div></div>';
     }).join('');
@@ -77,6 +78,34 @@
       if (btn) btn.disabled = false;
     }
   }
+  async function pickArchive() {
+    var p = getPlugin();
+    if (!p || !p.pickKrArchive) { setStatus('仅手机版支持导入压缩包', true); return; }
+    var btn = byId('kr-archive-btn');
+    if (btn && btn.disabled) return;
+    if (btn) btn.disabled = true;
+    setStatus('请选择 galgame 压缩包（zip / rar / 7z）…');
+    try {
+      var g = await p.pickKrArchive();
+      setStatus('安装完成：' + ((g && g.name) || 'KR 游戏') + '，正在刷新…');
+      await refresh();
+    } catch (e) {
+      setStatus('安装失败：' + ((e && e.message) || e), true);
+    } finally {
+      if (btn) btn.disabled = false;
+    }
+  }
+  async function shortcut(id) {
+    var p = getPlugin();
+    if (!p || !p.krShortcut) { setStatus('仅手机版支持创建快捷方式', true); return; }
+    setStatus('正在请求添加到桌面…');
+    try {
+      await p.krShortcut({ id: id });
+      setStatus('已请求创建快捷方式，请在系统弹窗里点「添加」');
+    } catch (e) {
+      setStatus('创建快捷方式失败：' + ((e && e.message) || e), true);
+    }
+  }
   async function launch(id, btn) {
     var p = getPlugin();
     if (!p || !p.krLaunch) { setStatus('仅手机版支持启动', true); return; }
@@ -105,6 +134,8 @@
   }
 
   document.addEventListener('DOMContentLoaded', function () {
+    var archiveBtn = byId('kr-archive-btn');
+    if (archiveBtn) archiveBtn.addEventListener('click', pickArchive);
     var pickBtn = byId('kr-pick-btn');
     if (pickBtn) pickBtn.addEventListener('click', pick);
     var refreshBtn = byId('kr-refresh-btn');
@@ -114,6 +145,8 @@
       box.addEventListener('click', function (e) {
         var lb = e.target.closest ? e.target.closest('[data-kr-launch]') : null;
         if (lb) { launch(lb.getAttribute('data-kr-launch'), lb); return; }
+        var sb = e.target.closest ? e.target.closest('[data-kr-shortcut]') : null;
+        if (sb) { shortcut(sb.getAttribute('data-kr-shortcut')); return; }
         var db = e.target.closest ? e.target.closest('[data-kr-del]') : null;
         if (db) { remove(db.getAttribute('data-kr-del')); }
       });

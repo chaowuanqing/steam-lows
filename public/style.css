@@ -2831,3 +2831,6 @@ body.forum-viewer-open { overflow: hidden; }
   .kr-item { flex-direction: column; align-items: stretch; }
   .kr-item-actions { justify-content: flex-end; }
 }
+
+.kr-item-actions { flex-wrap: wrap; justify-content: flex-end; }
+
