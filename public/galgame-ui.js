@@ -2611,7 +2611,10 @@
       });
     }
     function load() {
-      fetch(RELAY_BASE + '/api/gal/reviews?vnId=' + encodeURIComponent(vnId))
+      var accNow = acc();
+      var headers = {};
+      if (accNow && accNow.token) headers.Authorization = 'Bearer ' + accNow.token;
+      fetch(RELAY_BASE + '/api/gal/reviews?vnId=' + encodeURIComponent(vnId), { headers: headers })
         .then(function (r) { return r.json(); })
         .then(function (d) {
           if (!d || d.error) throw new Error((d && d.error) || '读取失败');

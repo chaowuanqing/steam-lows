@@ -1,0 +1,45 @@
+name: zz quick deploy（临时，取线上数据直接发布网页）
+
+on:
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: 取线上数据（不跑 Steam 抓取，快）
+        run: |
+          mkdir -p data
+          for f in latest.json vn.json vn-jp.json events.json weekly.json catalog.json deals.json archive.json; do
+            curl -fsSL --max-time 180 "https://chaowuanqing.github.io/steam-lows/data/$f" -o "data/$f" || true
+          done
+          ls -lh data
+      - name: 打包静态站
+        run: node scripts/build-static.mjs
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: dist
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
