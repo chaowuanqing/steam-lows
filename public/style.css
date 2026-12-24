@@ -2809,3 +2809,9 @@ body.forum-viewer-open { overflow: hidden; }
 .gal-birthday-body { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .gal-birthday-body b { font-size: 13px; }
 .gal-birthday-body small { font-size: 11px; color: var(--muted); line-height: 1.35; word-break: break-word; }
+
+/* 角色生日：中文名/原名/作品联动 */
+.gal-birthday-orig { color: var(--muted); }
+.gal-birthday-works { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 2px; }
+.gal-birthday-work { border: 1px solid var(--line); background: var(--card); color: var(--accent); border-radius: 6px; padding: 1px 6px; font-size: 10.5px; line-height: 1.5; cursor: pointer; text-align: left; font-family: inherit; }
+.gal-birthday-work:hover { border-color: var(--accent); }

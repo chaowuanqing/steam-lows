@@ -11,3 +11,10 @@ CREATE TABLE IF NOT EXISTS gal_reviews (
 );
 
 CREATE INDEX IF NOT EXISTS idx_gal_reviews_vn ON gal_reviews(vn_id, updated_at);
+
+-- 角色生日：中文名缓存（VNDB 只有英文/日文原名，中文名用翻译缓存一次）
+CREATE TABLE IF NOT EXISTS gal_char_names (
+  char_id TEXT PRIMARY KEY,
+  zh TEXT NOT NULL DEFAULT '',
+  updated_at INTEGER NOT NULL
+);

@@ -3097,16 +3097,48 @@
           return;
         }
         if (list) list.innerHTML = '<div class="gal-birthday-list">' + items.map(function (c) {
-          var name = esc(c.name || '');
-          var orig = esc(c.original || '');
+          var zh = c.zhName || c.name || c.original || '';
+          var orig = c.original || '';
           var img = c.image && c.image.url ? imgProxy(c.image.url) : '';
-          var works = (c.vns || []).slice(0, 3).map(function (v) { return esc(v.title || v.id); }).join(' / ');
+          var works = (c.vns || []).slice(0, 3).map(function (v) {
+            return '<button class="gal-birthday-work" type="button" data-birthday-vn="' + esc(v.id) + '">' + esc(v.zhTitle || v.title || v.alttitle || v.id) + '</button>';
+          }).join('');
           return '<div class="gal-birthday-item">' +
             (img ? '<img loading="lazy" decoding="async" src="' + esc(img) + '" alt="">' : '<span class="gal-mylist-noimg">?</span>') +
-            '<div class="gal-birthday-body"><b>' + name + '</b>' +
-            (orig && orig !== name ? '<small>' + orig + '</small>' : '') +
-            (works ? '<small>' + works + '</small>' : '') + '</div></div>';
+            '<div class="gal-birthday-body"><b data-zh-for="' + esc(c.id) + '">' + esc(zh) + '</b>' +
+            (orig && orig !== zh ? '<small class="gal-birthday-orig">' + esc(orig) + '</small>' : '') +
+            (works ? '<div class="gal-birthday-works">' + works + '</div>' : '') + '</div></div>';
         }).join('') + '</div>';
+        if (list) {
+          Array.prototype.forEach.call(list.querySelectorAll('[data-birthday-vn]'), function (b) {
+            b.addEventListener('click', function () {
+              var vnId = b.getAttribute('data-birthday-vn');
+              if (birthdayPanel) birthdayPanel.hidden = true;
+              if (bdayToggleBtn) bdayToggleBtn.textContent = '🎂 角色生日';
+              if (vnId) openDetail(vnId);
+            });
+          });
+          // 含假名的名字：后台慢慢补中文名（服务端会缓存到 D1）
+          var need = items.filter(function (c) { return c.needZh; });
+          var qi = 0;
+          function fillOne() {
+            if (qi >= need.length) return;
+            var c = need[qi++];
+            fetch(RELAY_BASE + '/api/char-zh?id=' + encodeURIComponent(c.id) + '&name=' + encodeURIComponent(c.original || c.name || '') + '&month=' + m + '&day=' + d)
+              .then(function (r) { return r.json(); })
+              .then(function (d) {
+                if (!d || !d.zh) return;
+                var b = list.querySelector('[data-zh-for="' + c.id + '"]');
+                if (b) b.textContent = d.zh;
+                var card = b && b.closest ? b.closest('.gal-birthday-item') : null;
+                var origEl = card ? card.querySelector('.gal-birthday-orig') : null;
+                if (origEl) origEl.style.display = (d.zh === (c.original || '')) ? 'none' : '';
+              })
+              .catch(function () {})
+              .then(function () { setTimeout(fillOne, 80); });
+          }
+          for (var wi = 0; wi < 2; wi++) fillOne();
+        }
       })
       .catch(function (e) {
         if (list) list.innerHTML = '<p class="hint warn">角色生日读取失败：' + esc(e.message) + '</p>';

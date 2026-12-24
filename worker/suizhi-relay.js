@@ -2163,7 +2163,122 @@ async function handleGal(request, env, p) {
 }
 
 // ================= Galgame 角色生日（VNDB，公开） =================
-async function handleBirthdays(request, p) {
+function birthdayVnZhTitle(v) {
+  let zhHans = '', zhHant = '';
+  for (const t of (v && v.titles) || []) {
+    const lang = String(t.lang || '');
+    if (!zhHans && /^zh[-_]?hans/i.test(lang)) zhHans = t.title || '';
+    if (!zhHant && /^zh[-_]?hant/i.test(lang)) zhHant = t.title || '';
+  }
+  return zhHans || zhHant || (v && (v.title || v.alttitle)) || '';
+}
+
+const JP2ZH_PAIRS = '時时後后黒黑沢泽浜滨篠筱塚冢桜樱園园學学國国會会體体縣县廣广島岛濱滨邊边變变戰战戲戏擊击據据舊旧圓圆團团圖图壓压壞坏場场塊块夢梦裝装觀观實实寫写將将專专對对導导層层歲岁帶带幫帮幹干幾几庫库應应廢废開开異异當当發发盡尽監监盤盘確确禮礼種种稱称節节類类華华葉叶蘇苏蘭兰蟲虫術术衛卫見见規规覺觉記记訓训議议護护讀读讓让貝贝財财買买賣卖質质轉转輕轻輛辆輸输辦办辭辞農农運运過过達达遠远適适選选還还醫医釋释針针銀银錢钱錯错鍵键鏡镜長长門门閉闭問问間间關关陽阳陰阴隊队際际險险隨随難难電电靈灵靜静頂顶項项順顺預预領领頭头題题顏颜願愿風风飛飞飯饭馬马驗验驚惊魚鱼鳥鸟鳴鸣麥麦黃黄點点齊齐齒齿龍龙';
+const JP2ZH_MAP = (() => { const m = {}; for (let i = 0; i + 1 < JP2ZH_PAIRS.length; i += 2) m[JP2ZH_PAIRS[i]] = JP2ZH_PAIRS[i + 1]; return m; })();
+function jpToZhApprox(s) {
+  let out = '';
+  for (const ch of String(s || '').replace(/\s+/g, '')) out += (JP2ZH_MAP[ch] || ch);
+  return out;
+}
+async function ensureBirthdayNames(env, items) {
+  let cache = {};
+  try {
+    if (env && env.DB) {
+      const rows = await env.DB.prepare('SELECT char_id, zh FROM gal_char_names').all();
+      for (const r of rows.results || []) cache[r.char_id] = r.zh;
+    }
+  } catch (e) {}
+  for (const c of items) {
+    if (cache[c.id]) { c.zhName = cache[c.id]; continue; }
+    const orig = String(c.original || '').trim();
+    if (orig && !/[\u3040-\u30ff]/.test(orig)) {
+      // 只有汉字/罗马字的：本地做简体转换即可当中文名，不用外部请求
+      c.zhName = jpToZhApprox(orig);
+    } else {
+      // 含假名的名字：前端按需调 /api/char-zh 用 Bangumi 查中文名并缓存
+      c.zhName = '';
+      c.needZh = true;
+    }
+  }
+}
+
+async function handleCharZh(request, env, p) {
+  if (p !== '/api/char-zh' || request.method !== 'GET') return null;
+  const u = new URL(request.url);
+  const id = String(u.searchParams.get('id') || '').trim();
+  const name = String(u.searchParams.get('name') || '').trim();
+  const bm = parseInt(u.searchParams.get('month') || '0', 10);
+  const bd = parseInt(u.searchParams.get('day') || '0', 10);
+  if (!/^c\d+$/.test(id) || !name) return authJson({ ok: false, zh: '', error: '参数不对' }, 400);
+  try {
+    if (env && env.DB) {
+      const row = await env.DB.prepare('SELECT zh FROM gal_char_names WHERE char_id=?').bind(id).first();
+      if (row && row.zh) return authJson({ ok: true, zh: row.zh });
+    }
+    const r = await fetch('https://api.bgm.tv/v0/search/characters', {
+      method: 'POST',
+      headers: { 'User-Agent': 'suizhi-workshop/1.0 (https://chaowuanqing.github.io/steam-lows/)', 'Content-Type': 'application/json', Accept: 'application/json' },
+      body: JSON.stringify({ keyword: name, filter: {} }),
+    });
+    if (!r.ok) throw new Error('Bangumi HTTP ' + r.status);
+    const j = await r.json();
+    let zh = '';
+    let fallbackZh = '';
+    let candidateId = 0;
+    const norm = (s) => String(s || '').replace(/\s+/g, '');
+    for (const x of (j.data || []).slice(0, 5)) {
+      const aliases = [];
+      let cn = '';
+      for (const info of (x.infobox || [])) {
+        if (info.key === '简体中文名') {
+          if (typeof info.value === 'string') cn = String(info.value || '');
+          else if (Array.isArray(info.value)) cn = info.value.map((v) => (v && v.v) || '').join('');
+        }
+        if (info.key === '别名' && Array.isArray(info.value)) {
+          for (const a of info.value) if (a && a.v) aliases.push(String(a.v));
+        }
+      }
+      if (!cn && !/[\u3040-\u30ff]/.test(String(x.name || '')) && /[\u3400-\u9fff]/.test(String(x.name || ''))) cn = String(x.name);
+      const matched = x.name === name || norm(x.name) === norm(name) || aliases.includes(name) || aliases.some((a) => norm(a) === norm(name));
+      if (!matched) continue;
+      if (!candidateId) candidateId = x.id;
+      if (!cn) continue;
+      const dayOk = bm > 0 && bd > 0 && x.birth_mon === bm && x.birth_day === bd;
+      if (dayOk) { zh = cn.replace(/\s+/g, ''); break; }
+      if (!fallbackZh) fallbackZh = cn.replace(/\s+/g, '');
+    }
+    if (!zh) zh = fallbackZh;
+    if (!zh && candidateId) {
+      try {
+        const dr = await fetch('https://api.bgm.tv/v0/characters/' + candidateId, {
+          headers: { 'User-Agent': 'suizhi-workshop/1.0 (https://chaowuanqing.github.io/steam-lows/)', Accept: 'application/json' },
+        });
+        if (dr.ok) {
+          const dj = await dr.json();
+          let cn = String(dj.name_cn || '').trim();
+          for (const info of (dj.infobox || [])) {
+            if (info.key === '简体中文名') {
+              if (typeof info.value === 'string') cn = cn || String(info.value || '');
+              else if (Array.isArray(info.value)) cn = cn || info.value.map((v) => (v && v.v) || '').join('');
+            }
+          }
+          if (!cn && !/[\u3040-\u30ff]/.test(String(dj.name || '')) && /[\u3400-\u9fff]/.test(String(dj.name || ''))) cn = String(dj.name);
+          if (cn) zh = cn.replace(/\s+/g, '');
+        }
+      } catch (e) {}
+    }
+    if (zh && env && env.DB) {
+      try {
+        await env.DB.prepare('INSERT INTO gal_char_names (char_id,zh,updated_at) VALUES (?,?,?) ON CONFLICT(char_id) DO UPDATE SET zh=excluded.zh, updated_at=excluded.updated_at').bind(id, zh, Date.now()).run();
+      } catch (e) {}
+    }
+    return authJson({ ok: !!zh, zh });
+  } catch (e) {
+    return authJson({ ok: false, zh: '', error: String(e && e.message || e) });
+  }
+}
+
+async function handleBirthdays(request, env, p) {
   if (p !== '/api/birthdays' || request.method !== 'GET') return null;
   const vu = new URL(request.url);
   let m = parseInt(vu.searchParams.get('month') || '0', 10);
@@ -2180,7 +2295,7 @@ async function handleBirthdays(request, p) {
         headers: { 'Content-Type': 'application/json', 'User-Agent': UA, Accept: 'application/json' },
         body: JSON.stringify({
           filters: ['birthday', '=', [m, d]],
-          fields: 'id,name,original,birthday,image.url,vns{id,title,role}',
+          fields: 'id,name,original,birthday,image.url,vns{id,title,alttitle,role,titles{lang,title,official,main}}',
           results: 100, page,
         }),
       });
@@ -2190,6 +2305,11 @@ async function handleBirthdays(request, p) {
       all = all.concat(list);
       if (!j.more || !list.length) break;
     }
+    for (const c of all) {
+      const vns = (c.vns || []).slice().sort((a, b) => (a.role === 'primary' ? 0 : 1) - (b.role === 'primary' ? 0 : 1));
+      c.vns = vns.map((v) => ({ id: v.id, title: v.title, alttitle: v.alttitle || '', role: v.role || '', zhTitle: birthdayVnZhTitle(v) }));
+    }
+    await ensureBirthdayNames(env, all);
     return new Response(JSON.stringify({ ok: true, month: m, day: d, count: all.length, items: all }), {
       status: 200,
       headers: { ...CORS, 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'public, max-age=600' },
@@ -2207,8 +2327,10 @@ export default {
     const url = new URL(request.url);
     const p = url.pathname.replace(/\/+$/, '');
     if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: CORS });
-    const bdayRes = await handleBirthdays(request, p);
+    const bdayRes = await handleBirthdays(request, env, p);
     if (bdayRes) return bdayRes;
+    const charZhRes = await handleCharZh(request, env, p);
+    if (charZhRes) return charZhRes;
     const authRes = await handleAuth(request, env, p);
     if (authRes) return authRes;
     const galRes = await handleGal(request, env, p);
