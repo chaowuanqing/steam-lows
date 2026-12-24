@@ -11,6 +11,7 @@
   var state = {
     friends: [], incoming: [], outgoing: [], unread: 0,
     tab: 'friends', chat: null, pollTimer: null, loading: false,
+    stickers: [], stickersLoaded: false, stickersOpen: false,
   };
   function esc(s) {
     return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
@@ -161,8 +162,14 @@
           '<span class="fr-file-icon">📎</span><span class="fr-file-name">' + esc(a.name || '文件') + '</span>' +
           '<span class="fr-file-size">' + esc(fmtSize(a.size)) + '</span></a>';
       }
+      var acts = '<div class="fr-media-acts">' +
+        '<button type="button" data-fr-fav="' + esc(a.url) + '">☆ 收藏</button>' +
+        '<button type="button" data-fr-dl="' + esc(a.url) + '" data-fr-fname="' + esc(a.name || '') + '">⬇ 保存</button></div>';
+      if (a.type === 'sticker') {
+        return '<div class="fr-media-cell fr-sticker-cell"><button class="fr-media-sticker" type="button" data-fr-img="' + esc(a.url) + '"><img src="' + esc(a.url) + '" alt="表情"></button>' + acts + '</div>';
+      }
       // 聊天图片不懒加载：隐藏面板/滚动容器里懒加载常常一直不显示
-      return '<button class="fr-media-img" type="button" data-fr-img="' + esc(a.url) + '"><img src="' + esc(a.url) + '" alt="图片"></button>';
+      return '<div class="fr-media-cell"><button class="fr-media-img" type="button" data-fr-img="' + esc(a.url) + '"><img src="' + esc(a.url) + '" alt="图片"></button>' + acts + '</div>';
     }).join('') + '</div>';
   }
   function messageHTML(m) {
@@ -193,6 +200,45 @@
         '<button type="button" data-fr-rmfile="' + i + '">×</button><span>' + esc(f.name) + '</span></div>';
     }).join('');
   }
+  function renderStickers() {
+    var box = $('#fr-sticker-panel');
+    if (!box) return;
+    if (!state.stickers.length) {
+      box.innerHTML = '<p class="hint">还没有收藏表情。在聊天图片上点「☆ 收藏」就会出现在这里。</p>';
+      return;
+    }
+    box.innerHTML = '<div class="fr-sticker-grid">' + state.stickers.map(function (s) {
+      return '<div class="fr-sticker-cell"><button class="fr-sticker-item" type="button" data-fr-sticker="' + esc(s.url) + '"><img src="' + esc(s.url) + '" alt="表情"></button>' +
+        '<button class="fr-sticker-del" type="button" data-fr-unfav="' + esc(s.url) + '" aria-label="取消收藏">×</button></div>';
+    }).join('') + '</div>';
+  }
+  async function loadStickers(force) {
+    if (state.stickersLoaded && !force) { renderStickers(); return; }
+    try {
+      var d = await api('/api/friends/stickers', 'GET');
+      state.stickers = d.items || [];
+      state.stickersLoaded = true;
+      renderStickers();
+    } catch (e) { setMsg('读取表情失败：' + e.message, true); }
+  }
+  function downloadImage(url, name) {
+    if (!url) return;
+    var p = null;
+    try { p = window.Capacitor && window.Capacitor.Plugins && window.Capacitor.Plugins.ScreenLingo; } catch (e) {}
+    if (p && p.saveImageUrl) {
+      setMsg('保存图片到相册中…');
+      try {
+        p.saveImageUrl({ url: url, name: name || ('穗织工坊_' + Date.now() + '.jpg') }).then(function (r) {
+          setMsg('已保存到相册：' + ((r && r.path) || '图片'));
+        }).catch(function (e) { setMsg('保存失败：' + ((e && e.message) || e), true); });
+      } catch (e) { setMsg('保存失败：' + e.message, true); }
+      return;
+    }
+    var a = document.createElement('a');
+    a.href = url; a.download = name || 'image.jpg'; a.target = '_blank'; a.rel = 'noopener';
+    document.body.appendChild(a); a.click(); a.remove();
+    setMsg('已打开图片，长按保存到相册');
+  }
   function renderChat() {
     var box = $('#fr-body');
     if (!box || !state.chat) return;
@@ -207,7 +253,9 @@
       '<label class="fr-pick-btn"><input type="file" id="fr-chat-img" accept="image/*" multiple>🖼 图片</label>' +
       '<label class="fr-pick-btn"><input type="file" id="fr-chat-vid" accept="video/*">🎬 视频</label>' +
       '<label class="fr-pick-btn"><input type="file" id="fr-chat-any" multiple>📎 文件</label>' +
+      '<button class="fr-pick-btn" type="button" id="fr-sticker-toggle">😊 表情</button>' +
       '</div>' +
+      '<div id="fr-sticker-panel" class="fr-sticker-panel" hidden></div>' +
       '<div id="fr-chat-preview" class="forum-preview"></div>' +
       '<div class="fr-chat-input"><textarea id="fr-chat-text" maxlength="1000" placeholder="输入消息…"></textarea>' +
       '<button class="btn primary" type="button" id="fr-chat-send">发送</button></div>' +
@@ -217,6 +265,8 @@
     var body = $('#fr-chat-body');
     if (body) body.scrollTop = body.scrollHeight;
     renderPreview();
+    var sp = $('#fr-sticker-panel');
+    if (sp && state.stickersOpen) { sp.hidden = false; renderStickers(); }
     updateUnread();
   }
   function stopPoll() {
@@ -277,6 +327,7 @@
     if (!u) { await reload(); for (var j = 0; j < state.friends.length; j++) if (state.friends[j].serial === serial) { u = state.friends[j]; break; } }
     if (!u) { setMsg('好友不存在或已删除', true); renderList(); return; }
     state.chat = { serial: u.serial, name: u.name || '', avatar: u.avatar || '', level: u.level, levelName: u.levelName, messages: [], after: 0, files: [] };
+    state.stickersOpen = false;
     state.tab = 'friends';
     setMsg('');
     var box = $('#fr-body');
@@ -347,6 +398,23 @@
     finally { if (btn) btn.disabled = false; }
   }
 
+  async function sendSticker(url) {
+    if (!state.chat || !url) return;
+    try {
+      var d = await api('/api/friends/message', 'POST', { serial: state.chat.serial, content: '', media: [{ url: url, type: 'sticker' }] });
+      if (d.message) {
+        state.chat.messages.push(d.message);
+        if (d.message.id > state.chat.after) state.chat.after = d.message.id;
+        var body = $('#fr-chat-body');
+        if (body) {
+          var ph = body.querySelector('p.hint'); if (ph) ph.remove();
+          body.insertAdjacentHTML('beforeend', messageHTML(d.message));
+          body.scrollTop = body.scrollHeight;
+        }
+      }
+      setMsg('表情已发送');
+    } catch (e) { setMsg('发送表情失败：' + e.message, true); }
+  }
   function pickChatFiles(list, allowAny) {
     if (!state.chat) return;
     var files = state.chat.files || (state.chat.files = []);
@@ -387,8 +455,44 @@
         }
         return;
       }
+      var favBtn = e.target.closest ? e.target.closest('[data-fr-fav]') : null;
+      if (favBtn) {
+        var favUrl = favBtn.getAttribute('data-fr-fav');
+        try {
+          var fd = await api('/api/friends/stickers', 'POST', { url: favUrl });
+          setMsg(fd.message || '已收藏为表情');
+          favBtn.textContent = '★ 已收藏';
+          state.stickersLoaded = false;
+          if (state.stickersOpen) loadStickers(true);
+        } catch (ex) { setMsg(ex.message, true); }
+        return;
+      }
+      var dlBtn = e.target.closest ? e.target.closest('[data-fr-dl]') : null;
+      if (dlBtn) {
+        downloadImage(dlBtn.getAttribute('data-fr-dl'), dlBtn.getAttribute('data-fr-fname') || '');
+        return;
+      }
+      var unfavBtn = e.target.closest ? e.target.closest('[data-fr-unfav]') : null;
+      if (unfavBtn) {
+        try {
+          await api('/api/friends/stickers/remove', 'POST', { url: unfavBtn.getAttribute('data-fr-unfav') });
+          state.stickers = state.stickers.filter(function (s) { return s.url !== unfavBtn.getAttribute('data-fr-unfav'); });
+          renderStickers();
+          setMsg('已取消收藏');
+        } catch (ex) { setMsg(ex.message, true); }
+        return;
+      }
+      var stickerBtn = e.target.closest ? e.target.closest('[data-fr-sticker]') : null;
+      if (stickerBtn) { sendSticker(stickerBtn.getAttribute('data-fr-sticker')); return; }
       var t = e.target.closest ? e.target.closest('button') : null;
       if (!t) return;
+      if (t.id === 'fr-sticker-toggle') {
+        state.stickersOpen = !state.stickersOpen;
+        var sp = $('#fr-sticker-panel');
+        if (sp) sp.hidden = !state.stickersOpen;
+        if (state.stickersOpen) loadStickers(false);
+        return;
+      }
       if (t.hasAttribute('data-fr-rmfile')) {
         if (state.chat && state.chat.files) { state.chat.files.splice(Number(t.getAttribute('data-fr-rmfile')), 1); renderPreview(); }
         return;

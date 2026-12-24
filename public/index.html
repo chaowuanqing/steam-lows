@@ -43,7 +43,7 @@
   } catch (e) {}
 })();
 </script>
-<link rel="stylesheet" href="/style.css?v=43">
+<link rel="stylesheet" href="/style.css?v=44">
 <script>
 /* 最早加载：把 JS 报错记下来，自检面板能直接看到（排查白屏/点了没反应用） */
 (function () {
@@ -78,7 +78,7 @@
     <p class="splash-sub">本软件由 <b>朝武安晴</b> 与 <b>丛鱼AI</b> 制作</p>
     <p class="splash-warn">切勿用于商务</p>
     <p class="splash-qq">有问题请加 QQ 群 <b>913371373</b> 询问</p>
-    <p class="splash-ver">v1.02.00</p>
+    <p class="splash-ver">v1.02.01</p>
     <div class="splash-bar"><i></i></div>
   </div>
   <p class="splash-skip">点击任意处继续</p>
@@ -91,7 +91,7 @@
         <img src="/icons/icon-192.png?v=2" alt="穗织工坊" width="42" height="42">
       </span>
       <div class="brand-text">
-        <h1>穗织工坊<small class="ver">v1.02.00</small></h1>
+        <h1>穗织工坊<small class="ver">v1.02.01</small></h1>
         <p id="subtitle">正在读取档案…</p>
       </div>
     </div>
@@ -330,9 +330,11 @@
       <button class="btn ghost" id="gal-brand-toggle" type="button">会社一览</button>
       <button class="btn ghost" id="gal-genre-toggle" type="button">类型一览</button>
       <button class="btn ghost" id="gal-mylist-toggle" type="button">我的清单</button>
+      <button class="btn ghost" id="gal-birthday-toggle" type="button">🎂 角色生日</button>
       <span class="hint">不用搜作品 —— 直接按会社翻全部作品</span>
     </div>
     <div class="gal-brand-panel" id="gal-brand-panel" hidden></div>
+    <div class="gal-brand-panel" id="gal-birthday-panel" hidden></div>
     <p class="hint" id="gal-status"></p>
 
     <div id="gal-list"></div>
@@ -677,7 +679,7 @@
   <p class="muted"><span id="data-freshness">数据更新于 –</span></p>
   <p class="muted" id="foot-lan"></p>
   <img id="foot-qr" hidden alt="手机访问二维码" style="width:140px;height:140px;border-radius:10px;margin:10px 0 0;background:#fff;padding:6px">
-  <p class="muted">穗织工坊 <b>v1.02.00</b> · 手机与电脑同一个 WiFi 时，用上面这个局域网地址访问即可；可「添加到主屏幕」。</p>
+  <p class="muted">穗织工坊 <b>v1.02.01</b> · 手机与电脑同一个 WiFi 时，用上面这个局域网地址访问即可；可「添加到主屏幕」。</p>
 </footer>
 
 
@@ -692,16 +694,16 @@
 
 <script src="/splash.js?v=2"></script>
 <script src="/query.js?v=2"></script>
-<script src="/app.js?v=29"></script>
+<script src="/app.js?v=30"></script>
 <script src="/translate-ui.js?v=1"></script>
-<script src="/galgame-ui.js?v=18"></script>
+<script src="/galgame-ui.js?v=19"></script>
 <script src="/selftest.js?v=2"></script>
   <script src="/report-ui.js?v=5"></script>
   <script src="/file-ui.js?v=6"></script>
   <script src="/dl-ui.js?v=13"></script>
-<script src="/forum-ui.js?v=10"></script>
-<script src="/notify-ui.js?v=3"></script>
-<script src="/friends-ui.js?v=5"></script>
+<script src="/forum-ui.js?v=11"></script>
+<script src="/notify-ui.js?v=4"></script>
+<script src="/friends-ui.js?v=6"></script>
 <script src="/account-ui.js?v=9"></script>
 <script src="/update-check.js?v=1"></script>
 </body>

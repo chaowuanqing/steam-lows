@@ -575,6 +575,75 @@ public class ScreenLingoPlugin extends Plugin {
     }
 
     @PluginMethod
+    public void saveImageUrl(PluginCall call) {
+        final String url = call.getString("url", "");
+        String nm = call.getString("name", "穗织工坊图片.png");
+        if (url == null || url.isEmpty()) { call.reject("没有图片地址"); return; }
+        if (nm == null || nm.trim().isEmpty()) nm = "穗织工坊图片.png";
+        final String safeName = safeFileName(nm);
+        new Thread(() -> {
+            java.net.HttpURLConnection conn = null;
+            try {
+                conn = (java.net.HttpURLConnection) new java.net.URL(url).openConnection();
+                conn.setConnectTimeout(15000);
+                conn.setReadTimeout(30000);
+                conn.setInstanceFollowRedirects(true);
+                conn.setRequestProperty("User-Agent", DL_UA);
+                int code = conn.getResponseCode();
+                if (code < 200 || code >= 300) throw new Exception("HTTP " + code);
+                java.io.InputStream in = conn.getInputStream();
+                java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+                byte[] buf = new byte[8192];
+                int n;
+                while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+                in.close();
+                byte[] bytes = out.toByteArray();
+                android.graphics.Bitmap bmp = android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.length);
+                if (bmp == null) throw new Exception("图片解码失败");
+                boolean png = safeName.toLowerCase().endsWith(".png");
+                String mime = png ? "image/png" : "image/jpeg";
+                android.graphics.Bitmap.CompressFormat fmt = png ? android.graphics.Bitmap.CompressFormat.PNG : android.graphics.Bitmap.CompressFormat.JPEG;
+                String saved;
+                if (android.os.Build.VERSION.SDK_INT >= 29) {
+                    android.content.ContentValues cv = new android.content.ContentValues();
+                    cv.put(android.provider.MediaStore.Images.Media.DISPLAY_NAME, safeName);
+                    cv.put(android.provider.MediaStore.Images.Media.MIME_TYPE, mime);
+                    cv.put(android.provider.MediaStore.Images.Media.RELATIVE_PATH, "Pictures/穗织工坊");
+                    android.net.Uri uri = getContext().getContentResolver()
+                            .insert(android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI, cv);
+                    if (uri == null) throw new Exception("无法创建图片文件");
+                    java.io.OutputStream os = getContext().getContentResolver().openOutputStream(uri);
+                    bmp.compress(fmt, 95, os);
+                    os.flush();
+                    os.close();
+                    saved = "Pictures/穗织工坊/" + safeName;
+                } else {
+                    java.io.File dir = new java.io.File(
+                            android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_PICTURES),
+                            "穗织工坊");
+                    if (!dir.exists()) dir.mkdirs();
+                    java.io.File f = new java.io.File(dir, safeName);
+                    java.io.FileOutputStream fos = new java.io.FileOutputStream(f);
+                    bmp.compress(fmt, 95, fos);
+                    fos.flush();
+                    fos.close();
+                    android.media.MediaScannerConnection.scanFile(getContext(),
+                            new String[]{f.getAbsolutePath()}, new String[]{mime}, null);
+                    saved = f.getAbsolutePath();
+                }
+                JSObject ret = new JSObject();
+                ret.put("ok", true);
+                ret.put("path", saved);
+                call.resolve(ret);
+            } catch (Throwable e) {
+                call.reject("保存失败：" + e.getMessage());
+            } finally {
+                try { if (conn != null) conn.disconnect(); } catch (Throwable ignored) {}
+            }
+        }).start();
+    }
+
+    @PluginMethod
     public void getDownloadDir(PluginCall call) {
         JSObject ret = new JSObject();
         ret.put("dir", getDownloadSubdir());
@@ -622,6 +691,7 @@ public class ScreenLingoPlugin extends Plugin {
             java.io.InputStream in = null;
             java.io.OutputStream out = null;
             androidx.documentfile.provider.DocumentFile created = null;
+            androidx.documentfile.provider.DocumentFile target = null;
             try {
                 androidx.documentfile.provider.DocumentFile dir =
                         androidx.documentfile.provider.DocumentFile.fromTreeUri(getContext(), android.net.Uri.parse(tree));
@@ -649,6 +719,7 @@ public class ScreenLingoPlugin extends Plugin {
                     created = file;
                 }
                 if (file == null) throw new Exception("无法创建文件");
+                target = file;
                 out = getContext().getContentResolver().openOutputStream(file.getUri(), "w");
                 if (out == null) throw new Exception("无法写入文件");
 
@@ -669,6 +740,7 @@ public class ScreenLingoPlugin extends Plugin {
                     }
                 }
                 out.flush();
+                if (total > 0 && done != total) throw new Exception("下载不完整（" + done + "/" + total + "）");
                 SAF_STATE.put(id, new long[]{done, total == -1 ? done : total, 1});
                 persistSaf();
                 notifyProgress(fileName, done, total);
@@ -690,8 +762,10 @@ public class ScreenLingoPlugin extends Plugin {
                     SAF_NAME.remove(id);
                     persistSaf();
                 } else {
-                    // 失败：把这次新建的空/半截文件删掉，不留垃圾文件
-                    if (created != null) {
+                    // 失败：把这次写的半截文件删掉（包括覆盖同名旧文件的情况），不留下坏文件
+                    if (target != null) {
+                        try { target.delete(); } catch (Throwable ignored) {}
+                    } else if (created != null) {
                         try { created.delete(); } catch (Throwable ignored) {}
                     }
                     SAF_STATE.put(id, new long[]{0, -1, 2});
@@ -1143,6 +1217,11 @@ public class ScreenLingoPlugin extends Plugin {
             if (nm == null) return;
             int pct = total > 0 ? (int) Math.min(100, done * 100 / total) : 0;
             android.app.Notification.Builder b = new android.app.Notification.Builder(getContext());
+            if (android.os.Build.VERSION.SDK_INT >= 26) {
+                android.app.NotificationChannel ch = new android.app.NotificationChannel("sz-download-progress", "下载进度", android.app.NotificationManager.IMPORTANCE_LOW);
+                nm.createNotificationChannel(ch);
+                b.setChannelId("sz-download-progress");
+            }
             b.setContentTitle("正在下载：" + fileName);
             b.setContentText(total > 0 ? (pct + "% · " + (done / 1048576) + "MB / " + (total / 1048576) + "MB") : ((done / 1048576) + "MB"));
             b.setSmallIcon(android.R.drawable.stat_sys_download);
@@ -1637,10 +1716,15 @@ public class ScreenLingoPlugin extends Plugin {
                         if (act != null) act.requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, 8811);
                     }
                 }
-                Intent i = new Intent(ctx, NotifyService.class);
-                ContextCompat.startForegroundService(ctx, i);
+                // 已经在跑就不重复 startForegroundService（反复从后台拉起会触发系统限制/闪退）
+                if (!NotifyService.isRunning()) {
+                    try {
+                        Intent i = new Intent(ctx, NotifyService.class);
+                        ContextCompat.startForegroundService(ctx, i);
+                    } catch (Throwable ignored) {}
+                }
             } else {
-                ctx.stopService(new Intent(ctx, NotifyService.class));
+                try { ctx.stopService(new Intent(ctx, NotifyService.class)); } catch (Throwable ignored) {}
             }
             JSObject ok = new JSObject();
             ok.put("ok", true);

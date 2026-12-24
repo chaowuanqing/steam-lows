@@ -2775,3 +2775,37 @@ body.forum-viewer-open { overflow: hidden; }
 /* 自己的消息：row-reverse 下 flex-start 才是靠右（头像在最右） */
 .fr-msg-row.me { justify-content: flex-start; }
 
+
+/* ---------- 好友表情 / 图片收藏保存 ---------- */
+.fr-media-cell { display: flex; flex-direction: column; gap: 3px; align-items: flex-start; }
+.fr-media-acts { display: flex; gap: 6px; margin-bottom: 2px; }
+.fr-media-acts button { border: 0; background: transparent; color: var(--muted); font-size: 10px; padding: 1px 3px; cursor: pointer; }
+.fr-media-acts button:hover { color: var(--accent); }
+.fr-media-sticker { padding: 0; border: 0; background: transparent; max-width: 96px; cursor: zoom-in; }
+.fr-media-sticker img { display: block; max-width: 96px; max-height: 96px; object-fit: contain; border-radius: 6px; }
+.fr-sticker-panel { max-width: 480px; margin: 6px auto 0; padding: 8px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg-soft); max-height: 150px; overflow-y: auto; }
+.fr-sticker-panel[hidden] { display: none !important; }
+.fr-sticker-grid { display: flex; flex-wrap: wrap; gap: 6px; }
+.fr-sticker-cell { position: relative; }
+.fr-sticker-item { padding: 0; border: 1px solid var(--line); border-radius: 8px; background: var(--card); width: 56px; height: 56px; overflow: hidden; cursor: pointer; display: flex; align-items: center; justify-content: center; }
+.fr-sticker-item img { max-width: 100%; max-height: 100%; object-fit: contain; }
+.fr-sticker-del { position: absolute; top: -5px; right: -5px; width: 18px; height: 18px; border-radius: 50%; border: 0; background: #c0392b; color: #fff; font-size: 12px; line-height: 18px; padding: 0; cursor: pointer; }
+
+/* ---------- Galgame 公开评分/感想 + 角色生日（1.02.01） ---------- */
+.gal-review { margin-top: 4px; }
+.gal-review-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 4px; }
+.gal-review-mine { padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg-soft); margin-bottom: 8px; }
+.gal-review-item { padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg-soft); margin-bottom: 6px; }
+.gal-review-user { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 12px; }
+.gal-review-user img { width: 24px; height: 24px; border-radius: 50%; object-fit: cover; border: 1px solid var(--line); }
+.gal-review-stars { color: #ffd479; }
+.gal-review-note { margin: 5px 0 0; font-size: 12.5px; line-height: 1.6; color: var(--text); white-space: pre-wrap; word-break: break-word; }
+.gal-review-mine .gal-stars { margin-bottom: 4px; }
+.gal-birthday-bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 8px 0; }
+.gal-birthday-bar input[type="date"] { background: var(--input-bg); border: 1px solid var(--line); color: var(--text); border-radius: 8px; height: 34px; padding: 0 8px; font-size: 12.5px; font-family: inherit; }
+.gal-birthday-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 6px; }
+.gal-birthday-item { display: flex; gap: 8px; align-items: center; padding: 6px 8px; border: 1px solid var(--line); border-radius: 9px; background: var(--bg-soft); }
+.gal-birthday-item img, .gal-birthday-item .gal-mylist-noimg { width: 42px; height: 42px; border-radius: 50%; object-fit: cover; flex: none; }
+.gal-birthday-body { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.gal-birthday-body b { font-size: 13px; }
+.gal-birthday-body small { font-size: 11px; color: var(--muted); line-height: 1.35; word-break: break-word; }

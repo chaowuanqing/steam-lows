@@ -29,5 +29,14 @@ CREATE TABLE IF NOT EXISTS friend_messages (
 
 CREATE INDEX IF NOT EXISTS idx_friend_requests_to ON friend_requests(to_id, status);
 CREATE INDEX IF NOT EXISTS idx_friend_requests_from ON friend_requests(from_id, status);
+CREATE TABLE IF NOT EXISTS chat_stickers (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id INTEGER NOT NULL,
+  url TEXT NOT NULL,
+  created_at INTEGER NOT NULL,
+  UNIQUE(user_id, url)
+);
+
 CREATE INDEX IF NOT EXISTS idx_friend_messages_pair ON friend_messages(from_id, to_id, id);
 CREATE INDEX IF NOT EXISTS idx_friend_messages_to ON friend_messages(to_id, read_at);
+CREATE INDEX IF NOT EXISTS idx_chat_stickers_user ON chat_stickers(user_id, id);

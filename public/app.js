@@ -492,16 +492,15 @@ let brandJobs = 0;
     }
   }
 
+  let loadSeq = 0;
   async function load(reset = false) {
     if (S.tab === 'translate') return; // 屏幕翻译页不拉列表
     if (S.tab === 'events') {
       await renderEvents();
       return;
     }
-    if (S.loading) {
-      if (reset) S.reloadQueued = true;
-      return;
-    }
+    if (!reset && (S.loading || S.finished)) return;
+    const mySeq = ++loadSeq;
     if (reset) {
       S.page = 1;
       S.items = [];
@@ -509,14 +508,15 @@ let brandJobs = 0;
       $('#grid').innerHTML = skeleton(12);
       $('#empty').hidden = true;
     }
-    if (S.finished) return;
     S.loading = true;
+    const reqTab = S.tab;
+    const reqQ = S.q;
     try {
       // 搜索时跨全部特惠搜（不然在「史低雷达」里搜一个没降价的游戏会搜不到）
-      const tabForQuery = S.q.trim() ? 'all' : S.tab;
+      const tabForQuery = reqQ.trim() ? 'all' : reqTab;
       const q = new URLSearchParams({
         tab: tabForQuery,
-        q: S.q,
+        q: reqQ,
         sort: S.sort,
         page: String(S.page),
         pageSize: String(S.pageSize),
@@ -525,30 +525,35 @@ let brandJobs = 0;
         jpOnly: S.jpOnly ? '1' : '0',
       });
       const data = await api('/api/list?' + q.toString());
+      if (mySeq !== loadSeq) return; // 期间又点了别的页签/筛选：丢弃旧结果
       S.total = data.total || 0;
       if (data.currencySymbol) S.currencySymbol = data.currencySymbol;
       const before = S.items.length;
       S.items = reset ? data.items : S.items.concat(data.items);
       S.finished = S.items.length >= S.total || data.items.length === 0;
       renderList(!reset, before);
-      if (reset && S.q.trim()) {
+      if (reset && reqQ.trim()) {
         // 列表里没有的（没打折的）也从全库目录捞出来垫在下面
-        showCatalogResults(S.q.trim(), S.items.length === 0);
+        showCatalogResults(reqQ.trim(), S.items.length === 0);
       }
       if (S.tab === 'watch') renderWatch();
       // 首屏快数据没接上时兜底重试一次，避免出现「页签数字 6 但列表空」的假空状态
-      if (reset && S.tab === 'deals' && !S.q && !S.minDiscount && !S.maxPrice && S.items.length === 0 && !window.__dealsRetry) {
+      if (reset && reqTab === 'deals' && !reqQ && !S.minDiscount && !S.maxPrice && S.items.length === 0 && !window.__dealsRetry) {
         window.__dealsRetry = 1;
         setTimeout(() => { window.__dealsRetry = 0; load(true); }, 1200);
       }
     } catch (e) {
-      if (reset) $('#grid').innerHTML = '';
-      toast('读取失败：' + e.message);
+      if (mySeq === loadSeq) {
+        if (reset) $('#grid').innerHTML = '';
+        toast('读取失败：' + e.message);
+      }
     } finally {
-      S.loading = false;
-      if (S.reloadQueued) {
-        S.reloadQueued = false;
-        setTimeout(() => { load(true); }, 0);
+      if (mySeq === loadSeq) {
+        S.loading = false;
+        if (S.reloadQueued) {
+          S.reloadQueued = false;
+          setTimeout(() => { load(true); }, 0);
+        }
       }
     }
   }

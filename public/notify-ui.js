@@ -94,7 +94,6 @@
   async function poll() {
     if (state.busy) return;
     syncAccount();
-    syncNative();
     if (!state.cfg.enabled || !getAcc()) return;
     if (getPlugin() && document.hidden) return; // App 后台交给原生服务
     state.busy = true;
@@ -187,7 +186,7 @@
       if (!document.hidden) {
         state.cfg = loadCfg(); renderConfigUi(); syncNative(); poll();
         setTimeout(checkPendingLink, 300);
-      } else if (getPlugin()) syncNative();
+      }
     });
   });
   window.szNotifyRefresh = function () {

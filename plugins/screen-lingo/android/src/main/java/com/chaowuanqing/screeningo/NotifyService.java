@@ -28,8 +28,11 @@ public class NotifyService extends Service {
     static final String CHANNEL_SERVICE = "sz-notify-service";
     static final String CHANNEL_MSG = "sz-notify-msg";
     static final int SERVICE_NOTIFY_ID = 7303;
+    private static volatile boolean alive = false;
     private volatile boolean running = false;
     private Thread worker;
+
+    public static boolean isRunning() { return alive; }
 
     @Override
     public void onCreate() {
@@ -52,7 +55,9 @@ public class NotifyService extends Service {
             b.setOngoing(true);
             if (Build.VERSION.SDK_INT >= 26) b.setChannelId(CHANNEL_SERVICE);
             startForeground(SERVICE_NOTIFY_ID, b.build());
+            alive = true;
         } catch (Throwable e) {
+            alive = false;
             try { stopSelf(); } catch (Throwable ignored) {}
         }
     }
@@ -66,19 +71,22 @@ public class NotifyService extends Service {
         if (!running) {
             running = true;
             worker = new Thread(() -> {
-                while (running) {
-                    try {
-                        SharedPreferences sp = getSharedPreferences("sz_notify", Context.MODE_PRIVATE);
-                        String token = sp.getString("token", "");
-                        if (!sp.getBoolean("enabled", false) || token == null || token.isEmpty()) break;
-                        pollOnce(sp, token);
-                    } catch (Throwable ignored) {}
-                    try { Thread.sleep(30000L); } catch (InterruptedException e) { break; }
+                try {
+                    while (running) {
+                        try {
+                            SharedPreferences sp = getSharedPreferences("sz_notify", Context.MODE_PRIVATE);
+                            String token = sp.getString("token", "");
+                            if (!sp.getBoolean("enabled", false) || token == null || token.isEmpty()) break;
+                            pollOnce(sp, token);
+                        } catch (Throwable ignored) {}
+                        try { Thread.sleep(30000L); } catch (InterruptedException e) { break; }
+                    }
+                } finally {
+                    running = false;
+                    try { stopSelf(); } catch (Throwable ignored) {}
                 }
-                running = false;
-                try { stopSelf(); } catch (Throwable ignored) {}
-            });
-            worker.start();
+            }, "sz-notify-poll");
+            try { worker.start(); } catch (Throwable e) { running = false; }
         }
         return START_STICKY;
     }
@@ -162,6 +170,7 @@ public class NotifyService extends Service {
 
     @Override
     public void onDestroy() {
+        alive = false;
         running = false;
         if (worker != null) worker.interrupt();
         super.onDestroy();

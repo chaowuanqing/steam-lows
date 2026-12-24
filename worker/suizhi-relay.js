@@ -1214,7 +1214,7 @@ function parseFriendMedia(raw) {
     if (!m || typeof m !== 'object') continue;
     const url = String(m.url || '');
     if (!FORUM_MEDIA_RE.test(url)) continue;
-    const type = m.type === 'video' ? 'video' : (m.type === 'file' ? 'file' : 'image');
+    const type = m.type === 'video' ? 'video' : (m.type === 'file' ? 'file' : (m.type === 'sticker' ? 'sticker' : 'image'));
     const item = {
       url, type, mime: String(m.mime || '').slice(0, 80), size: Number(m.size || 0),
       name: String(m.name || '').slice(0, 120),
@@ -2002,6 +2002,25 @@ async function handleFriends(request, env, p) {
       return authJson({ ok: true, message: '已删除好友' });
     }
 
+    if (p === '/api/friends/stickers' && method === 'GET') {
+      const rows = await env.DB.prepare('SELECT id,url,created_at FROM chat_stickers WHERE user_id=? ORDER BY id DESC LIMIT 200').bind(me.id).all();
+      return authJson({ ok: true, items: (rows.results || []).map((x) => ({ id: x.id, url: x.url, at: x.created_at })) });
+    }
+    if (p === '/api/friends/stickers' && method === 'POST') {
+      const b = await readJsonBody(request) || {};
+      const url = String(b.url || '');
+      if (!FORUM_MEDIA_RE.test(url)) return authJson({ error: '只能收藏站内上传的图片/表情' }, 400);
+      await env.DB.prepare('INSERT OR IGNORE INTO chat_stickers (user_id,url,created_at) VALUES (?,?,?)').bind(me.id, url, Date.now()).run();
+      return authJson({ ok: true, message: '已收藏为表情' });
+    }
+    if (p === '/api/friends/stickers/remove' && method === 'POST') {
+      const b = await readJsonBody(request) || {};
+      const url = String(b.url || '');
+      if (!url) return authJson({ error: '缺少表情地址' }, 400);
+      await env.DB.prepare('DELETE FROM chat_stickers WHERE user_id=? AND url=?').bind(me.id, url).run();
+      return authJson({ ok: true, message: '已取消收藏' });
+    }
+
     if (p === '/api/friends/upload' && method === 'POST') {
       const form = await request.formData().catch(() => null);
       const file = form && form.get('file');
@@ -2068,7 +2087,7 @@ async function handleFriends(request, env, p) {
       if (content) summary = shortText(content, 80);
       else if (media.length) {
         const t0 = media[0];
-        summary = t0.type === 'image' ? '[图片]' : (t0.type === 'video' ? '[视频]' : ('[文件] ' + (t0.name || '')));
+        summary = t0.type === 'sticker' ? '[表情]' : (t0.type === 'image' ? '[图片]' : (t0.type === 'video' ? '[视频]' : ('[文件] ' + (t0.name || ''))));
         if (media.length > 1) summary += ' 等 ' + media.length + ' 个附件';
       }
       await notifyUser(env, serial, 'friend_msg', me.name || ('用户 #' + me.id), summary || '给你发来一条消息', 'friends:' + me.id, me.id);
@@ -2083,14 +2102,117 @@ async function handleFriends(request, env, p) {
   return authJson({ error: '接口不存在' }, 404);
 }
 
+// ================= Galgame 评分/通关感想（公开，所有人可见） =================
+async function handleGal(request, env, p) {
+  if (p !== '/api/gal/reviews') return null;
+  if (!env.DB) return authJson({ error: '数据库还没绑定' }, 503);
+  const method = request.method.toUpperCase();
+  try {
+    if (method === 'GET') {
+      const u = new URL(request.url);
+      const vnId = String(u.searchParams.get('vnId') || '').trim();
+      if (!/^v\d+$/.test(vnId)) return authJson({ error: '缺少作品 id' }, 400);
+      const rows = await env.DB.prepare(
+        'SELECT r.id,r.user_id,r.rating,r.note,r.updated_at,u.name,u.role,u.xp, length(u.avatar) AS avatar_len, hex(substr(u.avatar,-8)) AS avatar_tail' +
+        ' FROM gal_reviews r JOIN users u ON u.id=r.user_id WHERE r.vn_id=? ORDER BY r.updated_at DESC LIMIT 100'
+      ).bind(vnId).all();
+      const items = (rows.results || []).map((x) => {
+        const lv = xpLevelInfo(x.xp);
+        return {
+          id: x.id, serial: x.user_id, name: x.name || ('用户 #' + x.user_id), role: x.role || 'user',
+          avatar: publicAvatarUrl(avatarPath(x.user_id, x.avatar_len, x.avatar_tail, false)),
+          level: lv.level, levelName: lv.levelName,
+          rating: Number(x.rating || 0), note: x.note || '', at: x.updated_at,
+        };
+      });
+      const rated = items.filter((x) => x.rating > 0);
+      const avg = rated.length ? Math.round((rated.reduce((s, x) => s + x.rating, 0) / rated.length) * 10) / 10 : 0;
+      let mine = null;
+      const me = await authUser(request, env);
+      if (me) {
+        const r = await env.DB.prepare('SELECT rating,note,updated_at FROM gal_reviews WHERE user_id=? AND vn_id=?').bind(me.id, vnId).first();
+        if (r) mine = { rating: Number(r.rating || 0), note: r.note || '', at: r.updated_at };
+      }
+      return authJson({ ok: true, vnId, total: items.length, ratedCount: rated.length, avg, items, mine });
+    }
+    if (method === 'POST') {
+      const me = await authUser(request, env);
+      if (!me) return authJson({ error: '请先登录' }, 401);
+      const b = await readJsonBody(request) || {};
+      const vnId = String(b.vnId || '').trim();
+      if (!/^v\d+$/.test(vnId)) return authJson({ error: '作品 id 不对' }, 400);
+      const rating = Math.max(0, Math.min(5, parseInt(b.rating || 0, 10) || 0));
+      const note = String(b.note || '').replace(/\s+/g, ' ').trim().slice(0, 500);
+      const mod = note ? await forumModerate(env, note) : { block: '', pending: false, flags: [] };
+      if (mod.block) return authJson({ error: mod.block }, 400);
+      const now = Date.now();
+      if (!rating && !note) {
+        await env.DB.prepare('DELETE FROM gal_reviews WHERE user_id=? AND vn_id=?').bind(me.id, vnId).run();
+        return authJson({ ok: true, deleted: true, message: '已清除评分和感想' });
+      }
+      await env.DB.prepare(
+        'INSERT INTO gal_reviews (user_id,vn_id,rating,note,created_at,updated_at) VALUES (?,?,?,?,?,?)' +
+        ' ON CONFLICT(user_id,vn_id) DO UPDATE SET rating=excluded.rating, note=excluded.note, updated_at=excluded.updated_at'
+      ).bind(me.id, vnId, rating, note, now, now).run();
+      return authJson({ ok: true, message: '已保存，所有人都能看到', rating, note });
+    }
+  } catch (e) {
+    return authJson({ error: '服务器出错：' + String(e && e.message || e) }, 500);
+  }
+  return authJson({ error: '接口不存在' }, 404);
+}
+
+// ================= Galgame 角色生日（VNDB，公开） =================
+async function handleBirthdays(request, p) {
+  if (p !== '/api/birthdays' || request.method !== 'GET') return null;
+  const vu = new URL(request.url);
+  let m = parseInt(vu.searchParams.get('month') || '0', 10);
+  let d = parseInt(vu.searchParams.get('day') || '0', 10);
+  if (!(m >= 1 && m <= 12 && d >= 1 && d <= 31)) {
+    const dt = new Date(Date.now() + 8 * 3600000);
+    m = dt.getUTCMonth() + 1; d = dt.getUTCDate();
+  }
+  try {
+    let all = [];
+    for (let page = 1; page <= 3; page++) {
+      const r = await fetch('https://api.vndb.org/kana/character', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'User-Agent': UA, Accept: 'application/json' },
+        body: JSON.stringify({
+          filters: ['birthday', '=', [m, d]],
+          fields: 'id,name,original,birthday,image.url,vns{id,title,role}',
+          results: 100, page,
+        }),
+      });
+      if (!r.ok) throw new Error('VNDB HTTP ' + r.status);
+      const j = await r.json();
+      const list = j.results || [];
+      all = all.concat(list);
+      if (!j.more || !list.length) break;
+    }
+    return new Response(JSON.stringify({ ok: true, month: m, day: d, count: all.length, items: all }), {
+      status: 200,
+      headers: { ...CORS, 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'public, max-age=600' },
+    });
+  } catch (e) {
+    return new Response(JSON.stringify({ error: '角色生日读取失败：' + String(e && e.message || e) }), {
+      status: 502, headers: { ...CORS, 'Content-Type': 'application/json; charset=utf-8' },
+    });
+  }
+}
+
 export default {
   async fetch(request, env) {
     __ENV = env || {};
     const url = new URL(request.url);
     const p = url.pathname.replace(/\/+$/, '');
     if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: CORS });
+    const bdayRes = await handleBirthdays(request, p);
+    if (bdayRes) return bdayRes;
     const authRes = await handleAuth(request, env, p);
     if (authRes) return authRes;
+    const galRes = await handleGal(request, env, p);
+    if (galRes) return galRes;
     const notifyRes = await handleNotifications(request, env, p);
     if (notifyRes) return notifyRes;
     const friendsRes = await handleFriends(request, env, p);

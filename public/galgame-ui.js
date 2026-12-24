@@ -2540,26 +2540,16 @@
     function paint() {
       var it = galListAll()[String(vn.id)] || null;
       var st = it && it.status ? it.status : '';
-      var rating = it && Number(it.rating) ? Number(it.rating) : 0;
       var html = '<div class="tr-actions gal-list-btns">' +
         [['want', '想玩'], ['playing', '在玩'], ['done', '玩过']].map(function (x) {
           return '<button class="btn ' + (st === x[0] ? 'primary' : 'ghost') + ' gal-list-btn" type="button" data-galstatus="' + x[0] + '">' + x[1] + '</button>';
         }).join(' ') +
         (st ? ' <button class="btn ghost gal-list-btn" type="button" data-galstatus="">移除</button>' : '') +
         '</div>' +
-        '<div class="gal-stars">评分：' +
-        [1, 2, 3, 4, 5].map(function (n) {
-          return '<button class="gal-star' + (n <= rating ? ' on' : '') + '" type="button" data-galrate="' + n + '" aria-label="' + n + '星">★</button>';
-        }).join('') +
-        (rating ? ' <span class="hint">' + rating + ' 星</span>' : ' <span class="hint">（点星打分；再点一次取消）</span>') +
-        '</div>' +
-        '<div class="gal-note-row">' +
-        '<input class="gal-note-input" id="gal-note-input" type="text" maxlength="100" placeholder="写一句通关感想 / 短评（可选，最多 100 字）" value="' + esc(it && it.note ? it.note : '') + '">' +
-        '<button class="btn ghost gal-note-btn" type="button" id="gal-note-save">保存短评</button>' +
-        '</div>' +
         (it && (it.startedAt || it.finishedAt)
           ? '<p class="hint gal-note-meta">' + [it.startedAt ? '开始 ' + galFmtDay(it.startedAt) : '', it.finishedAt ? '玩过 ' + galFmtDay(it.finishedAt) : ''].filter(Boolean).join(' · ') + '</p>'
-          : '');
+          : '') +
+        '<p class="hint">评分和通关感想在下面「评分与通关感想」里写，所有人可见。</p>';
       box.innerHTML = html;
       Array.prototype.forEach.call(box.querySelectorAll('[data-galstatus]'), function (b) {
         b.addEventListener('click', function () {
@@ -2568,21 +2558,108 @@
           setStatus(b.getAttribute('data-galstatus') ? '已加入我的清单：' + GAL_STATUS_LABEL[b.getAttribute('data-galstatus')] : '已从我的清单移除');
         });
       });
-      Array.prototype.forEach.call(box.querySelectorAll('[data-galrate]'), function (b) {
-        b.addEventListener('click', function () {
-          galSetRating(vn, mainTitle, Number(b.getAttribute('data-galrate')));
-          paint();
-        });
-      });
-      var noteBtn = box.querySelector('#gal-note-save');
-      if (noteBtn) noteBtn.addEventListener('click', function () {
-        var inp = box.querySelector('#gal-note-input');
-        galSetNote(vn, mainTitle, inp ? inp.value : '');
-        paint();
-        setStatus('短评已保存');
-      });
     }
     paint();
+  }
+
+  // ---------- 作品库：公开评分 / 通关感想（所有人可见，走中转 /api/gal/reviews） ----------
+  function galReviewBoxHTML(vnId) {
+    return '<div class="gal-review">' +
+      '<div class="gal-review-head"><b>大家的评分</b><span class="hint" id="gal-review-avg"></span></div>' +
+      '<div class="gal-review-mine" id="gal-review-mine">' +
+      '<div class="gal-stars" id="gal-review-stars">评分：' + [1,2,3,4,5].map(function (n) {
+        return '<button class="gal-star" type="button" data-greview-rate="' + n + '" aria-label="' + n + '星">★</button>';
+      }).join('') + '</div>' +
+      '<div class="gal-note-row"><input class="gal-note-input" id="gal-review-note" type="text" maxlength="500" placeholder="写通关感想（最多 500 字，所有人可见）">' +
+      '<button class="btn ghost gal-note-btn" type="button" id="gal-review-save">发布</button></div>' +
+      '<p class="hint" id="gal-review-msg"></p></div>' +
+      '<div id="gal-review-list" class="gal-review-list"><p class="hint">读取中…</p></div>' +
+      '</div>';
+  }
+  function bindGalReview(vn) {
+    var box = document.getElementById('gal-review-box');
+    if (!box) return;
+    var vnId = String(vn.id);
+    var stateRv = { rating: 0, note: '', loaded: false };
+    function acc() {
+      try { var a = JSON.parse(localStorage.getItem('steam-lows.account') || 'null'); return a && a.token ? a : null; } catch (e) { return null; }
+    }
+    async function saveReview(extra) {
+      var a = acc();
+      if (!a) { var m = document.getElementById('gal-review-msg'); if (m) { m.textContent = '请先登录（我的 → 账号）后再评分/写感想'; m.className = 'hint warn'; } return; }
+      var noteEl = document.getElementById('gal-review-note');
+      var note = extra && extra.note != null ? extra.note : (noteEl ? noteEl.value.trim() : '');
+      var rating = extra && extra.rating != null ? extra.rating : stateRv.rating;
+      var msg = document.getElementById('gal-review-msg');
+      try {
+        if (msg) { msg.textContent = '发布中…'; msg.className = 'hint'; }
+        var r = await fetch(RELAY_BASE + '/api/gal/reviews', {
+          method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + a.token },
+          body: JSON.stringify({ vnId: vnId, rating: rating, note: note }),
+        });
+        var d = await r.json().catch(function () { return null; });
+        if (!r.ok || !d || d.error) throw new Error((d && d.error) || ('HTTP ' + r.status));
+        if (msg) { msg.textContent = d.message || '已保存'; msg.className = 'hint'; }
+        load();
+      } catch (e) {
+        if (msg) { msg.textContent = '发布失败：' + e.message; msg.className = 'hint warn'; }
+      }
+    }
+    function paintStars(n) {
+      Array.prototype.forEach.call(box.querySelectorAll('[data-greview-rate]'), function (b) {
+        b.classList.toggle('on', Number(b.getAttribute('data-greview-rate')) <= n);
+      });
+    }
+    function load() {
+      fetch(RELAY_BASE + '/api/gal/reviews?vnId=' + encodeURIComponent(vnId))
+        .then(function (r) { return r.json(); })
+        .then(function (d) {
+          if (!d || d.error) throw new Error((d && d.error) || '读取失败');
+          var list = document.getElementById('gal-review-list');
+          var avg = document.getElementById('gal-review-avg');
+          if (avg) avg.textContent = (d.ratedCount ? '平均 ' + d.avg + ' 星 · ' + d.ratedCount + ' 人评分' : '还没有人评分') + (d.total ? ' · ' + d.total + ' 条感想' : '');
+          if (d.mine) {
+            stateRv.rating = Number(d.mine.rating || 0);
+            var ne = document.getElementById('gal-review-note');
+            if (ne && !ne.dataset.edited) ne.value = d.mine.note || '';
+            paintStars(stateRv.rating);
+          } else { stateRv.rating = 0; paintStars(0); }
+          var mineBox = document.getElementById('gal-review-mine');
+          if (mineBox && !acc()) mineBox.classList.add('gal-review-nologin');
+          if (!d.items || !d.items.length) {
+            if (list) list.innerHTML = '<p class="hint">还没有人写评分/感想，来写第一条吧。</p>';
+            return;
+          }
+          if (list) list.innerHTML = d.items.map(function (x) {
+            var av = x.avatar ? '<img src="' + esc(x.avatar) + '" alt="">' : '';
+            var stars = x.rating ? '★'.repeat(x.rating) + '☆'.repeat(5 - x.rating) : '未评分';
+            return '<div class="gal-review-item"><div class="gal-review-user">' + av +
+              '<b>' + esc(x.name || ('用户 #' + x.serial)) + '</b>' +
+              '<span class="fr-lv">Lv.' + (x.level || 1) + ' ' + esc(x.levelName || '') + '</span>' +
+              '<span class="gal-review-stars">' + stars + '</span>' +
+              '<span class="hint">' + galFmtDay(x.at) + '</span></div>' +
+              (x.note ? '<p class="gal-review-note">' + esc(x.note) + '</p>' : '') + '</div>';
+          }).join('');
+          if (list) Array.prototype.forEach.call(list.querySelectorAll('img'), function (im) { im.onerror = function () { im.style.display = 'none'; }; });
+        })
+        .catch(function (e) {
+          var list = document.getElementById('gal-review-list');
+          if (list) list.innerHTML = '<p class="hint warn">感想读取失败：' + esc(e.message) + '</p>';
+        });
+    }
+    Array.prototype.forEach.call(box.querySelectorAll('[data-greview-rate]'), function (b) {
+      b.addEventListener('click', function () {
+        var n = Number(b.getAttribute('data-greview-rate'));
+        stateRv.rating = (stateRv.rating === n) ? 0 : n;
+        paintStars(stateRv.rating);
+        saveReview({ rating: stateRv.rating });
+      });
+    });
+    var noteEl = document.getElementById('gal-review-note');
+    if (noteEl) noteEl.addEventListener('input', function () { noteEl.dataset.edited = '1'; });
+    var btn = document.getElementById('gal-review-save');
+    if (btn) btn.addEventListener('click', function () { saveReview({}); });
+    load();
   }
   var myListFilter = 'all';
   function renderMyListPanel() {
@@ -2611,14 +2688,12 @@
         var label = GAL_STATUS_LABEL[it.status] || '';
         var meta = [];
         if (label) meta.push(label);
-        if (it.rating) meta.push(it.rating + ' 星');
         if (it.status === 'done' && it.finishedAt) meta.push(galFmtDay(it.finishedAt) + ' 玩过');
         html += '<button class="gal-mylist-item" type="button" data-mylist-id="' + esc(id) + '">' +
           (cover ? '<img decoding="async" loading="lazy" src="' + cover + '" alt="">' : '<span class="gal-mylist-noimg">?</span>') +
           '<span class="gal-mylist-body"><b>' + esc(it.zh || it.title || id) + '</b>' +
           (it.title && it.title !== it.zh ? '<small>' + esc(it.title) + '</small>' : '') +
           '<i>' + esc(meta.join(' · ')) + '</i>' +
-          (it.note ? '<small class="gal-mylist-note">' + esc(it.note) + '</small>' : '') +
           '</span></button>';
       });
       html += '</div>';
@@ -2682,8 +2757,10 @@
     }
     html += '</div></div>';
 
-    // 我的清单（想玩 / 在玩 / 玩过 + 评分）
+    // 我的清单（想玩 / 在玩 / 玩过）
     html += '<div class="gal-section"><h4>我的清单</h4><div id="gal-mylist-btns"></div></div>';
+    // 评分与通关感想（公开，所有人可见）
+    html += '<div class="gal-section"><h4>评分与通关感想 <small class="hint">所有人可见</small></h4><div id="gal-review-box">' + galReviewBoxHTML(vn.id) + '</div></div>';
 
     // Steam 价格
     html += '<div class="gal-section"><h4>Steam 价格</h4><div id="gal-steam"><p class="hint">查价格…</p></div></div>';
@@ -2763,6 +2840,7 @@
 
     detailEl.innerHTML = detailBarHTML() + html;
     renderMyListBtns(vn, mainTitle);
+    bindGalReview(vn);
 
     // 类型标签：点一下按这个类型列作品（走「类型一览」那套标签 id）
     Array.prototype.forEach.call(detailEl.querySelectorAll('[data-genre]'), function (b) {
@@ -2977,16 +3055,66 @@
   var brandToggleBtn = document.getElementById('gal-brand-toggle');
   var genreToggleBtn = document.getElementById('gal-genre-toggle');
   var mylistToggleBtn = document.getElementById('gal-mylist-toggle');
+  var bdayToggleBtn = document.getElementById('gal-birthday-toggle');
+  var birthdayPanel = document.getElementById('gal-birthday-panel');
   function resetOtherPanelBtns(which) {
     if (brandToggleBtn && which !== 'brand') brandToggleBtn.textContent = '会社一览';
     if (genreToggleBtn && which !== 'genre') genreToggleBtn.textContent = '类型一览';
     if (mylistToggleBtn && which !== 'mylist') mylistToggleBtn.textContent = '我的清单';
+    if (bdayToggleBtn && which !== 'birthday') bdayToggleBtn.textContent = '🎂 角色生日';
+  }
+  function pad2(n) { n = Number(n) || 1; return (n < 10 ? '0' : '') + n; }
+  function birthdayDefaultDate() {
+    var d = new Date();
+    return d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate());
+  }
+  function renderBirthdayPanel(dateStr) {
+    if (!birthdayPanel) return;
+    dateStr = dateStr || birthdayDefaultDate();
+    var ps = dateStr.split('-');
+    var m = Number(ps[1]) || (new Date().getMonth() + 1);
+    var d = Number(ps[2]) || new Date().getDate();
+    birthdayPanel.innerHTML = '<div class="gal-brand-group"><b>🎂 Galgame 角色生日</b>' +
+      '<div class="gal-birthday-bar"><input type="date" id="gal-birthday-date" value="' + esc(dateStr) + '">' +
+      '<span class="hint" id="gal-birthday-info">读取中…</span></div>' +
+      '<div id="gal-birthday-list"><p class="hint">正在查 ' + m + ' 月 ' + d + ' 日过生日的角色…</p></div>' +
+      '<p class="hint">生日数据来自 VNDB；点日期可以看别的日子。</p></div>';
+    var dateEl = document.getElementById('gal-birthday-date');
+    if (dateEl) dateEl.addEventListener('change', function () { renderBirthdayPanel(dateEl.value); });
+    var list = document.getElementById('gal-birthday-list');
+    var info = document.getElementById('gal-birthday-info');
+    fetch(RELAY_BASE + '/api/birthdays?month=' + m + '&day=' + d)
+      .then(function (r) { return r.json(); })
+      .then(function (data) {
+        if (!data || data.error) throw new Error((data && data.error) || '读取失败');
+        var items = data.items || [];
+        if (info) info.textContent = m + ' 月 ' + d + ' 日 · 共 ' + items.length + ' 位角色';
+        if (!items.length) {
+          if (list) list.innerHTML = '<p class="hint">这一天没有找到过生日的 Galgame 角色。</p>';
+          return;
+        }
+        if (list) list.innerHTML = '<div class="gal-birthday-list">' + items.map(function (c) {
+          var name = esc(c.name || '');
+          var orig = esc(c.original || '');
+          var img = c.image && c.image.url ? imgProxy(c.image.url) : '';
+          var works = (c.vns || []).slice(0, 3).map(function (v) { return esc(v.title || v.id); }).join(' / ');
+          return '<div class="gal-birthday-item">' +
+            (img ? '<img loading="lazy" decoding="async" src="' + esc(img) + '" alt="">' : '<span class="gal-mylist-noimg">?</span>') +
+            '<div class="gal-birthday-body"><b>' + name + '</b>' +
+            (orig && orig !== name ? '<small>' + orig + '</small>' : '') +
+            (works ? '<small>' + works + '</small>' : '') + '</div></div>';
+        }).join('') + '</div>';
+      })
+      .catch(function (e) {
+        if (list) list.innerHTML = '<p class="hint warn">角色生日读取失败：' + esc(e.message) + '</p>';
+      });
   }
   if (genreToggleBtn) {
     genreToggleBtn.addEventListener('click', function () {
       if (!brandPanel) return;
       var willShow = brandPanel.hidden || brandPanel.getAttribute('data-mode') !== 'genre';
       resetOtherPanelBtns('genre');
+      if (birthdayPanel) birthdayPanel.hidden = true;
       if (willShow) {
         renderGenrePanel();
         brandPanel.setAttribute('data-mode', 'genre');
@@ -3001,6 +3129,7 @@
       if (!brandPanel) return;
       var willShow = brandPanel.hidden || brandPanel.getAttribute('data-mode') !== 'brand';
       resetOtherPanelBtns('brand');
+      if (birthdayPanel) birthdayPanel.hidden = true;
       if (willShow) { renderBrandPanel(); brandPanel.setAttribute('data-mode', 'brand'); }
       brandPanel.hidden = !willShow;
       brandToggleBtn.textContent = willShow ? '收起会社一览' : '会社一览';
@@ -3012,12 +3141,23 @@
       if (!brandPanel) return;
       var willShow = brandPanel.hidden || brandPanel.getAttribute('data-mode') !== 'mylist';
       resetOtherPanelBtns('mylist');
+      if (birthdayPanel) birthdayPanel.hidden = true;
       if (willShow) {
         renderMyListPanel();
         brandPanel.setAttribute('data-mode', 'mylist');
       }
       brandPanel.hidden = !willShow;
       mylistToggleBtn.textContent = willShow ? '收起我的清单' : '我的清单';
+    });
+  }
+  if (bdayToggleBtn && birthdayPanel) {
+    bdayToggleBtn.addEventListener('click', function () {
+      var willShow = birthdayPanel.hidden;
+      resetOtherPanelBtns('birthday');
+      if (brandPanel) brandPanel.hidden = true;
+      if (willShow) renderBirthdayPanel();
+      birthdayPanel.hidden = !willShow;
+      bdayToggleBtn.textContent = willShow ? '收起角色生日' : '🎂 角色生日';
     });
   }
 
