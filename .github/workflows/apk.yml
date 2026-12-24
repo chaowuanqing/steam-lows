@@ -22,10 +22,23 @@ on:
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 45
 
     steps:
       - uses: actions/checkout@v4
+
+      # 内置 KiriKiri2 运行时：固定到 galgame-hub 的提交，构建时下载 assets / jniLibs / classes2.dex
+      - name: 下载内置 KR 运行时
+        run: |
+          curl -fsSL "https://codeload.github.com/Siki0721/galgame-hub/tar.gz/1e4cb6efc67c8f742f1539a7ed484f9639c3ff47" -o /tmp/galgame-hub.tar.gz
+          tar -xzf /tmp/galgame-hub.tar.gz -C /tmp
+          SRC="/tmp/galgame-hub-1e4cb6efc67c8f742f1539a7ed484f9639c3ff47"
+          mkdir -p kr-engine
+          cp -r "$SRC/kirikiri-runtime/assets" kr-engine/assets
+          cp -r "$SRC/kirikiri-runtime/jniLibs" kr-engine/jniLibs
+          cp "$SRC/kirikiri-runtime/classes2.dex" kr-engine/classes2.dex
+          cp -r "$SRC/licenses" kr-engine/licenses
+          ls -lh kr-engine/classes2.dex kr-engine/jniLibs/arm64-v8a
 
       # Capacitor 6 用的是 AGP 8.2.1 + Gradle 8.2.1，只认 JDK 17（21 会报 unsupported class file）
       - uses: actions/setup-java@v4
@@ -88,6 +101,9 @@ jobs:
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: node scripts/android-sign.mjs
 
+      - name: 接入内置 KR 引擎（assets / jniLibs / Manifest）
+        run: node scripts/android-kr-engine.mjs
+
       - name: 打包 debug APK
         run: |
           cd android
@@ -101,6 +117,9 @@ jobs:
           echo "===== 末尾 120 行 ====="
           tail -120 gradle.log
           exit $code
+
+      - name: 合并内置 KR 引擎 dex 并重签 APK
+        run: node scripts/android-kr-merge.mjs
 
       - name: 失败时保存构建日志
         if: failure()

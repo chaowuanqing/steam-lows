@@ -1779,4 +1779,260 @@ public class ScreenLingoPlugin extends Plugin {
         } catch (Throwable ignored) {}
         super.handleOnPause();
     }
+
+    // ================= 内置 KiriKiri2（KR）游戏启动 =================
+
+    private java.io.File krRoot() {
+        java.io.File base = getContext().getExternalFilesDir(null);
+        if (base == null) base = getContext().getFilesDir();
+        java.io.File dir = new java.io.File(base, "kr");
+        if (!dir.exists()) dir.mkdirs();
+        return dir;
+    }
+
+    private java.io.File krFindXp3(java.io.File dir, int depth) {
+        if (dir == null || !dir.isDirectory() || depth < 0) return null;
+        java.io.File data = new java.io.File(dir, "data.xp3");
+        if (data.isFile()) return data;
+        java.io.File[] children = dir.listFiles();
+        if (children == null) return null;
+        for (java.io.File c : children) {
+            if (c.isFile() && c.getName().toLowerCase(java.util.Locale.ROOT).endsWith(".xp3")) return c;
+        }
+        for (java.io.File c : children) {
+            if (c.isDirectory()) {
+                java.io.File f = krFindXp3(c, depth - 1);
+                if (f != null) return f;
+            }
+        }
+        return null;
+    }
+
+    private String krSafeName(String s) {
+        s = (s == null ? "" : s).trim();
+        if (s.isEmpty()) s = "KR游戏";
+        s = s.replaceAll("[\\\\/:*?\"<>|\\x00-\\x1f]", "_");
+        if (s.length() > 60) s = s.substring(0, 60);
+        return s.isEmpty() ? "KR游戏" : s;
+    }
+
+    private void krCopyTree(androidx.documentfile.provider.DocumentFile src, java.io.File dst) throws Exception {
+        if (src == null) return;
+        if (!dst.exists() && !dst.mkdirs()) throw new Exception("无法创建目录：" + dst.getAbsolutePath());
+        androidx.documentfile.provider.DocumentFile[] children = src.listFiles();
+        if (children == null) return;
+        byte[] buf = new byte[64 * 1024];
+        for (androidx.documentfile.provider.DocumentFile c : children) {
+            if (c == null) continue;
+            String name = c.getName();
+            if (name == null || name.isEmpty() || ".".equals(name) || "..".equals(name)) continue;
+            if (c.isDirectory()) {
+                krCopyTree(c, new java.io.File(dst, name));
+            } else {
+                java.io.InputStream in = null;
+                java.io.OutputStream out = null;
+                try {
+                    in = getContext().getContentResolver().openInputStream(c.getUri());
+                    if (in == null) continue;
+                    out = new java.io.FileOutputStream(new java.io.File(dst, name));
+                    int n;
+                    while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+                    out.flush();
+                } finally {
+                    try { if (in != null) in.close(); } catch (Throwable ignored) {}
+                    try { if (out != null) out.close(); } catch (Throwable ignored) {}
+                }
+            }
+        }
+    }
+
+    private void krDelete(java.io.File f) {
+        if (f == null || !f.exists()) return;
+        java.io.File[] kids = f.listFiles();
+        if (kids != null) for (java.io.File k : kids) krDelete(k);
+        f.delete();
+    }
+
+    private boolean krEngineAvailable() {
+        if (Build.VERSION.SDK_INT < 29) return false;
+        boolean abiOk = false;
+        String[] abis = Build.SUPPORTED_ABIS;
+        if (abis != null) for (String a : abis) if ("arm64-v8a".equals(a) || "armeabi-v7a".equals(a)) { abiOk = true; break; }
+        if (!abiOk) return false;
+        try {
+            Class.forName("org.tvp.kirikiri2.KR2Activity", false, ScreenLingoPlugin.class.getClassLoader());
+            return true;
+        } catch (Throwable e) { return false; }
+    }
+
+    private String krNameOf(java.io.File dir) {
+        try {
+            java.io.File nf = new java.io.File(dir, ".krname");
+            if (nf.isFile()) {
+                byte[] b = java.nio.file.Files.readAllBytes(nf.toPath());
+                String s = new String(b, java.nio.charset.StandardCharsets.UTF_8).trim();
+                if (!s.isEmpty()) return s;
+            }
+        } catch (Throwable ignored) {}
+        return dir.getName();
+    }
+
+    @PluginMethod
+    public void krList(PluginCall call) {
+        JSObject ret = new JSObject();
+        ret.put("ok", true);
+        ret.put("available", krEngineAvailable());
+        ret.put("dir", krRoot().getAbsolutePath());
+        com.getcapacitor.JSArray arr = new com.getcapacitor.JSArray();
+        try {
+            java.io.File[] dirs = krRoot().listFiles();
+            if (dirs != null) {
+                for (java.io.File d : dirs) {
+                    if (!d.isDirectory() || d.getName().startsWith(".")) continue;
+                    java.io.File xp3 = krFindXp3(d, 3);
+                    if (xp3 == null) continue;
+                    JSObject o = new JSObject();
+                    o.put("id", d.getName());
+                    o.put("name", krNameOf(d));
+                    o.put("path", d.getAbsolutePath());
+                    o.put("xp3", xp3.getAbsolutePath());
+                    arr.put(o);
+                }
+            }
+        } catch (Throwable e) {
+            call.reject("读取游戏列表失败：" + e.getMessage());
+            return;
+        }
+        ret.put("games", arr);
+        call.resolve(ret);
+    }
+
+    @PluginMethod
+    public void pickKrGame(PluginCall call) {
+        try {
+            Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);
+            intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION
+                    | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
+            startActivityForResult(call, intent, "krFolderPicked");
+        } catch (Throwable e) {
+            call.reject("打不开文件夹选择器：" + e.getMessage());
+        }
+    }
+
+    @ActivityCallback
+    private void krFolderPicked(PluginCall call, ActivityResult result) {
+        if (call == null) return;
+        if (result == null || result.getResultCode() != Activity.RESULT_OK
+                || result.getData() == null || result.getData().getData() == null) {
+            call.reject("没有选择游戏文件夹");
+            return;
+        }
+        final Uri treeUri = result.getData().getData();
+        try {
+            int flags = result.getData().getFlags() & Intent.FLAG_GRANT_READ_URI_PERMISSION;
+            getContext().getContentResolver().takePersistableUriPermission(treeUri, flags);
+        } catch (Throwable ignored) {}
+        final String display;
+        try {
+            androidx.documentfile.provider.DocumentFile tree = androidx.documentfile.provider.DocumentFile.fromTreeUri(getContext(), treeUri);
+            String n = tree == null ? null : tree.getName();
+            display = (n == null || n.trim().isEmpty()) ? "KR游戏" : n.trim();
+        } catch (Throwable e) {
+            call.reject("读取文件夹失败：" + e.getMessage());
+            return;
+        }
+        final String id = krSafeName(display) + "_" + System.currentTimeMillis();
+        final java.io.File dest = new java.io.File(krRoot(), id);
+        new Thread(() -> {
+            try {
+                androidx.documentfile.provider.DocumentFile tree = androidx.documentfile.provider.DocumentFile.fromTreeUri(getContext(), treeUri);
+                if (tree == null) throw new Exception("无法读取选中的文件夹");
+                krCopyTree(tree, dest);
+                java.io.File xp3 = krFindXp3(dest, 3);
+                if (xp3 == null) {
+                    krDelete(dest);
+                    throw new Exception("文件夹里没有找到 data.xp3 或 .xp3 文件，不是 KR 游戏目录");
+                }
+                try {
+                    java.io.FileOutputStream nf = new java.io.FileOutputStream(new java.io.File(dest, ".krname"));
+                    nf.write(display.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                    nf.close();
+                } catch (Throwable ignored) {}
+                JSObject ret = new JSObject();
+                ret.put("ok", true);
+                ret.put("id", id);
+                ret.put("name", display);
+                ret.put("path", dest.getAbsolutePath());
+                ret.put("xp3", xp3.getAbsolutePath());
+                call.resolve(ret);
+            } catch (Throwable e) {
+                krDelete(dest);
+                call.reject("导入失败：" + (e.getMessage() == null ? "复制游戏失败" : e.getMessage()));
+            }
+        }, "sz-kr-import").start();
+    }
+
+    private String krXmlEscape(String s) {
+        return String.valueOf(s == null ? "" : s).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;").replace("'", "&apos;");
+    }
+
+    private void krWriteRecent(java.io.File xp3) throws Exception {
+        String xml = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<RecentPathList>\n    <Item Path=\"" + krXmlEscape(xp3.getAbsolutePath()) + "\"/>\n</RecentPathList>\n";
+        java.io.File base = new java.io.File(getContext().getFilesDir(), ".preference");
+        if (!base.exists()) base.mkdirs();
+        java.io.FileOutputStream out = new java.io.FileOutputStream(new java.io.File(base, "recentpath.xml"));
+        out.write(xml.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        out.flush();
+        out.close();
+        java.io.File ext = getContext().getExternalFilesDir(null);
+        if (ext != null) {
+            java.io.File b2 = new java.io.File(ext, ".preference");
+            if (!b2.exists()) b2.mkdirs();
+            java.io.FileOutputStream o2 = new java.io.FileOutputStream(new java.io.File(b2, "recentpath.xml"));
+            o2.write(xml.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            o2.flush();
+            o2.close();
+        }
+    }
+
+    @PluginMethod
+    public void krLaunch(PluginCall call) {
+        String id = call.getString("id", "");
+        if (id == null || id.isEmpty()) { call.reject("缺少游戏 id"); return; }
+        if (!krEngineAvailable()) {
+            call.reject("当前手机/系统不支持内置 KR 引擎（需要 Android 10+ 和 arm64/armv7）");
+            return;
+        }
+        try {
+            java.io.File dir = new java.io.File(krRoot(), id);
+            java.io.File xp3 = krFindXp3(dir, 3);
+            if (xp3 == null) { call.reject("找不到 data.xp3 或 .xp3 文件"); return; }
+            krWriteRecent(xp3);
+            Intent intent = new Intent();
+            intent.setClassName(getContext().getPackageName(), "org.tvp.kirikiri2.KR2Activity");
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
+            getContext().startActivity(intent);
+            JSObject ret = new JSObject();
+            ret.put("ok", true);
+            ret.put("xp3", xp3.getAbsolutePath());
+            call.resolve(ret);
+        } catch (Throwable e) {
+            call.reject("启动失败：" + (e.getMessage() == null ? "KR 引擎启动失败" : e.getMessage()));
+        }
+    }
+
+    @PluginMethod
+    public void krRemove(PluginCall call) {
+        String id = call.getString("id", "");
+        if (id == null || id.isEmpty()) { call.reject("缺少游戏 id"); return; }
+        try {
+            java.io.File dir = new java.io.File(krRoot(), id);
+            if (dir.exists()) krDelete(dir);
+            JSObject ret = new JSObject();
+            ret.put("ok", true);
+            call.resolve(ret);
+        } catch (Throwable e) {
+            call.reject("删除失败：" + e.getMessage());
+        }
+    }
 }

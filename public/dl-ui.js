@@ -730,6 +730,26 @@
     }
   }
 
+  /** Galgame 启动页 */
+  function applyLaunch() {
+    var lp = document.getElementById('launch-page');
+    if (lp) lp.hidden = mode !== 'launch';
+    if (mode === 'launch') {
+      var tr = document.getElementById('tr-page');
+      if (tr) tr.hidden = true;
+      var fp = document.getElementById('files-page');
+      if (fp) fp.hidden = true;
+      RADAR_NODES.forEach(function (sel) {
+        var el = document.querySelector(sel);
+        if (el) el.style.display = 'none';
+      });
+      TOP_NODES.forEach(function (sel) {
+        var el = document.querySelector(sel);
+        if (el) el.style.display = 'none';
+      });
+    }
+  }
+
   /** 关掉作品库上层的所有浮层/详情（会社浮层、会社页、作品详情），避免切子页后残留 */
   function closeGalOverlays() {
     if (!window.szCloseScreen) return;
@@ -857,6 +877,7 @@
     for (var i = 0; i < btns.length; i++) {
       btns[i].classList.toggle('active', btns[i].getAttribute('data-mode') === mode);
     }
+    applyLaunch();
   }
 
   document.addEventListener('click', function (e) {
@@ -912,7 +933,7 @@
   // ---------- 统一导航栈：返回 / × 都回到「点进来之前那一屏」 ----------
   // 每进入一个新界面 = 栈里压一层 + 浏览器历史压一格；
   // 关闭（× / 返回键 / 右滑）= 弹掉最上面一层，把下面那层原样放回来。
-  var MODES = ['tools', 'galgame', 'forum', 'me'];
+  var MODES = ['tools', 'launch', 'galgame', 'forum', 'me'];
   var mode = 'tools';
   var galsub = 'lib';
   var tool = 'deals';
