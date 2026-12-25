@@ -2005,6 +2005,35 @@ public class ScreenLingoPlugin extends Plugin {
         } catch (Throwable ignored) {}
     }
 
+    private static final java.util.Map<String, double[]> KR_RATE =
+            new java.util.concurrent.ConcurrentHashMap<>();
+
+    /** 根据本轮进度采样算解压速度/预计剩余（bytes 优先，没总字节就用文件个数近似） */
+    private String krRateText(String key, long bytesDone, long bytesTotal, int done, int total) {
+        long now = System.currentTimeMillis();
+        boolean useBytes = bytesTotal > 0;
+        boolean useCount = !useBytes && total > 0;
+        if (!useBytes && !useCount) return "";
+        double[] r = KR_RATE.get(key);
+        double value = useBytes ? Math.max(0, bytesDone) : Math.max(0, done);
+        double limit = useBytes ? (double) bytesTotal : (double) total;
+        if (r == null) {
+            r = new double[]{now, value, 0};
+            KR_RATE.put(key, r);
+            return "";
+        }
+        double dt = (now - r[0]) / 1000.0;
+        if (dt >= 0.2 && value >= r[1]) {
+            double inst = (value - r[1]) / dt;
+            if (inst > 0) r[2] = r[2] > 0 ? r[2] * 0.65 + inst * 0.35 : inst;
+        }
+        r[0] = now;
+        r[1] = value;
+        if (r[2] <= 0 || value >= limit) return "";
+        long sec = Math.max(1, Math.round((limit - value) / r[2]));
+        return " · 预计剩余 " + fmtEtaSec(sec);
+    }
+
     private void krResolveUi(PluginCall call, JSObject ret) {
         try {
             Activity act = getActivity();
@@ -2395,7 +2424,8 @@ public class ScreenLingoPlugin extends Plugin {
                         int tt = j.optInt("total", -1);
                         int pct = bt > 0 ? (int) Math.min(100, bd * 100 / bt) : (tt > 0 ? (int) Math.min(100, d * 100 / tt) : -1);
                         String cur = j.optString("current", "");
-                        krNotify("extract", pct, "正在解压压缩包…" + (pct >= 0 ? pct + "%" : "") + (cur == null || cur.isEmpty() ? "" : " · " + cur));
+                        String eta = krRateText(jobId + ":e", bd, bt, d, tt);
+                        krNotify("extract", pct, "正在解压压缩包…" + (pct >= 0 ? pct + "%" : "") + (cur == null || cur.isEmpty() ? "" : " · " + cur) + eta);
                     }
                     try { Thread.sleep(250L); } catch (InterruptedException e) { break; }
                 }
@@ -2503,7 +2533,8 @@ public class ScreenLingoPlugin extends Plugin {
                         int tt = j.optInt("total", -1);
                         int pct = bt > 0 ? (int) Math.min(100, bd * 100 / bt) : (tt > 0 ? (int) Math.min(100, d * 100 / tt) : -1);
                         String cur = j.optString("current", "");
-                        krNotify("extract", pct, "正在解压压缩包…" + (pct >= 0 ? pct + "%" : "") + (cur == null || cur.isEmpty() ? "" : " · " + cur));
+                        String eta = krRateText(jobId + ":e", bd, bt, d, tt);
+                        krNotify("extract", pct, "正在解压压缩包…" + (pct >= 0 ? pct + "%" : "") + (cur == null || cur.isEmpty() ? "" : " · " + cur) + eta);
                     }
                     try { Thread.sleep(250L); } catch (InterruptedException e) { break; }
                 }

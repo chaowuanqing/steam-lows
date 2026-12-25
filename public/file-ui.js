@@ -62,6 +62,7 @@
     jobId: '',
   };
   var jobTimer = null;
+  var jobRate = null;
   var pressTimer = null;
   var pressItem = null;
   var ignoreClickUntil = 0;
@@ -90,6 +91,14 @@
     if (n >= 1048576) return (n / 1048576).toFixed(1) + ' MB';
     if (n >= 1024) return Math.round(n / 1024) + ' KB';
     return n + ' B';
+  }
+
+  function fmtEta(sec) {
+    sec = Number(sec) || 0;
+    if (sec <= 0) return '';
+    if (sec < 60) return Math.ceil(sec) + ' 秒';
+    if (sec < 3600) return Math.floor(sec / 60) + ' 分 ' + Math.round(sec % 60) + ' 秒';
+    return (sec / 3600).toFixed(1) + ' 小时';
   }
 
   function fmtTime(ms) {
@@ -479,6 +488,7 @@
     if (jobBox) jobBox.hidden = false;
     if (jobBar) jobBar.style.width = '0%';
     if (jobText) jobText.textContent = '处理中…';
+    jobRate = { at: Date.now(), bytes: 0, done: 0, speedB: 0, speedCount: 0 };
     var p = plug();
     jobTimer = setInterval(async function () {
       if (!p || !p.fsJob) return;
@@ -487,13 +497,32 @@
       if (!r) return;
       if (r.status === 'running') {
         var pct = -1;
-        if (Number(r.total) > 0) pct = Math.min(99, Math.round((Number(r.done) / Number(r.total)) * 100));
-        else if (Number(r.bytesTotal) > 0) pct = Math.min(99, Math.round((Number(r.bytesDone) / Number(r.bytesTotal)) * 100));
+        var bd = Number(r.bytesDone) || 0, bt = Number(r.bytesTotal) || 0;
+        var dn = Number(r.done) || 0, tt = Number(r.total) || 0;
+        var now = Date.now();
+        if (jobRate && now - jobRate.at >= 250) {
+          var dt = (now - jobRate.at) / 1000;
+          if (bt > 0 && bd >= jobRate.bytes) {
+            var inst = (bd - jobRate.bytes) / dt;
+            if (inst > 0) jobRate.speedB = jobRate.speedB > 0 ? jobRate.speedB * 0.65 + inst * 0.35 : inst;
+          }
+          if (tt > 0 && dn >= jobRate.done) {
+            var inst2 = (dn - jobRate.done) / dt;
+            if (inst2 > 0) jobRate.speedCount = jobRate.speedCount > 0 ? jobRate.speedCount * 0.65 + inst2 * 0.35 : inst2;
+          }
+          jobRate.at = now; jobRate.bytes = bd; jobRate.done = dn;
+        }
+        if (tt > 0) pct = Math.min(99, Math.round((dn / tt) * 100));
+        else if (bt > 0) pct = Math.min(99, Math.round((bd / bt) * 100));
         if (jobBar) jobBar.style.width = (pct >= 0 ? pct : 15) + '%';
         if (jobText) {
           var line = r.current ? '正在处理：' + r.current : '处理中…';
-          if (Number(r.total) > 0) line += '（' + r.done + '/' + r.total + '）';
-          else if (Number(r.bytesTotal) > 0) line += '（' + fmtSize(r.bytesDone) + ' / ' + fmtSize(r.bytesTotal) + '）';
+          if (tt > 0) line += '（' + dn + '/' + tt + '）';
+          else if (bt > 0) line += '（' + fmtSize(bd) + ' / ' + fmtSize(bt) + '）';
+          var eta = '';
+          if (bt > 0 && bd < bt && jobRate.speedB > 0) eta = fmtEta((bt - bd) / jobRate.speedB);
+          else if (tt > 0 && dn < tt && jobRate.speedCount > 0) eta = fmtEta((tt - dn) / jobRate.speedCount);
+          if (eta) line += ' · 预计剩余 ' + eta;
           jobText.textContent = line;
         }
         return;

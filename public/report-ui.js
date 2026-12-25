@@ -588,7 +588,7 @@
       .catch(function () { return []; });
 
     // Steam galgame 榜单（CI 里生成，随 Pages 发出来）
-    var dBASE = window.szDataBase || 'https://chaowuanqing.github.io/steam-lows/';
+    var dBASE = window.szDataBase || 'https://suizhi-web.pages.dev/';
     var pWeekly = fetch(dBASE + 'data/weekly.json')
       .then(function (r) { return r.ok ? r.json() : null; })
       .catch(function () { return null; });

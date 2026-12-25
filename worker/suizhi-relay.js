@@ -2283,7 +2283,7 @@ async function handleCharZh(request, env, p) {
   }
 }
 
-async function handleBirthdays(request, env, p) {
+async function handleBirthdays(request, env, p, ctx) {
   if (p !== '/api/birthdays' || request.method !== 'GET') return null;
   const vu = new URL(request.url);
   let m = parseInt(vu.searchParams.get('month') || '0', 10);
@@ -2292,6 +2292,16 @@ async function handleBirthdays(request, env, p) {
     const dt = new Date(Date.now() + 8 * 3600000);
     m = dt.getUTCMonth() + 1; d = dt.getUTCDate();
   }
+  let cache = null;
+  let cacheKey = null;
+  try {
+    if (typeof caches !== 'undefined' && caches.default) {
+      cache = caches.default;
+      cacheKey = new Request('https://cache.suizhi.local/birthdays?m=' + m + '&d=' + d, { method: 'GET' });
+      const hit = await cache.match(cacheKey);
+      if (hit) return hit;
+    }
+  } catch (e) {}
   try {
     let all = [];
     for (let page = 1; page <= 3; page++) {
@@ -2321,10 +2331,14 @@ async function handleBirthdays(request, env, p) {
     all.sort((a, b) => (b._pop || 0) - (a._pop || 0) || String(a.name || '').localeCompare(String(b.name || '')));
     for (const c of all) delete c._pop;
     await ensureBirthdayNames(env, all);
-    return new Response(JSON.stringify({ ok: true, month: m, day: d, count: all.length, items: all }), {
+    const res = new Response(JSON.stringify({ ok: true, month: m, day: d, count: all.length, items: all }), {
       status: 200,
       headers: { ...CORS, 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'public, max-age=600' },
     });
+    if (cache && cacheKey && ctx && ctx.waitUntil) {
+      try { ctx.waitUntil(cache.put(cacheKey, res.clone())); } catch (e) {}
+    }
+    return res;
   } catch (e) {
     return new Response(JSON.stringify({ error: '角色生日读取失败：' + String(e && e.message || e) }), {
       status: 502, headers: { ...CORS, 'Content-Type': 'application/json; charset=utf-8' },
@@ -2333,12 +2347,12 @@ async function handleBirthdays(request, env, p) {
 }
 
 export default {
-  async fetch(request, env) {
+  async fetch(request, env, ctx) {
     __ENV = env || {};
     const url = new URL(request.url);
     const p = url.pathname.replace(/\/+$/, '');
     if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: CORS });
-    const bdayRes = await handleBirthdays(request, env, p);
+    const bdayRes = await handleBirthdays(request, env, p, ctx);
     if (bdayRes) return bdayRes;
     const charZhRes = await handleCharZh(request, env, p);
     if (charZhRes) return charZhRes;

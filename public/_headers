@@ -1,0 +1,8 @@
+/*
+  Access-Control-Allow-Origin: *
+/data/*
+  Cache-Control: public, max-age=300
+/index.html
+  Cache-Control: no-cache
+/version.json
+  Cache-Control: no-cache

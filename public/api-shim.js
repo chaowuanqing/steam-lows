@@ -13,7 +13,7 @@
    * 打包成 APK 时（Capacitor 壳），页面 origin 是 https://localhost，
    * 本地没有 data/ 目录，数据必须去线上取。网站在 Pages 上时仍然走同目录的 data/。
    */
-  var REMOTE_BASE = 'https://chaowuanqing.github.io/steam-lows/';
+  var REMOTE_BASE = 'https://suizhi-web.pages.dev/';
   var IN_APP = /^(localhost|127\.0\.0\.1)$/.test(location.hostname) && location.protocol === 'https:';
   var DATA_BASE = (IN_APP || location.hostname === 'app.local') ? REMOTE_BASE : './';
   // 周报要用绝对地址去 Pages 拉 data/weekly.json（GitHub Pages 带 CORS *）

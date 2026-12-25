@@ -14,6 +14,7 @@
   // 源按「国内能不能通」排序：Pages 和 App 自己拉数据同一个域名（最稳），
   // 其次 jsDelivr，最后 raw.githubusercontent（国内常被墙）。
   var SOURCES = [
+    'https://suizhi-web.pages.dev/version.json',
     'https://chaowuanqing.github.io/steam-lows/version.json',
     'https://cdn.jsdelivr.net/gh/chaowuanqing/steam-lows@main/version.json',
     'https://raw.githubusercontent.com/chaowuanqing/steam-lows/main/version.json',
