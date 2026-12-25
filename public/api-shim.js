@@ -114,7 +114,8 @@
         gamesTracked: DATA.totalGames || items.length,
       },
       counts: c,
-      totalSpecials: items.length,
+      // 首屏只带 deals 快数据时 items.length 只是“雷达里那几条”，总特惠数用 counts.all
+      totalSpecials: (c && c.all) || items.length,
       refresh: { running: false, phase: '', done: 0, total: 0, error: null },
       config: { cc: 'cn', refreshHours: DATA.refreshHours || 6, autoRefresh: false, hasItadKey: false },
       itad: { hasKey: false, country: 'CN', gamesWithLow: DATA.itadCount || 0 },
@@ -519,10 +520,7 @@
           resolve('static');
           markStaticUiSoon(0);
           try { window.dispatchEvent(new Event('static-ready')); } catch (e) {}
-          if (allowFull) ensureFull();
-          else {
-            try { window.dispatchEvent(new Event('data-saver-on')); } catch (e) {}
-          }
+          // 全量 latest.json 20MB 很拖手机：不在启动时自动拉/解析，等用户进「全部特惠 / 搜索 / 作品详情 / Galgame」再按需加载
           return;
         }
         // 没有快数据（老版本产物）→ 老老实实等全量

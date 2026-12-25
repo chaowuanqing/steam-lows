@@ -611,7 +611,7 @@
   document.addEventListener('DOMContentLoaded', function () {
     bind();
     refreshFriendSummary();
-    setInterval(function () { if (!document.hidden) refreshFriendSummary(); }, 20000);
+    setInterval(function () { if (!document.hidden) refreshFriendSummary(); }, 30000);
     document.addEventListener('visibilitychange', function () { if (!document.hidden) refreshFriendSummary(); });
   });
   window.szFriendsShow = function () {

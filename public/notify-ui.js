@@ -181,7 +181,7 @@
     setTimeout(checkPendingLink, 600);
     state.timer = setInterval(function () {
       if (!getPlugin() || !document.hidden) poll();
-    }, 20000);
+    }, 30000);
     document.addEventListener('visibilitychange', function () {
       if (!document.hidden) {
         state.cfg = loadCfg(); renderConfigUi(); syncNative(); poll();
