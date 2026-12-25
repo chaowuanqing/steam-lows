@@ -610,7 +610,7 @@
   }
   document.addEventListener('DOMContentLoaded', function () {
     bind();
-    refreshFriendSummary();
+    setTimeout(refreshFriendSummary, 2000);
     setInterval(function () { if (!document.hidden) refreshFriendSummary(); }, 30000);
     document.addEventListener('visibilitychange', function () { if (!document.hidden) refreshFriendSummary(); });
   });

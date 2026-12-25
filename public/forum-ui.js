@@ -1057,7 +1057,7 @@
   window.szForumViewImage = function (list, index) { openViewer(list || [], Number(index) || 0); };
   // 版主/超管：未审核时有红点提醒（进 App 和每 60 秒刷新一次）
   try {
-    refreshBadge();
+    setTimeout(refreshBadge, 2500);
     setInterval(function () { if (!document.hidden) refreshBadge(); }, 60000);
     document.addEventListener('visibilitychange', function () { if (!document.hidden) refreshBadge(); });
   } catch (e) {}

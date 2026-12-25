@@ -2852,3 +2852,6 @@ body.forum-viewer-open { overflow: hidden; }
 /* 好友列表：头像未读红点 */
 .fr-item-ava { position: relative; display: inline-flex; flex: none; align-items: center; justify-content: center; }
 .fr-unread-dot { position: absolute; top: -3px; right: -3px; min-width: 16px; height: 16px; line-height: 14px; padding: 0 4px; border-radius: 9px; background: #e5484d; color: #fff; font-size: 10px; font-style: normal; text-align: center; box-sizing: border-box; border: 1px solid var(--card); }
+
+/* 离屏卡片先不渲染，减轻长列表滚动压力 */
+.card { content-visibility: auto; contain-intrinsic-size: 320px 240px; }

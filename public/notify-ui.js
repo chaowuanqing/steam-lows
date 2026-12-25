@@ -177,7 +177,7 @@
     bind();
     syncAccount();
     syncNative();
-    poll();
+    setTimeout(poll, 2500);
     setTimeout(checkPendingLink, 600);
     state.timer = setInterval(function () {
       if (!getPlugin() || !document.hidden) poll();

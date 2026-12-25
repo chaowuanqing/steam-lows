@@ -20,7 +20,7 @@
     q: '',
     sort: 'smart',
     page: 1,
-    pageSize: 48,
+    pageSize: 24,
     minDiscount: 0,
     maxPrice: 0,
     jpOnly: false,
@@ -1282,12 +1282,8 @@ let brandJobs = 0;
     syncGalChips();
     // 首屏用的是「史低雷达」快数据，全量数据到位后把头部数字修正一下
     window.addEventListener('full-ready', () => {
+      // 全量数据只在搜索/翻页/详情时按需加载；这里只修正头部数字，不能把用户刚点的「加载更多」重置回第一页
       loadState().catch(() => {});
-      // 全量数据到位后把当前列表也重拉一遍，避免首屏快数据/全量数据衔接时计数和列表对不上
-      if (S.tab !== 'watch' && S.tab !== 'translate' && S.tab !== 'events') {
-        if (S.loading) S.reloadQueued = true;
-        else load(true);
-      }
     });
     // 调试信息（也方便用户反馈问题）：视口宽度 / 像素比 / 版本
     const dbg = document.getElementById('vp');

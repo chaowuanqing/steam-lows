@@ -217,6 +217,19 @@ if (!NO_DATA) {
     fs.writeFileSync(path.join(DIST, 'data', 'deals.json'), JSON.stringify(fast));
     dealsCount = dealsItems.length;
     console.log('  data/deals.json  首屏快数据 ' + dealsItems.length + ' 条');
+
+    // 其它雷达页签的首屏（24 条）也预生成：点页签先秒开，不下载/解析 20MB 全量
+    const firstTabs = ['all', 'low', 'week', 'popular', 'cheap', 'free', 'tie', 'near'];
+    for (const tab of firstTabs) {
+      const r = Q.query({
+        items: compact, tab, q: '', sort: 'smart', page: 1, pageSize: 24, now: Date.now(),
+      });
+      fs.writeFileSync(path.join(DIST, 'data', 'first-' + tab + '.json'), JSON.stringify({
+        updatedAt: latest.updatedAt, currency: latest.currency, currencySymbol: latest.currencySymbol,
+        total: r.total, page: 1, pageSize: 24, items: r.items,
+      }));
+    }
+    console.log('  data/first-*.json  预生成首屏页 ' + firstTabs.length + ' 个（' + firstTabs.join('/') + '）');
   }
 
   // 「日本作品」筛选：Steam「视觉小说」标签 + 支持日语的作品（单独跑一次 build-catalog 产出）

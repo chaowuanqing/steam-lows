@@ -258,7 +258,6 @@
         if (db) { remove(db.getAttribute('data-kr-del')); }
       });
     }
-    refresh();
     document.addEventListener('click', function (e) {
       if (e.target.closest && e.target.closest('.mode-btn[data-mode="launch"]')) setTimeout(refresh, 250);
     });
