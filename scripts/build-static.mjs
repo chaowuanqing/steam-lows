@@ -218,18 +218,48 @@ if (!NO_DATA) {
     dealsCount = dealsItems.length;
     console.log('  data/deals.json  首屏快数据 ' + dealsItems.length + ' 条');
 
-    // 其它雷达页签的首屏（24 条）也预生成：点页签先秒开，不下载/解析 20MB 全量
-    const firstTabs = ['all', 'low', 'week', 'popular', 'cheap', 'free', 'tie', 'near'];
-    for (const tab of firstTabs) {
-      const r = Q.query({
-        items: compact, tab, q: '', sort: 'smart', page: 1, pageSize: 24, now: Date.now(),
-      });
-      fs.writeFileSync(path.join(DIST, 'data', 'first-' + tab + '.json'), JSON.stringify({
-        updatedAt: latest.updatedAt, currency: latest.currency, currencySymbol: latest.currencySymbol,
-        total: r.total, page: 1, pageSize: 24, items: r.items,
-      }));
+    // Galgame 页签：把 vn.json + vn-jp.json 里没打折的作品合进来（和 api-shim 的 mergeVN 一致）
+    let galItems = compact.slice();
+    let have = new Set(compact.map((x) => x.appid));
+    for (const it of vnItems) if (!have.has(it.appid)) { have.add(it.appid); galItems.push(it); }
+    const jpRaw = readJson(path.join(DATA, 'vn-jp.json'), null);
+    const jpSet = new Set((jpRaw && jpRaw.appids) || []);
+    if (jpRaw && Array.isArray(jpRaw.items)) {
+      for (const row of jpRaw.items) {
+        if (typeof row !== 'string') continue;
+        const a = row.indexOf('|');
+        const b = row.lastIndexOf('|');
+        const appid = Number(row.slice(0, a));
+        const name = row.slice(a + 1, b);
+        const p = row.slice(b + 1);
+        if (!appid || !name) continue;
+        jpSet.add(appid);
+        if (have.has(appid)) continue;
+        have.add(appid);
+        galItems.push({
+          appid, name, finalPrice: p === '' ? null : Number(p), originalPrice: p === '' ? null : Number(p),
+          discount: 0, status: 'none', atLow: false, gal: 1, jp: 1, offSale: 1, reviewCount: 0, reviewPercent: 0,
+        });
+      }
     }
-    console.log('  data/first-*.json  预生成首屏页 ' + firstTabs.length + ' 个（' + firstTabs.join('/') + '）');
+    for (const it of galItems) if (jpSet.has(it.appid)) it.jp = 1;
+
+    // 其它雷达页签预生成前 6 页（每页 24 条）：点页签、连续加载更多都不下载/解析 20MB 全量
+    const firstTabs = ['all', 'low', 'week', 'popular', 'cheap', 'free', 'tie', 'near', 'gal'];
+    const FIRST_PAGE_COUNT = 6;
+    for (const tab of firstTabs) {
+      const baseItems = tab === 'gal' ? galItems : compact;
+      for (let page = 1; page <= FIRST_PAGE_COUNT; page++) {
+        const r = Q.query({
+          items: baseItems, tab, q: '', sort: 'smart', page, pageSize: 24, now: Date.now(),
+        });
+        fs.writeFileSync(path.join(DIST, 'data', 'first-' + tab + '-' + page + '.json'), JSON.stringify({
+          updatedAt: latest.updatedAt, currency: latest.currency, currencySymbol: latest.currencySymbol,
+          total: r.total, page, pageSize: 24, items: r.items,
+        }));
+      }
+    }
+    console.log('  data/first-*.json  预生成 ' + firstTabs.length + ' 个页签 × ' + FIRST_PAGE_COUNT + ' 页（' + firstTabs.join('/') + '）');
   }
 
   // 「日本作品」筛选：Steam「视觉小说」标签 + 支持日语的作品（单独跑一次 build-catalog 产出）

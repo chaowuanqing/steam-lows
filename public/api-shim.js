@@ -16,7 +16,8 @@
   var REMOTE_BASE = 'https://suizhi-web.pages.dev/';
   var IN_APP = /^(localhost|127\.0\.0\.1)$/.test(location.hostname) && location.protocol === 'https:';
   var DATA_BASE = (IN_APP || location.hostname === 'app.local') ? REMOTE_BASE : './';
-  var FIRST_TABS = { all: 1, low: 1, week: 1, popular: 1, cheap: 1, free: 1, tie: 1, near: 1 };
+  var FIRST_TABS = { all: 1, low: 1, week: 1, popular: 1, cheap: 1, free: 1, tie: 1, near: 1, gal: 1 };
+  var FIRST_PAGE_MAX = 6;
   var FIRST_PAGES = {};
   // 周报要用绝对地址去 Pages 拉 data/weekly.json（GitHub Pages 带 CORS *）
   try { window.szDataBase = DATA_BASE; } catch (e) {}
@@ -361,9 +362,10 @@
     });
   }
 
-  function loadFirstPage(tab, qs) {
-    if (FIRST_PAGES[tab]) return FIRST_PAGES[tab];
-    FIRST_PAGES[tab] = fetchTimeout(DATA_BASE + 'data/first-' + tab + '.json', { cache: 'default' }, 8000)
+  function loadFirstPage(tab, page, qs) {
+    var key = tab + '-' + page;
+    if (FIRST_PAGES[key]) return FIRST_PAGES[key];
+    FIRST_PAGES[key] = fetchTimeout(DATA_BASE + 'data/first-' + tab + '-' + page + '.json', { cache: 'default' }, 8000)
       .then(function (r) {
         if (!r.ok) throw new Error('HTTP ' + r.status);
         return r.json();
@@ -374,10 +376,10 @@
         return j;
       })
       .catch(function () {
-        delete FIRST_PAGES[tab];
+        delete FIRST_PAGES[key];
         return ensureFull().then(function () { return buildList(qs); });
       });
-    return FIRST_PAGES[tab];
+    return FIRST_PAGES[key];
   }
 
   function buildGame(appid) {
@@ -423,10 +425,11 @@
     // 首屏快数据：史低雷达整份 + 其它页签预生成的首屏 24 条；搜索/翻页/细节才等全量
     if (DATA && DATA.partial) {
       var tb = qs.tab || 'deals';
-      if (path === '/api/list' && FIRST_TABS[tb] && Number(qs.page || 1) === 1 && !qs.q
+      var pno = Number(qs.page || 1) || 1;
+      if (path === '/api/list' && FIRST_TABS[tb] && pno >= 1 && pno <= FIRST_PAGE_MAX && !qs.q
           && !(Number(qs.minDiscount) > 0) && !(Number(qs.maxPrice) > 0)
           && qs.jpOnly !== '1' && (!qs.sort || qs.sort === 'smart')) {
-        return loadFirstPage(tb, qs).then(json);
+        return loadFirstPage(tb, pno, qs).then(json);
       }
       var needFull = false;
       if (path === '/api/list') {
