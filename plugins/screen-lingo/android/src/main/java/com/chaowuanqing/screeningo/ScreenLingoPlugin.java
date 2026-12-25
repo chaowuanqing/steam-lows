@@ -1914,6 +1914,87 @@ public class ScreenLingoPlugin extends Plugin {
         return dir.getName();
     }
 
+    private java.io.File krStoreFile() { return new java.io.File(krRoot(), "games.json"); }
+
+    private org.json.JSONArray krLoadStore() {
+        try {
+            java.io.File f = krStoreFile();
+            if (f.isFile()) {
+                String s = new String(java.nio.file.Files.readAllBytes(f.toPath()), java.nio.charset.StandardCharsets.UTF_8);
+                org.json.JSONArray arr = new org.json.JSONArray(s);
+                if (arr != null) return arr;
+            }
+        } catch (Throwable ignored) {}
+        return new org.json.JSONArray();
+    }
+
+    private void krSaveStore(org.json.JSONArray arr) {
+        try {
+            java.io.FileOutputStream out = new java.io.FileOutputStream(krStoreFile());
+            out.write(arr.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            out.flush();
+            out.close();
+        } catch (Throwable ignored) {}
+    }
+
+    private org.json.JSONObject krStoreEntry(String id) {
+        org.json.JSONArray arr = krLoadStore();
+        for (int i = 0; i < arr.length(); i++) {
+            try {
+                org.json.JSONObject o = arr.optJSONObject(i);
+                if (o != null && id.equals(o.optString("id", ""))) return o;
+            } catch (Throwable ignored) {}
+        }
+        return null;
+    }
+
+    private java.io.File krDirForId(String id) {
+        try {
+            org.json.JSONObject o = krStoreEntry(id);
+            if (o != null) {
+                String p = o.optString("path", "");
+                if (!p.isEmpty()) return new java.io.File(p);
+            }
+        } catch (Throwable ignored) {}
+        return new java.io.File(krRoot(), id);
+    }
+
+    private String krNameForId(String id) {
+        try {
+            org.json.JSONObject o = krStoreEntry(id);
+            if (o != null) {
+                String n = o.optString("name", "");
+                if (!n.isEmpty()) return n;
+            }
+        } catch (Throwable ignored) {}
+        return krNameOf(krDirForId(id));
+    }
+
+    private void krStorePut(String id, String name, java.io.File dir, java.io.File xp3) {
+        org.json.JSONArray arr = krLoadStore();
+        org.json.JSONArray out = new org.json.JSONArray();
+        for (int i = 0; i < arr.length(); i++) {
+            try {
+                org.json.JSONObject o = arr.optJSONObject(i);
+                if (o != null && !id.equals(o.optString("id", ""))) out.put(o);
+            } catch (Throwable ignored) {}
+        }
+        try {
+            org.json.JSONObject o = new org.json.JSONObject();
+            o.put("id", id);
+            o.put("name", name);
+            o.put("path", dir.getAbsolutePath());
+            o.put("xp3", xp3 == null ? "" : xp3.getAbsolutePath());
+            out.put(o);
+        } catch (Throwable ignored) {}
+        krSaveStore(out);
+    }
+
+    private String krDisplayNameOf(java.io.File dir) {
+        String name = krNameOf(dir);
+        return name == null || name.trim().isEmpty() ? dir.getName() : name.trim();
+    }
+
     private void krNotify(String stage, int percent, String text) {
         try {
             JSObject d = new JSObject();
@@ -1960,11 +2041,32 @@ public class ScreenLingoPlugin extends Plugin {
         ret.put("dir", krRoot().getAbsolutePath());
         com.getcapacitor.JSArray arr = new com.getcapacitor.JSArray();
         try {
+            java.util.Set<String> added = new java.util.HashSet<>();
+            // 1) 用户导入的原路径（文件夹不复制）
+            org.json.JSONArray store = krLoadStore();
+            for (int i = 0; i < store.length(); i++) {
+                org.json.JSONObject g = store.optJSONObject(i);
+                if (g == null) continue;
+                String id = g.optString("id", "");
+                String p = g.optString("path", "");
+                if (id.isEmpty() || p.isEmpty()) continue;
+                java.io.File d = new java.io.File(p);
+                java.io.File xp3 = krFindXp3(d, 4);
+                if (xp3 == null) continue;
+                JSObject o = new JSObject();
+                o.put("id", id);
+                o.put("name", g.optString("name", krNameOf(d)));
+                o.put("path", d.getAbsolutePath());
+                o.put("xp3", xp3.getAbsolutePath());
+                arr.put(o);
+                added.add(id);
+            }
+            // 2) 旧版复制到 kr/<id> 的文件夹
             java.io.File[] dirs = krRoot().listFiles();
             if (dirs != null) {
                 for (java.io.File d : dirs) {
-                    if (!d.isDirectory() || d.getName().startsWith(".")) continue;
-                    java.io.File xp3 = krFindXp3(d, 3);
+                    if (!d.isDirectory() || d.getName().startsWith(".") || added.contains(d.getName())) continue;
+                    java.io.File xp3 = krFindXp3(d, 4);
                     if (xp3 == null) continue;
                     JSObject o = new JSObject();
                     o.put("id", d.getName());
@@ -2100,8 +2202,8 @@ public class ScreenLingoPlugin extends Plugin {
             return;
         }
         try {
-            java.io.File dir = new java.io.File(krRoot(), id);
-            java.io.File xp3 = krFindXp3(dir, 3);
+            java.io.File dir = krDirForId(id);
+            java.io.File xp3 = krFindXp3(dir, 4);
             if (xp3 == null) { call.reject("找不到 data.xp3 或 .xp3 文件"); return; }
             krWriteRecent(xp3);
             Intent intent = new Intent();
@@ -2122,8 +2224,20 @@ public class ScreenLingoPlugin extends Plugin {
         String id = call.getString("id", "");
         if (id == null || id.isEmpty()) { call.reject("缺少游戏 id"); return; }
         try {
-            java.io.File dir = new java.io.File(krRoot(), id);
-            if (dir.exists()) krDelete(dir);
+            java.io.File dir = krDirForId(id);
+            // 从列表里移除
+            org.json.JSONArray arr = krLoadStore();
+            org.json.JSONArray out = new org.json.JSONArray();
+            for (int i = 0; i < arr.length(); i++) {
+                try {
+                    org.json.JSONObject o = arr.optJSONObject(i);
+                    if (o != null && !id.equals(o.optString("id", ""))) out.put(o);
+                } catch (Throwable ignored) {}
+            }
+            krSaveStore(out);
+            // 只删穗织工坊自己目录里的副本；用户原来的文件夹不删
+            String rootPath = krRoot().getAbsolutePath() + java.io.File.separator;
+            if (dir.getAbsolutePath().startsWith(rootPath) && dir.exists()) krDelete(dir);
             JSObject ret = new JSObject();
             ret.put("ok", true);
             call.resolve(ret);
@@ -2141,8 +2255,8 @@ public class ScreenLingoPlugin extends Plugin {
         String id = call.getString("id", "");
         if (id == null || id.isEmpty()) { call.reject("缺少游戏 id"); return; }
         try {
-            java.io.File dir = new java.io.File(krRoot(), id);
-            java.io.File xp3 = krFindXp3(dir, 3);
+            java.io.File dir = krDirForId(id);
+            java.io.File xp3 = krFindXp3(dir, 4);
             if (xp3 == null) { call.reject("找不到这个 KR 游戏"); return; }
             android.content.pm.ShortcutManager sm = (android.content.pm.ShortcutManager)
                     getContext().getSystemService(Context.SHORTCUT_SERVICE);
@@ -2150,7 +2264,7 @@ public class ScreenLingoPlugin extends Plugin {
                 call.reject("这个桌面不支持创建快捷方式");
                 return;
             }
-            String name = krNameOf(dir);
+            String name = krNameForId(id);
             String shortName = name.length() > 10 ? name.substring(0, 10) : name;
             Intent intent = new Intent(getContext(), KrShortcutActivity.class);
             intent.setAction(Intent.ACTION_VIEW);
@@ -2310,5 +2424,112 @@ public class ScreenLingoPlugin extends Plugin {
                 if (tmp != null) { try { tmp.delete(); } catch (Throwable ignored) {} }
             }
         }, "sz-kr-archive").start();
+    }
+
+    /** 通过 App 内文件浏览器选到的真实路径导入文件夹（不复制，直接登记原路径） */
+    @PluginMethod
+    public void krImportFolderPath(PluginCall call) {
+        String path = call.getString("path", "");
+        if (path == null || path.isEmpty()) { call.reject("没有文件夹路径"); return; }
+        new Thread(() -> {
+            try {
+                java.io.File dir = new java.io.File(path);
+                if (!dir.isDirectory()) throw new Exception("不是文件夹：" + path);
+                if (!dir.canRead()) throw new Exception("没有权限读取这个文件夹（请先授予「所有文件访问」权限）");
+                krNotify("check", 0, "正在检查游戏文件夹…");
+                java.io.File xp3 = krFindXp3(dir, 0);
+                java.io.File gameDir = dir;
+                if (xp3 == null) {
+                    java.io.File found = null;
+                    int gameDirs = 0;
+                    java.io.File[] kids = dir.listFiles();
+                    if (kids != null) {
+                        for (java.io.File c : kids) if (c.isDirectory() && krFindXp3(c, 0) != null) { found = c; gameDirs++; }
+                    }
+                    if (found == null) throw new Exception("没找到 data.xp3 / *.xp3，请进入含 data.xp3 的游戏根目录再选");
+                    if (gameDirs > 1) throw new Exception("这里有多个 KR 游戏，请进入其中一款的文件夹再选");
+                    gameDir = found;
+                    xp3 = krFindXp3(gameDir, 0);
+                }
+                String name = krDisplayNameOf(gameDir);
+                String id = "p_" + Integer.toHexString((gameDir.getAbsolutePath()).hashCode());
+                krStorePut(id, name, gameDir, xp3);
+                JSObject ret = new JSObject();
+                ret.put("ok", true);
+                ret.put("id", id);
+                ret.put("name", name);
+                ret.put("path", gameDir.getAbsolutePath());
+                ret.put("xp3", xp3.getAbsolutePath());
+                krResolveUi(call, ret);
+            } catch (Throwable e) {
+                krRejectUi(call, "导入文件夹失败：" + (e.getMessage() == null ? "读取失败" : e.getMessage()));
+            }
+        }, "sz-kr-folder-path").start();
+    }
+
+    /** 通过真实路径直接解压压缩包（不再复制压缩包，避免空间翻倍和解压一半失败） */
+    @PluginMethod
+    public void krImportArchivePath(PluginCall call) {
+        String path = call.getString("path", "");
+        String givenName = call.getString("name", "");
+        if (path == null || path.isEmpty()) { call.reject("没有压缩包路径"); return; }
+        new Thread(() -> {
+            java.io.File dest = null;
+            try {
+                java.io.File archive = new java.io.File(path);
+                if (!archive.isFile()) throw new Exception("压缩包不存在：" + path);
+                String display = givenName != null && !givenName.trim().isEmpty() ? givenName.trim() : archive.getName();
+                int dot = display.lastIndexOf('.');
+                String base = dot > 0 ? display.substring(0, dot) : display;
+                if (!FsManager.isArchive(archive.getName())) throw new Exception("不支持这个压缩格式：" + archive.getName());
+                String id = "a_" + krSafeName(base) + "_" + System.currentTimeMillis();
+                dest = new java.io.File(krRoot(), id);
+                krNotify("extract", 0, "正在解压压缩包…");
+                String jobId = FsManager.startExtract(archive.getAbsolutePath(), dest.getAbsolutePath(), "", new java.util.ArrayList<>());
+                String status = "running";
+                String message = "";
+                long lastEmit = 0;
+                for (int i = 0; i < 28800; i++) {
+                    JSObject j = FsManager.job(jobId);
+                    status = j.getString("status", "running");
+                    message = j.getString("message", "");
+                    if (!"running".equals(status)) break;
+                    long now = System.currentTimeMillis();
+                    if (now - lastEmit > 400) {
+                        lastEmit = now;
+                        long bd = j.optLong("bytesDone", -1L);
+                        long bt = j.optLong("bytesTotal", -1L);
+                        int d = j.optInt("done", 0);
+                        int tt = j.optInt("total", -1);
+                        int pct = bt > 0 ? (int) Math.min(100, bd * 100 / bt) : (tt > 0 ? (int) Math.min(100, d * 100 / tt) : -1);
+                        String cur = j.optString("current", "");
+                        krNotify("extract", pct, "正在解压压缩包…" + (pct >= 0 ? pct + "%" : "") + (cur == null || cur.isEmpty() ? "" : " · " + cur));
+                    }
+                    try { Thread.sleep(250L); } catch (InterruptedException e) { break; }
+                }
+                if (!"done".equals(status)) {
+                    throw new Exception(message == null || message.isEmpty() ? "解压失败" : message);
+                }
+                java.io.File xp3 = krFindXp3(dest, 4);
+                if (xp3 == null) throw new Exception("压缩包里没有找到 data.xp3 或其他 .xp3 文件");
+                try {
+                    java.io.FileOutputStream nf = new java.io.FileOutputStream(new java.io.File(dest, ".krname"));
+                    nf.write(base.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                    nf.close();
+                } catch (Throwable ignored) {}
+                krStorePut(id, base, dest, xp3);
+                krNotify("done", 100, "安装完成");
+                JSObject ret = new JSObject();
+                ret.put("ok", true);
+                ret.put("id", id);
+                ret.put("name", base);
+                ret.put("path", dest.getAbsolutePath());
+                ret.put("xp3", xp3.getAbsolutePath());
+                krResolveUi(call, ret);
+            } catch (Throwable e) {
+                if (dest != null) krDelete(dest);
+                krRejectUi(call, "安装压缩包失败：" + (e.getMessage() == null ? "解压失败" : e.getMessage()));
+            }
+        }, "sz-kr-archive-path").start();
     }
 }

@@ -61,40 +61,139 @@
       loading = false;
     }
   }
-  async function pick() {
+  // ---------- 应用内文件浏览器（需要「所有文件访问」权限，不再只能看到下载目录） ----------
+  var pickerState = { mode: 'dir', path: '', parent: '' };
+  function fmtSize(n) {
+    n = Number(n || 0);
+    if (n >= 1073741824) return (n / 1073741824).toFixed(1) + 'GB';
+    if (n >= 1048576) return (n / 1048576).toFixed(1) + 'MB';
+    if (n >= 1024) return Math.round(n / 1024) + 'KB';
+    return n + 'B';
+  }
+  function ensurePicker() {
+    var m = byId('kr-picker');
+    if (m) return m;
+    m = document.createElement('div');
+    m.id = 'kr-picker';
+    m.className = 'kr-picker';
+    m.hidden = true;
+    m.innerHTML = '<div class="kr-picker-card">' +
+      '<div class="kr-picker-head"><b id="kr-picker-title">选择</b><button class="btn ghost" type="button" id="kr-picker-close">关闭</button></div>' +
+      '<div class="kr-picker-path" id="kr-picker-path"></div>' +
+      '<div class="kr-picker-roots" id="kr-picker-roots"></div>' +
+      '<div class="kr-picker-list" id="kr-picker-list"></div>' +
+      '<div class="kr-picker-foot"><button class="btn ghost" type="button" id="kr-picker-up">← 上级</button>' +
+      '<button class="btn primary" type="button" id="kr-picker-here">选这个文件夹</button></div>' +
+      '</div>';
+    document.body.appendChild(m);
+    byId('kr-picker-close').addEventListener('click', function () { m.hidden = true; });
+    byId('kr-picker-up').addEventListener('click', function () { if (pickerState.parent) loadPickerPath(pickerState.parent); });
+    byId('kr-picker-here').addEventListener('click', chooseFolder);
+    byId('kr-picker-list').addEventListener('click', function (e) {
+      var d = e.target.closest ? e.target.closest('[data-kr-pdir]') : null;
+      if (d) { loadPickerPath(d.getAttribute('data-kr-pdir')); return; }
+      var f = e.target.closest ? e.target.closest('[data-kr-pfile]') : null;
+      if (f) { chooseArchive(f.getAttribute('data-kr-pfile'), f.getAttribute('data-kr-pname') || ''); }
+    });
+    byId('kr-picker-roots').addEventListener('click', function (e) {
+      var r = e.target.closest ? e.target.closest('[data-kr-root]') : null;
+      if (r) loadPickerPath(r.getAttribute('data-kr-root'));
+    });
+    m.addEventListener('click', function (e) { if (e.target === m) m.hidden = true; });
+    return m;
+  }
+  function renderPickerRoots(roots) {
+    var box = byId('kr-picker-roots');
+    if (!box) return;
+    box.innerHTML = (roots || []).map(function (r) {
+      return '<button class="kr-root-btn" type="button" data-kr-root="' + esc(r.path) + '">' + esc(r.name || r.path) + '</button>';
+    }).join('');
+  }
+  async function loadPickerPath(path) {
     var p = getPlugin();
-    if (!p || !p.pickKrGame) { setStatus('仅手机版支持导入', true); return; }
-    var btn = byId('kr-pick-btn');
-    if (btn && btn.disabled) return;
-    if (btn) btn.disabled = true;
-    setStatus('请在系统文件夹选择器里选 KR 游戏文件夹…');
+    var list = byId('kr-picker-list');
+    if (!list) return;
+    list.innerHTML = '<p class="hint">读取中…</p>';
     try {
-      var g = await p.pickKrGame();
+      var r = await p.fsList({ path: path });
+      pickerState.path = r.path || path;
+      pickerState.parent = r.parent || '';
+      var pe = byId('kr-picker-path');
+      if (pe) pe.textContent = pickerState.path;
+      var items = r.items || [];
+      var html = '';
+      items.forEach(function (it) {
+        if (it.dir) {
+          html += '<button class="kr-pick-row" type="button" data-kr-pdir="' + esc(it.path) + '"><span class="kr-pick-ico">📁</span><span>' + esc(it.name) + '</span></button>';
+        } else if (pickerState.mode === 'file' && (it.archive || /\.(zip|rar|7z|tar|gz|bz2|xz|tgz)$/i.test(it.name || ''))) {
+          html += '<button class="kr-pick-row" type="button" data-kr-pfile="' + esc(it.path) + '" data-kr-pname="' + esc(it.name) + '">' +
+            '<span class="kr-pick-ico">📦</span><span>' + esc(it.name) + '</span><span class="kr-pick-size">' + esc(fmtSize(it.size)) + '</span></button>';
+        }
+      });
+      if (!html) html = '<p class="hint">这个文件夹里没有可选项。</p>';
+      list.innerHTML = html;
+    } catch (e) {
+      list.innerHTML = '<p class="hint warn">读取失败：' + esc((e && e.message) || e) + '</p>';
+    }
+  }
+  async function openPicker(mode) {
+    var p = getPlugin();
+    if (!p || !p.fsList) { setStatus('仅手机版支持导入', true); return; }
+    try {
+      if (p.fsAllFiles) {
+        var all = await p.fsAllFiles();
+        if (!all || !all.granted) {
+          setStatus('需要「所有文件访问」权限才能浏览手机里的游戏文件夹。正在打开授权页，允许后回来再点一次导入。', true);
+          if (p.fsRequestAllFiles) { try { await p.fsRequestAllFiles(); } catch (e) {} }
+          return;
+        }
+      }
+      pickerState.mode = mode;
+      var m = ensurePicker();
+      byId('kr-picker-title').textContent = mode === 'dir' ? '选择 KR 游戏文件夹' : '选择 galgame 压缩包';
+      byId('kr-picker-here').hidden = mode !== 'dir';
+      m.hidden = false;
+      setStatus('');
+      var roots = await p.fsRoots();
+      renderPickerRoots((roots && roots.roots) || []);
+      var list = (roots && roots.roots) || [];
+      if (list.length) await loadPickerPath(list[0].path);
+    } catch (e) {
+      setStatus('打开文件浏览器失败：' + ((e && e.message) || e), true);
+    }
+  }
+  async function chooseFolder() {
+    var p = getPlugin();
+    if (!p || !p.krImportFolderPath) { setStatus('当前版本不支持导入文件夹', true); return; }
+    var path = pickerState.path;
+    if (!path) return;
+    var m = byId('kr-picker');
+    if (m) m.hidden = true;
+    setStatus('正在导入文件夹…');
+    try {
+      var g = await p.krImportFolderPath({ path: path });
       setStatus('导入完成：' + ((g && g.name) || 'KR 游戏') + '，正在刷新…');
       await refresh();
     } catch (e) {
       setStatus('导入失败：' + ((e && e.message) || e), true);
-    } finally {
-      if (btn) btn.disabled = false;
     }
   }
-  async function pickArchive() {
+  async function chooseArchive(path, name) {
     var p = getPlugin();
-    if (!p || !p.pickKrArchive) { setStatus('仅手机版支持导入压缩包', true); return; }
-    var btn = byId('kr-archive-btn');
-    if (btn && btn.disabled) return;
-    if (btn) btn.disabled = true;
-    setStatus('请选择 galgame 压缩包（zip / rar / 7z）…');
+    if (!p || !p.krImportArchivePath) { setStatus('当前版本不支持导入压缩包', true); return; }
+    var m = byId('kr-picker');
+    if (m) m.hidden = true;
+    setStatus('正在解压压缩包…');
     try {
-      var g = await p.pickKrArchive();
+      var g = await p.krImportArchivePath({ path: path, name: name || '' });
       setStatus('安装完成：' + ((g && g.name) || 'KR 游戏') + '，正在刷新…');
       await refresh();
     } catch (e) {
       setStatus('安装失败：' + ((e && e.message) || e), true);
-    } finally {
-      if (btn) btn.disabled = false;
     }
   }
+  async function pick() { openPicker('dir'); }
+  async function pickArchive() { openPicker('file'); }
   async function shortcut(id) {
     var p = getPlugin();
     if (!p || !p.krShortcut) { setStatus('仅手机版支持创建快捷方式', true); return; }
@@ -123,7 +222,7 @@
   async function remove(id) {
     var p = getPlugin();
     if (!p || !p.krRemove) return;
-    if (!window.confirm('删除这个导入的游戏副本？只会删穗织工坊里复制的副本，不会删你原来的文件夹。')) return;
+    if (!window.confirm('从启动列表里移除这个游戏？文件夹导入只移出列表，不会删你原来的文件；压缩包解压出的副本会删掉。')) return;
     try {
       await p.krRemove({ id: id });
       setStatus('已删除');

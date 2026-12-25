@@ -18,7 +18,9 @@ public class KrShortcutActivity extends Activity {
             if (id != null && !id.isEmpty()) {
                 File base = getExternalFilesDir(null);
                 if (base == null) base = getFilesDir();
-                File dir = new File(new File(base, "kr"), id);
+                File krDir = new File(base, "kr");
+                File dir = storedDir(krDir, id);
+                if (dir == null) dir = new File(krDir, id);
                 File xp3 = findXp3(dir, 4);
                 if (xp3 != null) {
                     writeRecent(xp3);
@@ -30,6 +32,23 @@ public class KrShortcutActivity extends Activity {
             }
         } catch (Throwable ignored) {}
         finish();
+    }
+
+    private File storedDir(File krDir, String id) {
+        try {
+            File f = new File(krDir, "games.json");
+            if (!f.isFile()) return null;
+            String s = new String(java.nio.file.Files.readAllBytes(f.toPath()), StandardCharsets.UTF_8);
+            org.json.JSONArray arr = new org.json.JSONArray(s);
+            for (int i = 0; i < arr.length(); i++) {
+                org.json.JSONObject o = arr.optJSONObject(i);
+                if (o != null && id.equals(o.optString("id", ""))) {
+                    String p = o.optString("path", "");
+                    if (!p.isEmpty()) return new File(p);
+                }
+            }
+        } catch (Throwable ignored) {}
+        return null;
     }
 
     private File findXp3(File dir, int depth) {
