@@ -106,7 +106,10 @@
       acts = '<button class="btn ghost" type="button" data-fr-remove="' + u.serial + '">取消申请</button>';
     }
     var sub = '编号 #' + u.serial + (kind === 'incoming' ? ' · ' + timeAgo(u.at) : kind === 'outgoing' ? ' · 等待对方同意' : '');
-    return '<div class="fr-item">' + avatarHTML(u) +
+    var un = kind === 'friend' ? Number(u.unread || 0) : 0;
+    var av = '<span class="fr-item-ava">' + avatarHTML(u) +
+      (un > 0 ? '<i class="fr-unread-dot">' + (un > 99 ? '99+' : un) + '</i>' : '') + '</span>';
+    return '<div class="fr-item">' + av +
       '<div class="fr-item-main"><div class="fr-item-name">' + esc(displayName(u)) +
       '<span class="fr-lv">' + esc(levelLabel(u)) + '</span></div>' +
       '<div class="fr-item-sub">' + esc(sub) + '</div></div>' + acts + '</div>';

@@ -1931,9 +1931,14 @@ async function handleFriends(request, env, p) {
         ' FROM friend_requests fr JOIN users u ON u.id=fr.to_id' +
         " WHERE fr.from_id=? AND fr.status='pending' ORDER BY fr.created_at DESC LIMIT 50"
       ).bind(me.id).all();
+      const unreadRows = await env.DB.prepare(
+        'SELECT from_id, COUNT(*) AS n FROM friend_messages WHERE to_id=? AND read_at=0 GROUP BY from_id'
+      ).bind(me.id).all();
+      const unreadBy = {};
+      for (const r of unreadRows.results || []) unreadBy[r.from_id] = Number(r.n) || 0;
       return authJson({
         ok: true,
-        friends: (rows.results || []).map((x) => Object.assign(friendProfile(x), { since: x.since })),
+        friends: (rows.results || []).map((x) => Object.assign(friendProfile(x), { since: x.since, unread: unreadBy[x.id] || 0 })),
         incoming: (incoming.results || []).map((x) => Object.assign(friendProfile(x), { requestId: x.req_id, at: x.req_at })),
         outgoing: (outgoing.results || []).map((x) => Object.assign(friendProfile(x), { requestId: x.req_id, at: x.req_at })),
         unread: await friendsUnread(env, me.id),
