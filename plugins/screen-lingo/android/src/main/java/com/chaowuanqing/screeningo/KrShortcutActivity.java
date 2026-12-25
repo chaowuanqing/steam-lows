@@ -22,11 +22,29 @@ public class KrShortcutActivity extends Activity {
                 File dir = storedDir(krDir, id);
                 if (dir == null) dir = new File(krDir, id);
                 File xp3 = findXp3(dir, 4);
+                File onsDir = xp3 == null ? findOnsDir(dir, 3) : null;
                 if (xp3 != null) {
                     writeRecent(xp3);
                     Intent i = new Intent();
                     i.setClassName(getPackageName(), "org.tvp.kirikiri2.KR2Activity");
                     i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
+                    startActivity(i);
+                } else if (onsDir != null) {
+                    java.util.ArrayList<String> args = new java.util.ArrayList<>();
+                    args.add("--root"); args.add(onsDir.getAbsolutePath());
+                    File font = new File(onsDir, "default.ttf");
+                    if (font.isFile()) { args.add("--font"); args.add(font.getAbsolutePath()); }
+                    File sd = new File(new File(krDir, "save"), krSafeName(id));
+                    if (!sd.exists()) sd.mkdirs();
+                    args.add("--save-dir"); args.add(sd.getAbsolutePath());
+                    args.add("--enc:gbk");
+                    args.add("--fullscreen2");
+                    args.add("--no-video");
+                    Intent i = new Intent();
+                    i.setClassName(getPackageName(), "com.yuri.onscripter.ONScripter");
+                    i.putStringArrayListExtra("gameargs", args);
+                    i.putExtra("ignorecutout", true);
+                    i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
                     startActivity(i);
                 }
             }
@@ -63,6 +81,42 @@ public class KrShortcutActivity extends Activity {
         for (File c : kids) {
             if (c.isDirectory()) {
                 File f = findXp3(c, depth - 1);
+                if (f != null) return f;
+            }
+        }
+        return null;
+    }
+
+    private String krSafeName(String s) {
+        s = (s == null ? "" : s).trim();
+        if (s.isEmpty()) s = "game";
+        s = s.replaceAll("[\\\\/:*?\"<>|\\x00-\\x1f]", "_");
+        if (s.length() > 60) s = s.substring(0, 60);
+        return s.isEmpty() ? "game" : s;
+    }
+
+    private boolean hasOnsScript(File dir) {
+        if (dir == null || !dir.isDirectory()) return false;
+        File[] kids = dir.listFiles();
+        if (kids == null) return false;
+        for (File c : kids) {
+            if (c == null || !c.isFile()) continue;
+            String n = c.getName().toLowerCase(java.util.Locale.ROOT);
+            if (n.equals("nscript.dat") || n.equals("0.txt") || n.equals("00.txt")
+                    || n.equals("nscr_sec.dat") || n.equals("onscript.nt2") || n.equals("onscript.nt3")) return true;
+        }
+        return false;
+    }
+
+    private File findOnsDir(File dir, int depth) {
+        if (dir == null || !dir.isDirectory() || depth < 0) return null;
+        if (hasOnsScript(dir)) return dir;
+        if (depth == 0) return null;
+        File[] kids = dir.listFiles();
+        if (kids == null) return null;
+        for (File c : kids) {
+            if (c != null && c.isDirectory()) {
+                File f = findOnsDir(c, depth - 1);
                 if (f != null) return f;
             }
         }

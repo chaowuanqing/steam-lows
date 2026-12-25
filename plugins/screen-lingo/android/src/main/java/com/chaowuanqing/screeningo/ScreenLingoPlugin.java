@@ -1837,6 +1837,58 @@ public class ScreenLingoPlugin extends Plugin {
         return null;
     }
 
+    private static final String[] ONS_SCRIPTS = {
+            "nscript.dat", "0.txt", "00.txt", "nscr_sec.dat", "onscript.nt2", "onscript.nt3"
+    };
+
+    private boolean krHasOnsScript(java.io.File dir) {
+        if (dir == null || !dir.isDirectory()) return false;
+        java.io.File[] kids = dir.listFiles();
+        if (kids == null) return false;
+        for (java.io.File c : kids) {
+            if (c == null || !c.isFile()) continue;
+            String n = c.getName().toLowerCase(java.util.Locale.ROOT);
+            for (String s : ONS_SCRIPTS) if (s.equals(n)) return true;
+        }
+        return false;
+    }
+
+    private java.io.File krFindOnsDir(java.io.File dir, int depth) {
+        if (dir == null || !dir.isDirectory() || depth < 0) return null;
+        if (krHasOnsScript(dir)) return dir;
+        if (depth == 0) return null;
+        java.io.File[] kids = dir.listFiles();
+        if (kids == null) return null;
+        for (java.io.File c : kids) {
+            if (c != null && c.isDirectory()) {
+                java.io.File f = krFindOnsDir(c, depth - 1);
+                if (f != null) return f;
+            }
+        }
+        return null;
+    }
+
+    private String krEngineOf(java.io.File dir) {
+        if (dir == null || !dir.isDirectory()) return "kr";
+        if (krFindXp3(dir, 0) != null) return "kr";
+        if (krHasOnsScript(dir)) return "ons";
+        return krFindOnsDir(dir, 3) != null ? "ons" : "kr";
+    }
+
+    private boolean krOnsAvailable() {
+        try {
+            Class.forName("com.yuri.onscripter.ONScripter");
+            return true;
+        } catch (Throwable e) { return false; }
+    }
+
+    private java.io.File krSaveDir(java.io.File gameDir, String id) {
+        java.io.File base = new java.io.File(krRoot(), "save");
+        java.io.File d = new java.io.File(base, krSafeName(id));
+        if (!d.exists()) d.mkdirs();
+        return d;
+    }
+
     private String krSafeName(String s) {
         s = (s == null ? "" : s).trim();
         if (s.isEmpty()) s = "KR游戏";
@@ -1970,7 +2022,7 @@ public class ScreenLingoPlugin extends Plugin {
         return krNameOf(krDirForId(id));
     }
 
-    private void krStorePut(String id, String name, java.io.File dir, java.io.File xp3) {
+    private void krStorePut(String id, String name, java.io.File dir, java.io.File xp3, String engine) {
         org.json.JSONArray arr = krLoadStore();
         org.json.JSONArray out = new org.json.JSONArray();
         for (int i = 0; i < arr.length(); i++) {
@@ -1985,6 +2037,7 @@ public class ScreenLingoPlugin extends Plugin {
             o.put("name", name);
             o.put("path", dir.getAbsolutePath());
             o.put("xp3", xp3 == null ? "" : xp3.getAbsolutePath());
+            o.put("engine", engine == null || engine.isEmpty() ? "kr" : engine);
             out.put(o);
         } catch (Throwable ignored) {}
         krSaveStore(out);
@@ -2067,6 +2120,7 @@ public class ScreenLingoPlugin extends Plugin {
         JSObject ret = new JSObject();
         ret.put("ok", true);
         ret.put("available", krEngineAvailable());
+        ret.put("onsAvailable", krOnsAvailable());
         ret.put("dir", krRoot().getAbsolutePath());
         com.getcapacitor.JSArray arr = new com.getcapacitor.JSArray();
         try {
@@ -2080,13 +2134,22 @@ public class ScreenLingoPlugin extends Plugin {
                 String p = g.optString("path", "");
                 if (id.isEmpty() || p.isEmpty()) continue;
                 java.io.File d = new java.io.File(p);
+                String engine = g.optString("engine", "");
                 java.io.File xp3 = krFindXp3(d, 4);
-                if (xp3 == null) continue;
+                java.io.File onsDir = krFindOnsDir(d, 4);
+                if (engine.isEmpty()) engine = xp3 != null ? "kr" : (onsDir != null ? "ons" : "kr");
+                if ("ons".equals(engine)) {
+                    if (onsDir == null) continue;
+                    d = onsDir;
+                } else {
+                    if (xp3 == null) continue;
+                }
                 JSObject o = new JSObject();
                 o.put("id", id);
                 o.put("name", g.optString("name", krNameOf(d)));
                 o.put("path", d.getAbsolutePath());
-                o.put("xp3", xp3.getAbsolutePath());
+                o.put("xp3", xp3 == null ? "" : xp3.getAbsolutePath());
+                o.put("engine", engine);
                 arr.put(o);
                 added.add(id);
             }
@@ -2096,12 +2159,15 @@ public class ScreenLingoPlugin extends Plugin {
                 for (java.io.File d : dirs) {
                     if (!d.isDirectory() || d.getName().startsWith(".") || added.contains(d.getName())) continue;
                     java.io.File xp3 = krFindXp3(d, 4);
-                    if (xp3 == null) continue;
+                    java.io.File onsDir = xp3 == null ? krFindOnsDir(d, 4) : null;
+                    if (xp3 == null && onsDir == null) continue;
+                    java.io.File realDir = onsDir != null ? onsDir : d;
                     JSObject o = new JSObject();
                     o.put("id", d.getName());
-                    o.put("name", krNameOf(d));
-                    o.put("path", d.getAbsolutePath());
-                    o.put("xp3", xp3.getAbsolutePath());
+                    o.put("name", krNameOf(realDir));
+                    o.put("path", realDir.getAbsolutePath());
+                    o.put("xp3", xp3 == null ? "" : xp3.getAbsolutePath());
+                    o.put("engine", xp3 != null ? "kr" : "ons");
                     arr.put(o);
                 }
             }
@@ -2226,14 +2292,39 @@ public class ScreenLingoPlugin extends Plugin {
     public void krLaunch(PluginCall call) {
         String id = call.getString("id", "");
         if (id == null || id.isEmpty()) { call.reject("缺少游戏 id"); return; }
-        if (!krEngineAvailable()) {
-            call.reject("当前手机/系统不支持内置 KR 引擎（需要 Android 10+ 和 arm64/armv7）");
-            return;
-        }
         try {
             java.io.File dir = krDirForId(id);
+            java.io.File gameDir = krFindOnsDir(dir, 3);
             java.io.File xp3 = krFindXp3(dir, 4);
-            if (xp3 == null) { call.reject("找不到 data.xp3 或 .xp3 文件"); return; }
+            if (gameDir != null && xp3 == null) {
+                if (!krOnsAvailable()) { call.reject("当前安装包不含 ONS 引擎"); return; }
+                java.util.ArrayList<String> args = new java.util.ArrayList<>();
+                args.add("--root"); args.add(gameDir.getAbsolutePath());
+                java.io.File font = new java.io.File(gameDir, "default.ttf");
+                if (font.isFile()) { args.add("--font"); args.add(font.getAbsolutePath()); }
+                java.io.File sd = krSaveDir(gameDir, id);
+                args.add("--save-dir"); args.add(sd.getAbsolutePath());
+                args.add("--enc:gbk");
+                args.add("--fullscreen2");
+                args.add("--no-video");
+                Intent intent = new Intent();
+                intent.setClassName(getContext().getPackageName(), "com.yuri.onscripter.ONScripter");
+                intent.putStringArrayListExtra("gameargs", args);
+                intent.putExtra("ignorecutout", true);
+                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                getContext().startActivity(intent);
+                JSObject ret = new JSObject();
+                ret.put("ok", true);
+                ret.put("engine", "ons");
+                ret.put("path", gameDir.getAbsolutePath());
+                call.resolve(ret);
+                return;
+            }
+            if (!krEngineAvailable()) {
+                call.reject("当前手机/系统不支持内置 KR 引擎（需要 Android 10+ 和 arm64/armv7）");
+                return;
+            }
+            if (xp3 == null) { call.reject("找不到 data.xp3、.xp3 或 ONS 脚本文件"); return; }
             krWriteRecent(xp3);
             Intent intent = new Intent();
             intent.setClassName(getContext().getPackageName(), "org.tvp.kirikiri2.KR2Activity");
@@ -2241,10 +2332,11 @@ public class ScreenLingoPlugin extends Plugin {
             getContext().startActivity(intent);
             JSObject ret = new JSObject();
             ret.put("ok", true);
+            ret.put("engine", "kr");
             ret.put("xp3", xp3.getAbsolutePath());
             call.resolve(ret);
         } catch (Throwable e) {
-            call.reject("启动失败：" + (e.getMessage() == null ? "KR 引擎启动失败" : e.getMessage()));
+            call.reject("启动失败：" + (e.getMessage() == null ? "引擎启动失败" : e.getMessage()));
         }
     }
 
@@ -2286,7 +2378,8 @@ public class ScreenLingoPlugin extends Plugin {
         try {
             java.io.File dir = krDirForId(id);
             java.io.File xp3 = krFindXp3(dir, 4);
-            if (xp3 == null) { call.reject("找不到这个 KR 游戏"); return; }
+            java.io.File onsDir = xp3 == null ? krFindOnsDir(dir, 3) : null;
+            if (xp3 == null && onsDir == null) { call.reject("找不到这个游戏"); return; }
             android.content.pm.ShortcutManager sm = (android.content.pm.ShortcutManager)
                     getContext().getSystemService(Context.SHORTCUT_SERVICE);
             if (sm == null || !sm.isRequestPinShortcutSupported()) {
@@ -2469,27 +2562,35 @@ public class ScreenLingoPlugin extends Plugin {
                 krNotify("check", 0, "正在检查游戏文件夹…");
                 java.io.File xp3 = krFindXp3(dir, 0);
                 java.io.File gameDir = dir;
-                if (xp3 == null) {
+                String engine = "";
+                if (xp3 != null) engine = "kr";
+                else if (krHasOnsScript(dir)) engine = "ons";
+                if (engine.isEmpty()) {
                     java.io.File found = null;
                     int gameDirs = 0;
                     java.io.File[] kids = dir.listFiles();
                     if (kids != null) {
-                        for (java.io.File c : kids) if (c.isDirectory() && krFindXp3(c, 0) != null) { found = c; gameDirs++; }
+                        for (java.io.File c : kids) {
+                            if (c == null || !c.isDirectory()) continue;
+                            if (krFindXp3(c, 0) != null || krHasOnsScript(c)) { found = c; gameDirs++; }
+                        }
                     }
-                    if (found == null) throw new Exception("没找到 data.xp3 / *.xp3，请进入含 data.xp3 的游戏根目录再选");
-                    if (gameDirs > 1) throw new Exception("这里有多个 KR 游戏，请进入其中一款的文件夹再选");
+                    if (found == null) throw new Exception("没找到 KR 的 data.xp3 或 ONS 的 nscript.dat / 0.txt，请进入游戏根目录再选");
+                    if (gameDirs > 1) throw new Exception("这里有多个游戏，请进入其中一款的文件夹再选");
                     gameDir = found;
                     xp3 = krFindXp3(gameDir, 0);
+                    engine = xp3 != null ? "kr" : "ons";
                 }
                 String name = krDisplayNameOf(gameDir);
                 String id = "p_" + Integer.toHexString((gameDir.getAbsolutePath()).hashCode());
-                krStorePut(id, name, gameDir, xp3);
+                krStorePut(id, name, gameDir, xp3, engine);
                 JSObject ret = new JSObject();
                 ret.put("ok", true);
                 ret.put("id", id);
                 ret.put("name", name);
                 ret.put("path", gameDir.getAbsolutePath());
-                ret.put("xp3", xp3.getAbsolutePath());
+                ret.put("xp3", xp3 == null ? "" : xp3.getAbsolutePath());
+                ret.put("engine", engine);
                 krResolveUi(call, ret);
             } catch (Throwable e) {
                 krRejectUi(call, "导入文件夹失败：" + (e.getMessage() == null ? "读取失败" : e.getMessage()));
@@ -2542,20 +2643,24 @@ public class ScreenLingoPlugin extends Plugin {
                     throw new Exception(message == null || message.isEmpty() ? "解压失败" : message);
                 }
                 java.io.File xp3 = krFindXp3(dest, 4);
-                if (xp3 == null) throw new Exception("压缩包里没有找到 data.xp3 或其他 .xp3 文件");
+                java.io.File onsDir = xp3 == null ? krFindOnsDir(dest, 4) : null;
+                if (xp3 == null && onsDir == null) throw new Exception("压缩包里没有找到 KR 的 data.xp3 / .xp3，也没有找到 ONS 的 nscript.dat / 0.txt");
+                String engine = xp3 != null ? "kr" : "ons";
+                java.io.File gameDir = xp3 != null ? dest : onsDir;
                 try {
-                    java.io.FileOutputStream nf = new java.io.FileOutputStream(new java.io.File(dest, ".krname"));
+                    java.io.FileOutputStream nf = new java.io.FileOutputStream(new java.io.File(gameDir, ".krname"));
                     nf.write(base.getBytes(java.nio.charset.StandardCharsets.UTF_8));
                     nf.close();
                 } catch (Throwable ignored) {}
-                krStorePut(id, base, dest, xp3);
+                krStorePut(id, base, gameDir, xp3, engine);
                 krNotify("done", 100, "安装完成");
                 JSObject ret = new JSObject();
                 ret.put("ok", true);
                 ret.put("id", id);
                 ret.put("name", base);
-                ret.put("path", dest.getAbsolutePath());
-                ret.put("xp3", xp3.getAbsolutePath());
+                ret.put("path", gameDir.getAbsolutePath());
+                ret.put("xp3", xp3 == null ? "" : xp3.getAbsolutePath());
+                ret.put("engine", engine);
                 krResolveUi(call, ret);
             } catch (Throwable e) {
                 if (dest != null) krDelete(dest);

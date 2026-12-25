@@ -2855,3 +2855,8 @@ body.forum-viewer-open { overflow: hidden; }
 
 /* 离屏卡片先不渲染，减轻长列表滚动压力 */
 .card { content-visibility: auto; contain-intrinsic-size: 320px 240px; }
+
+/* 启动页：作品封面缩略图 */
+.kr-thumb { width: 72px; height: 96px; object-fit: cover; border-radius: 8px; flex: none; background: var(--bg-soft); border: 1px solid var(--line); }
+.kr-item-main { flex: 1; }
+@media (max-width: 520px) { .kr-thumb { width: 62px; height: 84px; } }

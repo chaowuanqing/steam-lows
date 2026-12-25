@@ -20,17 +20,108 @@
     el.textContent = text || '';
     el.className = 'hint' + (warn ? ' warn' : '');
   }
+  // ---------- 启动作品图片：用作品库（VNDB）的封面，没有就用默认图 ----------
+  var DEFAULT_COVER = 'icons/icon-192.png';
+  var COVER_KEY = 'sz_kr_covers_v1';
+  var covers = {};
+  var coverQueue = [];
+  var coverBusy = false;
+  var coverSeen = {};
+  try { covers = JSON.parse(localStorage.getItem(COVER_KEY) || '{}') || {}; } catch (e) { covers = {}; }
+  function saveCovers() { try { localStorage.setItem(COVER_KEY, JSON.stringify(covers)); } catch (e) {} }
+  function coverName(g) {
+    var n = String((g && g.name) || '').trim();
+    return n;
+  }
+  function coverProxy(raw) {
+    if (!raw) return '';
+    if (/^https?:\/\//i.test(raw)) return 'https://suizhi-relay.pages.dev/api/img?u=' + encodeURIComponent(raw);
+    return raw;
+  }
+  function coverSrc(g) {
+    var n = coverName(g);
+    if (Object.prototype.hasOwnProperty.call(covers, n) && covers[n]) return coverProxy(covers[n]);
+    return DEFAULT_COVER;
+  }
+  window.szKrCoverErr = function (img) {
+    img.onerror = null;
+    img.src = DEFAULT_COVER;
+  };
+  function updateCoverDom(name, raw) {
+    var imgs = document.querySelectorAll('#kr-list img[data-kr-cover]');
+    for (var i = 0; i < imgs.length; i++) {
+      if (imgs[i].getAttribute('data-kr-cover') !== name) continue;
+      imgs[i].onerror = function () { this.onerror = null; this.src = DEFAULT_COVER; };
+      imgs[i].src = raw ? coverProxy(raw) : DEFAULT_COVER;
+    }
+  }
+  function cleanCoverName(name) {
+    var s = String(name || '').replace(/\.[A-Za-z0-9]{2,5}$/, '').trim();
+    s = s.replace(/[\[【（(].*?[\]】）)]/g, ' ').replace(/\s+/g, ' ').trim();
+    return s || String(name || '').trim();
+  }
+  function fetchCover(g) {
+    var name = coverName(g);
+    if (!name) return Promise.resolve();
+    if (Object.prototype.hasOwnProperty.call(covers, name)) return Promise.resolve();
+    if (coverSeen[name]) return Promise.resolve();
+    coverSeen[name] = 1;
+    var q = cleanCoverName(name);
+    var ctrl = new AbortController();
+    var tm = setTimeout(function () { ctrl.abort(); }, 8000);
+    return fetch('https://api.vndb.org/kana/vn', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ filters: ['search', '=', q], fields: 'image.url', results: 1 }),
+      signal: ctrl.signal,
+    }).then(function (r) {
+      clearTimeout(tm);
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      return r.json();
+    }).then(function (j) {
+      var it = j && j.results && j.results[0];
+      var u = it && it.image && it.image.url ? it.image.url : '';
+      covers[name] = u;
+      saveCovers();
+      updateCoverDom(name, u);
+    }).catch(function () {
+      clearTimeout(tm);
+      delete coverSeen[name];
+    });
+  }
+  function queueCovers(games) {
+    for (var i = 0; i < games.length; i++) {
+      var g = games[i];
+      if (!coverName(g)) continue;
+      if (Object.prototype.hasOwnProperty.call(covers, coverName(g))) continue;
+      if (coverSeen[coverName(g)]) continue;
+      coverQueue.push(g);
+    }
+    if (coverBusy) return;
+    coverBusy = true;
+    (async function () {
+      while (coverQueue.length) {
+        var g = coverQueue.shift();
+        try { await fetchCover(g); } catch (e) {}
+        await new Promise(function (r) { setTimeout(r, 300); });
+      }
+      coverBusy = false;
+      if (coverQueue.length) { queueCovers([]); }
+    })();
+  }
   function render(data) {
     var box = byId('kr-list');
     if (!box) return;
     var games = (data && data.games) || [];
     if (!games.length) {
-      box.innerHTML = '<div class="kr-empty"><b>还没有导入 KR 游戏</b><p>点上面「导入 KR 游戏文件夹」，选解压好的 KR 游戏目录（里面有 data.xp3 / *.xp3）。</p></div>';
+      box.innerHTML = '<div class="kr-empty"><b>还没有导入游戏</b><p>点上面「导入压缩包」或「导入游戏文件夹」，选解压好的 KR / ONS 游戏目录。</p></div>';
       return;
     }
     box.innerHTML = games.map(function (g) {
+      var tag = (g.engine === 'ons') ? 'ONS 内置' : 'KR 内置';
       return '<div class="kr-item">' +
-        '<div class="kr-item-main"><div class="kr-item-name"><b>' + esc(g.name || g.id) + '</b><span class="kr-tag">KR 内置</span></div>' +
+        '<img class="kr-thumb" loading="lazy" decoding="async" alt="" src="' + esc(coverSrc(g)) + '" data-kr-cover="' + esc(g.name || '') + '" onerror="szKrCoverErr(this)">' +
+        '<div class="kr-item-main"><div class="kr-item-name"><b>' + esc(g.name || g.id) + '</b><span class="kr-tag">' + tag + '</span></div>' +
         '<div class="kr-path">' + esc(g.path || '') + '</div></div>' +
         '<div class="kr-item-actions">' +
         '<button class="btn primary" type="button" data-kr-launch="' + esc(g.id) + '">启动</button>' +
@@ -38,6 +129,7 @@
         '<button class="btn ghost" type="button" data-kr-del="' + esc(g.id) + '">删除</button>' +
         '</div></div>';
     }).join('');
+    queueCovers(games);
   }
   async function refresh() {
     var box = byId('kr-list');
@@ -53,7 +145,13 @@
     try {
       var d = await p.krList();
       render(d);
-      setStatus(d && d.available ? '内置 KR 引擎已就绪' : '当前设备不支持内置 KR 引擎', !(d && d.available));
+      var krOk = !!(d && d.available);
+      var onsOk = !!(d && d.onsAvailable);
+      if (krOk || onsOk) {
+        setStatus('内置引擎已就绪：' + (krOk ? 'KR' : '') + (krOk && onsOk ? ' / ' : '') + (onsOk ? 'ONS' : ''));
+      } else {
+        setStatus('当前设备不支持内置 KR / ONS 引擎', true);
+      }
     } catch (e) {
       render({ games: [] });
       setStatus('读取失败：' + ((e && e.message) || e), true);

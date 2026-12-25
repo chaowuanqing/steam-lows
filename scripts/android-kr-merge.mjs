@@ -9,15 +9,22 @@ import { spawnSync } from 'node:child_process';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, '..');
 const ANDROID = path.join(ROOT, 'android');
-const ENGINE_DEX = path.join(ROOT, 'kr-engine', 'classes2.dex');
+// 注意：ONS 的 dex 放前面，让它自带的 org.libsdl.app.SDLActivity（2.26.3）优先；
+// KR 的 classes2.dex 里也有同名 SDLActivity，放后面避免把 ONS 的覆盖掉。
+const ENGINE_DEXES = [
+  path.join(ROOT, 'ons-engine', 'classes.dex'),
+  path.join(ROOT, 'kr-engine', 'classes2.dex'),
+];
 const BASE_APK = process.argv[2]
   ? path.resolve(process.argv[2])
   : path.join(ANDROID, 'app', 'build', 'outputs', 'apk', 'debug', 'app-debug.apk');
 const OUT_APK = process.argv[3] ? path.resolve(process.argv[3]) : BASE_APK;
 
-if (!fs.existsSync(ENGINE_DEX)) {
-  console.error('[kr-merge] 找不到 kr-engine/classes2.dex');
-  process.exit(1);
+for (const dex of ENGINE_DEXES) {
+  if (!fs.existsSync(dex)) {
+    console.error('[merge] 找不到引擎 dex: ' + dex);
+    process.exit(1);
+  }
 }
 if (!fs.existsSync(BASE_APK)) {
   console.error('[kr-merge] 找不到 APK: ' + BASE_APK);
@@ -70,13 +77,17 @@ const zipalign = findTool(home, 'zipalign');
 const apksigner = findTool(home, 'apksigner');
 const work = path.join(ANDROID, 'app', 'build', 'outputs', 'apk', 'debug', '.kr-merge');
 fs.mkdirSync(work, { recursive: true });
-const unsigned = path.join(work, 'with-kr-unsigned.apk');
 const aligned = path.join(work, 'with-kr-aligned.apk');
 const signed = path.join(work, 'with-kr-signed.apk');
 
 const py = process.platform === 'win32' ? 'python' : 'python3';
-run(py, [path.join(__dirname, 'apk-add-dex.py'), BASE_APK, ENGINE_DEX, unsigned]);
-run(zipalign, ['-f', '-P', '16', '4', unsigned, aligned]);
+let curApk = BASE_APK;
+for (let i = 0; i < ENGINE_DEXES.length; i++) {
+  const next = path.join(work, 'with-engine-' + i + '.apk');
+  run(py, [path.join(__dirname, 'apk-add-dex.py'), curApk, ENGINE_DEXES[i], next]);
+  curApk = next;
+}
+run(zipalign, ['-f', '-P', '16', '4', curApk, aligned]);
 run(apksigner, [
   'sign',
   '--ks', ksPath,
