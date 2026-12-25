@@ -2295,7 +2295,7 @@ async function handleBirthdays(request, env, p) {
         headers: { 'Content-Type': 'application/json', 'User-Agent': UA, Accept: 'application/json' },
         body: JSON.stringify({
           filters: ['birthday', '=', [m, d]],
-          fields: 'id,name,original,birthday,image.url,vns{id,title,alttitle,role,titles{lang,title,official,main}}',
+          fields: 'id,name,original,birthday,image.url,vns{id,title,alttitle,role,titles{lang,title,official,main},rating,votecount}',
           results: 100, page,
         }),
       });
@@ -2307,8 +2307,14 @@ async function handleBirthdays(request, env, p) {
     }
     for (const c of all) {
       const vns = (c.vns || []).slice().sort((a, b) => (a.role === 'primary' ? 0 : 1) - (b.role === 'primary' ? 0 : 1));
+      let pop = 0;
+      for (const v of vns) pop += Number(v && v.votecount) || 0;
+      c._pop = pop;
       c.vns = vns.map((v) => ({ id: v.id, title: v.title, alttitle: v.alttitle || '', role: v.role || '', zhTitle: birthdayVnZhTitle(v) }));
     }
+    // 热度排序：按角色关联作品在 VNDB 的评分人数总和，从高到低
+    all.sort((a, b) => (b._pop || 0) - (a._pop || 0) || String(a.name || '').localeCompare(String(b.name || '')));
+    for (const c of all) delete c._pop;
     await ensureBirthdayNames(env, all);
     return new Response(JSON.stringify({ ok: true, month: m, day: d, count: all.length, items: all }), {
       status: 200,

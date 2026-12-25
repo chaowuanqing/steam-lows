@@ -44,6 +44,22 @@
   var RANK = { newLow: 0, tieLow: 1, nearLow: 2, first: 3, normal: 4 };
   var WEEK = 7 * 86400000;
 
+  // 带超时的 fetch：网络卡住时别让首屏一直转圈
+  function fetchTimeout(url, opts, ms) {
+    var ctrl = new AbortController();
+    var timer = setTimeout(function () { ctrl.abort(); }, ms || 12000);
+    var o = {};
+    if (opts) for (var k in opts) o[k] = opts[k];
+    o.signal = ctrl.signal;
+    return fetch(url, o).then(function (r) {
+      clearTimeout(timer);
+      return r;
+    }, function (e) {
+      clearTimeout(timer);
+      throw e;
+    });
+  }
+
   // 查询逻辑（去重 / 筛选 / 中文+模糊搜索 / 排序）都在这份共用模块里，
   // 和本地后端的 lib/engine.mjs 用同一套代码，保证线上搜到的和本地一样。
   // 万一 query.js 没加载成功（老缓存），退化成一个"只分页"的兜底，页面不至于白屏。
@@ -114,7 +130,7 @@
 
   function loadCatalog() {
     if (catalogPromise) return catalogPromise;
-    catalogPromise = fetch(DATA_BASE + 'data/catalog.json', { cache: 'default' })
+    catalogPromise = fetchTimeout(DATA_BASE + 'data/catalog.json', { cache: 'default' }, 15000)
       .then(function (r) {
         if (!r.ok) throw new Error('HTTP ' + r.status);
         return r.json();
@@ -149,7 +165,7 @@
 
   function loadVN() {
     if (vnPromise) return vnPromise;
-    vnPromise = fetch(DATA_BASE + 'data/vn.json', { cache: 'default' })
+    vnPromise = fetchTimeout(DATA_BASE + 'data/vn.json', { cache: 'default' }, 12000)
       .then(function (r) {
         if (!r.ok) throw new Error('HTTP ' + r.status);
         return r.json();
@@ -209,7 +225,7 @@
   var JP_ITEMS = [];  // 补充进 Galgame 页签的条目
   function loadJP() {
     if (jpPromise) return jpPromise;
-    jpPromise = fetch(DATA_BASE + 'data/vn-jp.json', { cache: 'default' })
+    jpPromise = fetchTimeout(DATA_BASE + 'data/vn-jp.json', { cache: 'default' }, 12000)
       .then(function (r) {
         if (!r.ok) throw new Error('HTTP ' + r.status);
         return r.json();
@@ -263,7 +279,7 @@
   var evPromise = null;
   function loadEvents() {
     if (evPromise) return evPromise;
-    evPromise = fetch(DATA_BASE + 'data/events.json', { cache: 'default' })
+    evPromise = fetchTimeout(DATA_BASE + 'data/events.json', { cache: 'default' }, 12000)
       .then(function (r) {
         if (!r.ok) throw new Error('HTTP ' + r.status);
         return r.json();
@@ -430,7 +446,7 @@
   function loadData() {
     // 不要用 no-store：那会让每次进入都重新下载整个 7MB 数据文件。
     // 用默认缓存策略，配合下面的数据版本号做“变了才重下”。
-    return fetch(DATA_BASE + 'data/latest.json', { cache: 'default' }).then(function (r) {
+    return fetchTimeout(DATA_BASE + 'data/latest.json', { cache: 'default' }, 20000).then(function (r) {
       if (!r.ok) throw new Error('HTTP ' + r.status);
       return r.json();
     });
@@ -472,7 +488,7 @@
   }
 
   function loadFast(cacheMode) {
-    return fetch(DATA_BASE + 'data/deals.json', { cache: cacheMode || 'default' })
+    return fetchTimeout(DATA_BASE + 'data/deals.json', { cache: cacheMode || 'default' }, 10000)
       .then(function (r) {
         if (!r.ok) throw new Error('HTTP ' + r.status);
         return r.json();

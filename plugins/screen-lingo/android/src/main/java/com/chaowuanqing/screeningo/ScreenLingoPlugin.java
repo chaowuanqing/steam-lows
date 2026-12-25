@@ -288,6 +288,9 @@ public class ScreenLingoPlugin extends Plugin {
     /** 取消时保留已下的半截文件（「只删记录」用） */
     private static final java.util.Map<String, Boolean> SAF_CANCEL_KEEP =
             new java.util.concurrent.ConcurrentHashMap<>();
+    /** 下载速度采样：文件名 → [上次时间, 上次字节, 平滑速度 B/s] */
+    private static final java.util.Map<String, double[]> DL_RATE =
+            new java.util.concurrent.ConcurrentHashMap<>();
     private static final String KEY_DL_SUBDIR = "subdir";
 
     private static final String DL_UA =
@@ -727,6 +730,7 @@ public class ScreenLingoPlugin extends Plugin {
                 long done = 0;
                 int n;
                 long lastTick = 0;
+                DL_RATE.remove(fileName);
                 while ((n = in.read(buf)) > 0) {
                     if (SAF_CANCEL.contains(id)) throw new Exception("用户取消了下载");
                     out.write(buf, 0, n);
@@ -1209,6 +1213,12 @@ public class ScreenLingoPlugin extends Plugin {
         } catch (Throwable ignored) {}
     }
 
+    private String fmtEtaSec(long sec) {
+        if (sec < 60) return sec + " 秒";
+        if (sec < 3600) return (sec / 60) + " 分 " + (sec % 60) + " 秒";
+        return (sec / 3600) + " 小时 " + ((sec % 3600) / 60) + " 分";
+    }
+
     /** 通知栏进度（下载中用低优先级通知，完成后撤掉） */
     private void notifyProgress(String fileName, long done, long total) {
         try {
@@ -1216,6 +1226,25 @@ public class ScreenLingoPlugin extends Plugin {
                     getContext().getSystemService(android.content.Context.NOTIFICATION_SERVICE);
             if (nm == null) return;
             int pct = total > 0 ? (int) Math.min(100, done * 100 / total) : 0;
+            String eta = "";
+            long now = System.currentTimeMillis();
+            double[] rate = DL_RATE.get(fileName);
+            if (rate == null) {
+                rate = new double[]{now, done, 0};
+                DL_RATE.put(fileName, rate);
+            } else {
+                double dt = (now - rate[0]) / 1000.0;
+                if (dt >= 0.2 && done >= rate[1]) {
+                    double inst = (done - rate[1]) / dt;
+                    if (inst > 0) rate[2] = rate[2] > 0 ? rate[2] * 0.65 + inst * 0.35 : inst;
+                }
+                rate[0] = now;
+                rate[1] = done;
+            }
+            if (total > 0 && done < total && rate[2] > 0) {
+                long sec = Math.max(1, Math.round((total - done) / rate[2]));
+                eta = " · 预计剩余 " + fmtEtaSec(sec);
+            }
             android.app.Notification.Builder b = new android.app.Notification.Builder(getContext());
             if (android.os.Build.VERSION.SDK_INT >= 26) {
                 android.app.NotificationChannel ch = new android.app.NotificationChannel("sz-download-progress", "下载进度", android.app.NotificationManager.IMPORTANCE_LOW);
@@ -1223,7 +1252,7 @@ public class ScreenLingoPlugin extends Plugin {
                 b.setChannelId("sz-download-progress");
             }
             b.setContentTitle("正在下载：" + fileName);
-            b.setContentText(total > 0 ? (pct + "% · " + (done / 1048576) + "MB / " + (total / 1048576) + "MB") : ((done / 1048576) + "MB"));
+            b.setContentText(total > 0 ? (pct + "% · " + (done / 1048576) + "MB / " + (total / 1048576) + "MB" + eta) : ((done / 1048576) + "MB" + eta));
             b.setSmallIcon(android.R.drawable.stat_sys_download);
             b.setProgress(100, pct, total <= 0);
             b.setOngoing(true);
@@ -1816,7 +1845,7 @@ public class ScreenLingoPlugin extends Plugin {
         return s.isEmpty() ? "KR游戏" : s;
     }
 
-    private void krCopyTree(androidx.documentfile.provider.DocumentFile src, java.io.File dst) throws Exception {
+    private void krCopyTree(androidx.documentfile.provider.DocumentFile src, java.io.File dst, long[] stats, long[] lastEmit) throws Exception {
         if (src == null) return;
         if (!dst.exists() && !dst.mkdirs()) throw new Exception("无法创建目录：" + dst.getAbsolutePath());
         androidx.documentfile.provider.DocumentFile[] children = src.listFiles();
@@ -1827,7 +1856,7 @@ public class ScreenLingoPlugin extends Plugin {
             String name = c.getName();
             if (name == null || name.isEmpty() || ".".equals(name) || "..".equals(name)) continue;
             if (c.isDirectory()) {
-                krCopyTree(c, new java.io.File(dst, name));
+                krCopyTree(c, new java.io.File(dst, name), stats, lastEmit);
             } else {
                 java.io.InputStream in = null;
                 java.io.OutputStream out = null;
@@ -1836,7 +1865,15 @@ public class ScreenLingoPlugin extends Plugin {
                     if (in == null) continue;
                     out = new java.io.FileOutputStream(new java.io.File(dst, name));
                     int n;
-                    while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+                    while ((n = in.read(buf)) > 0) {
+                        out.write(buf, 0, n);
+                        stats[0] += n;
+                        long now = System.currentTimeMillis();
+                        if (now - lastEmit[0] > 600) {
+                            lastEmit[0] = now;
+                            krNotify("copy", -1, "正在复制游戏文件… 已复制 " + String.format(java.util.Locale.ROOT, "%.1f", stats[0] / 1048576.0) + " MB");
+                        }
+                    }
                     out.flush();
                 } finally {
                     try { if (in != null) in.close(); } catch (Throwable ignored) {}
@@ -1875,6 +1912,44 @@ public class ScreenLingoPlugin extends Plugin {
             }
         } catch (Throwable ignored) {}
         return dir.getName();
+    }
+
+    private void krNotify(String stage, int percent, String text) {
+        try {
+            JSObject d = new JSObject();
+            d.put("stage", stage);
+            d.put("percent", percent);
+            d.put("text", text);
+            notifyListeners("krImport", d);
+        } catch (Throwable ignored) {}
+    }
+
+    private void krResolveUi(PluginCall call, JSObject ret) {
+        try {
+            Activity act = getActivity();
+            if (act != null) act.runOnUiThread(() -> { try { call.resolve(ret); } catch (Throwable ignored) {} });
+            else call.resolve(ret);
+        } catch (Throwable e) { try { call.resolve(ret); } catch (Throwable ignored) {} }
+    }
+
+    private void krRejectUi(PluginCall call, String msg) {
+        try {
+            Activity act = getActivity();
+            if (act != null) act.runOnUiThread(() -> { try { call.reject(msg); } catch (Throwable ignored) {} });
+            else call.reject(msg);
+        } catch (Throwable e) { try { call.reject(msg); } catch (Throwable ignored) {} }
+    }
+
+    private boolean krHasXp3Direct(androidx.documentfile.provider.DocumentFile dir) {
+        if (dir == null) return false;
+        androidx.documentfile.provider.DocumentFile[] kids = dir.listFiles();
+        if (kids == null) return false;
+        for (androidx.documentfile.provider.DocumentFile c : kids) {
+            if (c == null || c.isDirectory()) continue;
+            String n = c.getName();
+            if (n != null && n.toLowerCase(java.util.Locale.ROOT).endsWith(".xp3")) return true;
+        }
+        return false;
     }
 
     @PluginMethod
@@ -1947,7 +2022,27 @@ public class ScreenLingoPlugin extends Plugin {
             try {
                 androidx.documentfile.provider.DocumentFile tree = androidx.documentfile.provider.DocumentFile.fromTreeUri(getContext(), treeUri);
                 if (tree == null) throw new Exception("无法读取选中的文件夹");
-                krCopyTree(tree, dest);
+                krNotify("check", 0, "正在检查游戏文件夹…");
+                androidx.documentfile.provider.DocumentFile gameRoot = tree;
+                if (!krHasXp3Direct(tree)) {
+                    // 允许用户选了上一级：如果里面只有一个子文件夹直接包含 xp3，就复制那个子文件夹
+                    androidx.documentfile.provider.DocumentFile found = null;
+                    int gameDirs = 0;
+                    androidx.documentfile.provider.DocumentFile[] kids = tree.listFiles();
+                    if (kids != null) {
+                        for (androidx.documentfile.provider.DocumentFile c : kids) {
+                            if (c != null && c.isDirectory() && krHasXp3Direct(c)) { found = c; gameDirs++; }
+                        }
+                    }
+                    if (found == null) throw new Exception("没找到 data.xp3 / *.xp3，请选择 KR 游戏根目录（含 data.xp3 的那一层）");
+                    if (gameDirs > 1) throw new Exception("这个文件夹里有多款 KR 游戏，请选择其中一款的文件夹");
+                    gameRoot = found;
+                }
+                krNotify("copy", 0, "正在复制游戏文件…");
+                long[] stats = new long[]{0};
+                long[] lastEmit = new long[]{0};
+                krCopyTree(gameRoot, dest, stats, lastEmit);
+                krNotify("find", 90, "复制完成，正在识别 data.xp3…");
                 java.io.File xp3 = krFindXp3(dest, 3);
                 if (xp3 == null) {
                     krDelete(dest);
@@ -1958,16 +2053,17 @@ public class ScreenLingoPlugin extends Plugin {
                     nf.write(display.getBytes(java.nio.charset.StandardCharsets.UTF_8));
                     nf.close();
                 } catch (Throwable ignored) {}
+                krNotify("done", 100, "导入完成");
                 JSObject ret = new JSObject();
                 ret.put("ok", true);
                 ret.put("id", id);
                 ret.put("name", display);
                 ret.put("path", dest.getAbsolutePath());
                 ret.put("xp3", xp3.getAbsolutePath());
-                call.resolve(ret);
+                krResolveUi(call, ret);
             } catch (Throwable e) {
                 krDelete(dest);
-                call.reject("导入失败：" + (e.getMessage() == null ? "复制游戏失败" : e.getMessage()));
+                krRejectUi(call, "导入失败：" + (e.getMessage() == null ? "复制游戏失败" : e.getMessage()));
             }
         }, "sz-kr-import").start();
     }
@@ -2109,6 +2205,17 @@ public class ScreenLingoPlugin extends Plugin {
         return last == null ? "游戏压缩包.zip" : last;
     }
 
+    private long krUriSize(Uri uri) {
+        try {
+            android.database.Cursor c = getContext().getContentResolver().query(uri,
+                    new String[]{android.provider.OpenableColumns.SIZE}, null, null, null);
+            if (c != null) {
+                try { if (c.moveToFirst() && !c.isNull(0)) return c.getLong(0); } finally { c.close(); }
+            }
+        } catch (Throwable ignored) {}
+        return -1;
+    }
+
     @ActivityCallback
     private void krArchivePicked(PluginCall call, ActivityResult result) {
         if (call == null) return;
@@ -2128,25 +2235,54 @@ public class ScreenLingoPlugin extends Plugin {
                 String ext = dot >= 0 ? lower.substring(dot) : ".zip";
                 String base = dot > 0 ? display.substring(0, dot) : display;
                 String id = krSafeName(base) + "_" + System.currentTimeMillis();
-                tmp = new java.io.File(getContext().getCacheDir(), "kr-import-" + System.currentTimeMillis() + ext);
+                java.io.File extBase = getContext().getExternalFilesDir(null);
+                if (extBase == null) extBase = getContext().getCacheDir();
+                java.io.File tmpDir = new java.io.File(extBase, ".kr-import");
+                if (!tmpDir.exists()) tmpDir.mkdirs();
+                tmp = new java.io.File(tmpDir, "import-" + System.currentTimeMillis() + ext);
+                long total = krUriSize(uri);
                 java.io.InputStream in = getContext().getContentResolver().openInputStream(uri);
                 if (in == null) throw new Exception("打不开压缩包");
                 java.io.FileOutputStream out = new java.io.FileOutputStream(tmp);
                 byte[] buf = new byte[64 * 1024];
                 int n;
-                while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+                long copied = 0;
+                long lastEmit = 0;
+                while ((n = in.read(buf)) > 0) {
+                    out.write(buf, 0, n);
+                    copied += n;
+                    long now = System.currentTimeMillis();
+                    if (now - lastEmit > 400) {
+                        lastEmit = now;
+                        int pct = total > 0 ? (int) Math.min(100, copied * 100 / total) : -1;
+                        krNotify("copy", pct, "正在复制压缩包…" + (pct >= 0 ? pct + "%" : "") + " " + (copied / 1048576) + "MB");
+                    }
+                }
                 out.flush();
                 out.close();
                 in.close();
                 dest = new java.io.File(krRoot(), id);
+                krNotify("extract", 0, "正在解压压缩包…");
                 final String jobId = FsManager.startExtract(tmp.getAbsolutePath(), dest.getAbsolutePath(), "", new java.util.ArrayList<>());
                 String status = "running";
                 String message = "";
+                long lastExtractEmit = 0;
                 for (int i = 0; i < 28800; i++) {
                     JSObject j = FsManager.job(jobId);
                     status = j.getString("status", "running");
                     message = j.getString("message", "");
                     if (!"running".equals(status)) break;
+                    long now = System.currentTimeMillis();
+                    if (now - lastExtractEmit > 400) {
+                        lastExtractEmit = now;
+                        long bd = j.optLong("bytesDone", -1L);
+                        long bt = j.optLong("bytesTotal", -1L);
+                        int d = j.optInt("done", 0);
+                        int tt = j.optInt("total", -1);
+                        int pct = bt > 0 ? (int) Math.min(100, bd * 100 / bt) : (tt > 0 ? (int) Math.min(100, d * 100 / tt) : -1);
+                        String cur = j.optString("current", "");
+                        krNotify("extract", pct, "正在解压压缩包…" + (pct >= 0 ? pct + "%" : "") + (cur == null || cur.isEmpty() ? "" : " · " + cur));
+                    }
                     try { Thread.sleep(250L); } catch (InterruptedException e) { break; }
                 }
                 if (!"done".equals(status)) {
@@ -2159,16 +2295,17 @@ public class ScreenLingoPlugin extends Plugin {
                     nf.write(base.getBytes(java.nio.charset.StandardCharsets.UTF_8));
                     nf.close();
                 } catch (Throwable ignored) {}
+                krNotify("done", 100, "安装完成");
                 JSObject ret = new JSObject();
                 ret.put("ok", true);
                 ret.put("id", id);
                 ret.put("name", base);
                 ret.put("path", dest.getAbsolutePath());
                 ret.put("xp3", xp3.getAbsolutePath());
-                call.resolve(ret);
+                krResolveUi(call, ret);
             } catch (Throwable e) {
                 if (dest != null) krDelete(dest);
-                call.reject("安装压缩包失败：" + (e.getMessage() == null ? "解压失败" : e.getMessage()));
+                krRejectUi(call, "安装压缩包失败：" + (e.getMessage() == null ? "解压失败" : e.getMessage()));
             } finally {
                 if (tmp != null) { try { tmp.delete(); } catch (Throwable ignored) {} }
             }

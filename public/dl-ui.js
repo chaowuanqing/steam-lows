@@ -229,9 +229,9 @@
     if (total <= 0 || sp <= 0) return '';
     var sec = Math.max(0, (total - bytes) / sp);
     if (sec < 1) return '';
-    if (sec < 60) return '剩 ' + Math.ceil(sec) + ' 秒';
-    if (sec < 3600) return '剩 ' + Math.floor(sec / 60) + ' 分 ' + Math.round(sec % 60) + ' 秒';
-    return '剩 ' + (sec / 3600).toFixed(1) + ' 小时';
+    if (sec < 60) return '预计剩余 ' + Math.ceil(sec) + ' 秒';
+    if (sec < 3600) return '预计剩余 ' + Math.floor(sec / 60) + ' 分 ' + Math.round(sec % 60) + ' 秒';
+    return '预计剩余 ' + (sec / 3600).toFixed(1) + ' 小时';
   }
 
   function statusText(it) {
@@ -486,6 +486,8 @@
       var total = Number(it.total) || 0;
       var bytes = Number(it.bytes) || 0;
       var sub = fmtBytes(bytes) + (total > 0 ? ' / ' + fmtBytes(total) : '');
+      var eta = (it.status === 1) ? fmtEta(it) : '';
+      if (eta) sub += ' · ' + eta;
       if (it.status === 8 && !bytes) sub = '';
 
       return '<div class="dl-row" data-row="' + esc(it.id) + '">' +

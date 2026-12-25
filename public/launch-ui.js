@@ -134,6 +134,14 @@
   }
 
   document.addEventListener('DOMContentLoaded', function () {
+    var p0 = getPlugin();
+    if (p0 && p0.addListener) {
+      try {
+        p0.addListener('krImport', function (ev) {
+          if (ev && ev.text) setStatus(ev.text);
+        });
+      } catch (e) {}
+    }
     var archiveBtn = byId('kr-archive-btn');
     if (archiveBtn) archiveBtn.addEventListener('click', pickArchive);
     var pickBtn = byId('kr-pick-btn');

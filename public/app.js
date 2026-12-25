@@ -147,9 +147,18 @@
     toastTimer = setTimeout(() => (el.hidden = true), 2200);
   }
   async function api(path, opt) {
-    const r = await fetch(path, opt);
-    if (!r.ok) throw new Error('HTTP ' + r.status);
-    return r.json();
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 15000);
+    try {
+      const r = await fetch(path, Object.assign({}, opt || {}, { signal: ctrl.signal }));
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      return await r.json();
+    } catch (e) {
+      if (e && e.name === 'AbortError') throw new Error('网络超时，请检查网络后重试');
+      throw e;
+    } finally {
+      clearTimeout(timer);
+    }
   }
 
   // ---------- 状态区 ----------
@@ -544,7 +553,17 @@ let brandJobs = 0;
       }
     } catch (e) {
       if (mySeq === loadSeq) {
-        if (reset) $('#grid').innerHTML = '';
+        if (reset) {
+          $('#grid').innerHTML = '';
+          const em = $('#empty');
+          if (em) {
+            em.hidden = false;
+            em.innerHTML = '<h3>读取失败</h3><p>' + esc(e.message || '网络错误') + '</p>' +
+              '<p><button class="btn primary" type="button" id="load-retry">重新加载</button></p>';
+            const rb = document.getElementById('load-retry');
+            if (rb) rb.addEventListener('click', () => location.reload());
+          }
+        }
         toast('读取失败：' + e.message);
       }
     } finally {
@@ -1275,6 +1294,20 @@ let brandJobs = 0;
     if (dbg) dbg.textContent = `${window.innerWidth}×${window.innerHeight} @${window.devicePixelRatio}x`;
 
     const st = await loadState();
+    if (!st) {
+      $('#grid').innerHTML = '';
+      const em = $('#empty');
+      if (em) {
+        em.hidden = false;
+        em.innerHTML = '<h3>数据没加载出来</h3><p>检查网络后点下面重试。</p>' +
+          '<p><button class="btn primary" type="button" id="boot-retry">重新加载</button></p>';
+        const rb = document.getElementById('boot-retry');
+        if (rb) rb.addEventListener('click', () => location.reload());
+      }
+      const sn = $('#notice');
+      if (sn) sn.hidden = true;
+      return;
+    }
     if (st && !st.updatedAt) {
       $('#grid').innerHTML = skeleton(12);
       $('#notice').hidden = false;
