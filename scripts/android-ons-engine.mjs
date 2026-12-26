@@ -32,10 +32,8 @@ const py = process.platform === 'win32' ? 'python' : 'python3';
 let r = spawnSync(py, [path.join(__dirname, 'ons-extract.py'), APK, RAW], { stdio: 'inherit' });
 if (r.status !== 0) { console.error('[ons] 解压 OnscripterYuri APK 失败'); process.exit(1); }
 
-// ---------- 1. dex ----------
-const dexSrc = path.join(RAW, 'classes.dex');
-if (!fs.existsSync(dexSrc)) { console.error('[ons] OnscripterYuri APK 里没有 classes.dex'); process.exit(1); }
-fs.copyFileSync(dexSrc, path.join(ONS, 'classes.dex'));
+// ONScripter.java / SafFile.java / org.libsdl.app.* 已随插件源码编译进主 dex，
+// 不再合并 OnscripterYuri APK 里的 classes.dex（R8 混淆后的 AppCompat 会和宿主资源冲突）。
 
 // ---------- 2. jniLibs：ONS 的 libSDL2.so 更新（2.26.3），KR 和 ONS 共用它 ----------
 const jniDst = path.join(ONS, 'jniLibs');

@@ -109,16 +109,20 @@
       if (coverQueue.length) { queueCovers([]); }
     })();
   }
+  var lastGames = [];
   function render(data) {
     var box = byId('kr-list');
     if (!box) return;
     var games = (data && data.games) || [];
+    lastGames = games;
     if (!games.length) {
       box.innerHTML = '<div class="kr-empty"><b>还没有导入游戏</b><p>点上面「导入压缩包」或「导入游戏文件夹」，选解压好的 KR / ONS 游戏目录。</p></div>';
       return;
     }
     box.innerHTML = games.map(function (g) {
-      var tag = (g.engine === 'ons') ? 'ONS 内置' : 'KR 内置';
+      var isOns = g.engine === 'ons';
+      var enc = (g.enc === 'gbk' || g.enc === 'sjis' || g.enc === 'utf8') ? g.enc : 'sjis';
+      var tag = isOns ? ('ONS 内置 · ' + enc.toUpperCase()) : 'KR 内置';
       return '<div class="kr-item">' +
         '<img class="kr-thumb" loading="lazy" decoding="async" alt="" src="' + esc(coverSrc(g)) + '" data-kr-cover="' + esc(g.name || '') + '" onerror="szKrCoverErr(this)">' +
         '<div class="kr-item-main"><div class="kr-item-name"><b>' + esc(g.name || g.id) + '</b><span class="kr-tag">' + tag + '</span></div>' +
@@ -126,6 +130,7 @@
         '<div class="kr-item-actions">' +
         '<button class="btn primary" type="button" data-kr-launch="' + esc(g.id) + '">启动</button>' +
         '<button class="btn ghost" type="button" data-kr-shortcut="' + esc(g.id) + '">快捷方式</button>' +
+        (isOns ? '<button class="btn ghost" type="button" data-kr-enc="' + esc(g.id) + '">编码</button>' : '') +
         '<button class="btn ghost" type="button" data-kr-del="' + esc(g.id) + '">删除</button>' +
         '</div></div>';
     }).join('');
@@ -179,6 +184,7 @@
       '<div class="kr-picker-head"><b id="kr-picker-title">选择</b><button class="btn ghost" type="button" id="kr-picker-close">关闭</button></div>' +
       '<div class="kr-picker-path" id="kr-picker-path"></div>' +
       '<div class="kr-picker-roots" id="kr-picker-roots"></div>' +
+      '<div class="kr-picker-pass" id="kr-picker-pass-wrap"><input id="kr-picker-pass" type="password" autocomplete="off" placeholder="压缩包密码（没有就留空）"></div>' +
       '<div class="kr-picker-list" id="kr-picker-list"></div>' +
       '<div class="kr-picker-foot"><button class="btn ghost" type="button" id="kr-picker-up">← 上级</button>' +
       '<button class="btn primary" type="button" id="kr-picker-here">选这个文件夹</button></div>' +
@@ -248,8 +254,12 @@
       }
       pickerState.mode = mode;
       var m = ensurePicker();
-      byId('kr-picker-title').textContent = mode === 'dir' ? '选择 KR 游戏文件夹' : '选择 galgame 压缩包';
+      byId('kr-picker-title').textContent = mode === 'dir' ? '选择 KR / ONS 游戏文件夹' : '选择 galgame 压缩包';
       byId('kr-picker-here').hidden = mode !== 'dir';
+      var pwWrap = byId('kr-picker-pass-wrap');
+      if (pwWrap) pwWrap.hidden = mode !== 'file';
+      var pwEl = byId('kr-picker-pass');
+      if (pwEl) pwEl.value = '';
       m.hidden = false;
       setStatus('');
       var roots = await p.fsRoots();
@@ -279,12 +289,14 @@
   async function chooseArchive(path, name) {
     var p = getPlugin();
     if (!p || !p.krImportArchivePath) { setStatus('当前版本不支持导入压缩包', true); return; }
+    var pwEl = byId('kr-picker-pass');
+    var password = pwEl ? pwEl.value : '';
     var m = byId('kr-picker');
     if (m) m.hidden = true;
-    setStatus('正在解压压缩包…');
+    setStatus(password ? '正在用密码解压压缩包…' : '正在解压压缩包…');
     try {
-      var g = await p.krImportArchivePath({ path: path, name: name || '' });
-      setStatus('安装完成：' + ((g && g.name) || 'KR 游戏') + '，正在刷新…');
+      var g = await p.krImportArchivePath({ path: path, name: name || '', password: password || '' });
+      setStatus('安装完成：' + ((g && g.name) || '游戏') + '，正在刷新…');
       await refresh();
     } catch (e) {
       setStatus('安装失败：' + ((e && e.message) || e), true);
@@ -292,12 +304,49 @@
   }
   async function pick() { openPicker('dir'); }
   async function pickArchive() { openPicker('file'); }
+  function blobToDataUrl(blob) {
+    return new Promise(function (resolve, reject) {
+      try {
+        var fr = new FileReader();
+        fr.onload = function () { resolve(String(fr.result || '')); };
+        fr.onerror = function () { reject(new Error('读取封面失败')); };
+        fr.readAsDataURL(blob);
+      } catch (e) { reject(e); }
+    });
+  }
+  async function cycleEnc(id) {
+    var p = getPlugin();
+    if (!p || !p.krSetOnsEnc) { setStatus('当前版本不支持切换编码', true); return; }
+    var g = null;
+    for (var i = 0; i < lastGames.length; i++) if (lastGames[i].id === id) { g = lastGames[i]; break; }
+    var cur = (g && (g.enc === 'gbk' || g.enc === 'sjis' || g.enc === 'utf8')) ? g.enc : 'sjis';
+    var next = cur === 'sjis' ? 'gbk' : (cur === 'gbk' ? 'utf8' : 'sjis');
+    try {
+      await p.krSetOnsEnc({ id: id, enc: next });
+      setStatus('ONS 编码已切换为 ' + next.toUpperCase() + '，重新点「启动」试一下');
+      await refresh();
+    } catch (e) {
+      setStatus('切换编码失败：' + ((e && e.message) || e), true);
+    }
+  }
   async function shortcut(id) {
     var p = getPlugin();
     if (!p || !p.krShortcut) { setStatus('仅手机版支持创建快捷方式', true); return; }
+    setStatus('正在准备快捷方式图标…');
+    var icon = '';
+    try {
+      var g = null;
+      for (var i = 0; i < lastGames.length; i++) if (lastGames[i].id === id) { g = lastGames[i]; break; }
+      var url = coverSrc(g || {});
+      var r = await fetch(url, { cache: 'default' });
+      if (r.ok) {
+        var blob = await r.blob();
+        if (blob && blob.size > 0 && blob.size < 1500000) icon = await blobToDataUrl(blob);
+      }
+    } catch (e) {}
     setStatus('正在请求添加到桌面…');
     try {
-      await p.krShortcut({ id: id });
+      await p.krShortcut({ id: id, icon: icon });
       setStatus('已请求创建快捷方式，请在系统弹窗里点「添加」');
     } catch (e) {
       setStatus('创建快捷方式失败：' + ((e && e.message) || e), true);
@@ -307,7 +356,7 @@
     var p = getPlugin();
     if (!p || !p.krLaunch) { setStatus('仅手机版支持启动', true); return; }
     if (btn) btn.disabled = true;
-    setStatus('正在启动 KR 引擎…');
+    setStatus('正在启动引擎…');
     try {
       await p.krLaunch({ id: id });
       setStatus('已启动，返回游戏后可以再点启动');
@@ -352,6 +401,8 @@
         if (lb) { launch(lb.getAttribute('data-kr-launch'), lb); return; }
         var sb = e.target.closest ? e.target.closest('[data-kr-shortcut]') : null;
         if (sb) { shortcut(sb.getAttribute('data-kr-shortcut')); return; }
+        var eb = e.target.closest ? e.target.closest('[data-kr-enc]') : null;
+        if (eb) { cycleEnc(eb.getAttribute('data-kr-enc')); return; }
         var db = e.target.closest ? e.target.closest('[data-kr-del]') : null;
         if (db) { remove(db.getAttribute('data-kr-del')); }
       });

@@ -2150,6 +2150,7 @@ public class ScreenLingoPlugin extends Plugin {
                 o.put("path", d.getAbsolutePath());
                 o.put("xp3", xp3 == null ? "" : xp3.getAbsolutePath());
                 o.put("engine", engine);
+                o.put("enc", g.optString("enc", "sjis"));
                 arr.put(o);
                 added.add(id);
             }
@@ -2168,6 +2169,7 @@ public class ScreenLingoPlugin extends Plugin {
                     o.put("path", realDir.getAbsolutePath());
                     o.put("xp3", xp3 == null ? "" : xp3.getAbsolutePath());
                     o.put("engine", xp3 != null ? "kr" : "ons");
+                    o.put("enc", "sjis");
                     arr.put(o);
                 }
             }
@@ -2304,7 +2306,13 @@ public class ScreenLingoPlugin extends Plugin {
                 if (font.isFile()) { args.add("--font"); args.add(font.getAbsolutePath()); }
                 java.io.File sd = krSaveDir(gameDir, id);
                 args.add("--save-dir"); args.add(sd.getAbsolutePath());
-                args.add("--enc:gbk");
+                String enc = "sjis";
+                try {
+                    org.json.JSONObject ent = krStoreEntry(id);
+                    if (ent != null) enc = ent.optString("enc", "sjis");
+                } catch (Throwable ignored) {}
+                if (!"gbk".equals(enc) && !"sjis".equals(enc) && !"utf8".equals(enc)) enc = "sjis";
+                args.add("--enc:" + enc);
                 args.add("--fullscreen2");
                 args.add("--no-video");
                 Intent intent = new Intent();
@@ -2341,6 +2349,29 @@ public class ScreenLingoPlugin extends Plugin {
     }
 
     @PluginMethod
+    public void krSetOnsEnc(PluginCall call) {
+        String id = call.getString("id", "");
+        String enc = call.getString("enc", "sjis");
+        if (id == null || id.isEmpty()) { call.reject("缺少游戏 id"); return; }
+        if (!"gbk".equals(enc) && !"sjis".equals(enc) && !"utf8".equals(enc)) enc = "sjis";
+        try {
+            org.json.JSONArray arr = krLoadStore();
+            boolean found = false;
+            for (int i = 0; i < arr.length(); i++) {
+                org.json.JSONObject o = arr.optJSONObject(i);
+                if (o != null && id.equals(o.optString("id", ""))) { o.put("enc", enc); found = true; }
+            }
+            if (found) krSaveStore(arr);
+            JSObject ret = new JSObject();
+            ret.put("ok", true);
+            ret.put("enc", enc);
+            call.resolve(ret);
+        } catch (Throwable e) {
+            call.reject("保存编码失败：" + e.getMessage());
+        }
+    }
+
+    @PluginMethod
     public void krRemove(PluginCall call) {
         String id = call.getString("id", "");
         if (id == null || id.isEmpty()) { call.reject("缺少游戏 id"); return; }
@@ -2367,6 +2398,31 @@ public class ScreenLingoPlugin extends Plugin {
         }
     }
 
+    private android.graphics.Bitmap krDecodeIcon(String data) {
+        if (data == null || data.isEmpty()) return null;
+        try {
+            int comma = data.indexOf(',');
+            String b64 = comma >= 0 ? data.substring(comma + 1) : data;
+            byte[] bytes = android.util.Base64.decode(b64, android.util.Base64.DEFAULT);
+            android.graphics.BitmapFactory.Options o = new android.graphics.BitmapFactory.Options();
+            o.inJustDecodeBounds = true;
+            android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.length, o);
+            if (o.outWidth <= 0 || o.outHeight <= 0) return null;
+            int sample = 1;
+            while (o.outWidth / sample > 512 || o.outHeight / sample > 512) sample *= 2;
+            o.inJustDecodeBounds = false;
+            o.inSampleSize = sample;
+            android.graphics.Bitmap b = android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.length, o);
+            if (b == null) return null;
+            int side = Math.min(b.getWidth(), b.getHeight());
+            android.graphics.Bitmap sq = android.graphics.Bitmap.createBitmap(b, (b.getWidth() - side) / 2, (b.getHeight() - side) / 2, side, side);
+            android.graphics.Bitmap out = android.graphics.Bitmap.createScaledBitmap(sq, 192, 192, true);
+            if (sq != b) b.recycle();
+            if (out != sq) sq.recycle();
+            return out;
+        } catch (Throwable e) { return null; }
+    }
+
     @PluginMethod
     public void krShortcut(PluginCall call) {
         if (Build.VERSION.SDK_INT < 26) {
@@ -2391,10 +2447,14 @@ public class ScreenLingoPlugin extends Plugin {
             Intent intent = new Intent(getContext(), KrShortcutActivity.class);
             intent.setAction(Intent.ACTION_VIEW);
             intent.putExtra("id", id);
+            android.graphics.Bitmap iconBmp = krDecodeIcon(call.getString("icon", ""));
+            android.graphics.drawable.Icon icon = iconBmp != null
+                    ? android.graphics.drawable.Icon.createWithBitmap(iconBmp)
+                    : android.graphics.drawable.Icon.createWithResource(getContext(), getContext().getApplicationInfo().icon);
             android.content.pm.ShortcutInfo info = new android.content.pm.ShortcutInfo.Builder(getContext(), "kr_" + id)
                     .setShortLabel(shortName)
                     .setLongLabel(name)
-                    .setIcon(android.graphics.drawable.Icon.createWithResource(getContext(), getContext().getApplicationInfo().icon))
+                    .setIcon(icon)
                     .setIntent(intent)
                     .build();
             boolean requested = sm.requestPinShortcut(info, null);
@@ -2603,6 +2663,8 @@ public class ScreenLingoPlugin extends Plugin {
     public void krImportArchivePath(PluginCall call) {
         String path = call.getString("path", "");
         String givenName = call.getString("name", "");
+        String pw0 = call.getString("password", "");
+        final String password = pw0 == null ? "" : pw0;
         if (path == null || path.isEmpty()) { call.reject("没有压缩包路径"); return; }
         new Thread(() -> {
             java.io.File dest = null;
@@ -2616,7 +2678,7 @@ public class ScreenLingoPlugin extends Plugin {
                 String id = "a_" + krSafeName(base) + "_" + System.currentTimeMillis();
                 dest = new java.io.File(krRoot(), id);
                 krNotify("extract", 0, "正在解压压缩包…");
-                String jobId = FsManager.startExtract(archive.getAbsolutePath(), dest.getAbsolutePath(), "", new java.util.ArrayList<>());
+                String jobId = FsManager.startExtract(archive.getAbsolutePath(), dest.getAbsolutePath(), password, new java.util.ArrayList<>());
                 String status = "running";
                 String message = "";
                 long lastEmit = 0;

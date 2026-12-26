@@ -9,10 +9,8 @@ import { spawnSync } from 'node:child_process';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, '..');
 const ANDROID = path.join(ROOT, 'android');
-// 注意：ONS 的 dex 放前面，让它自带的 org.libsdl.app.SDLActivity（2.26.3）优先；
-// KR 的 classes2.dex 里也有同名 SDLActivity，放后面避免把 ONS 的覆盖掉。
+// ONS 的 Java 源码（ONScripter / SDLActivity / SafFile）已编进主 dex，不再合并 ONS dex
 const ENGINE_DEXES = [
-  path.join(ROOT, 'ons-engine', 'classes.dex'),
   path.join(ROOT, 'kr-engine', 'classes2.dex'),
 ];
 const BASE_APK = process.argv[2]

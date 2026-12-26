@@ -37,7 +37,8 @@ public class KrShortcutActivity extends Activity {
                     File sd = new File(new File(krDir, "save"), krSafeName(id));
                     if (!sd.exists()) sd.mkdirs();
                     args.add("--save-dir"); args.add(sd.getAbsolutePath());
-                    args.add("--enc:gbk");
+                    String enc = storedEnc(krDir, id);
+                    args.add("--enc:" + enc);
                     args.add("--fullscreen2");
                     args.add("--no-video");
                     Intent i = new Intent();
@@ -67,6 +68,23 @@ public class KrShortcutActivity extends Activity {
             }
         } catch (Throwable ignored) {}
         return null;
+    }
+
+    private String storedEnc(File krDir, String id) {
+        try {
+            File f = new File(krDir, "games.json");
+            if (!f.isFile()) return "sjis";
+            String s = new String(java.nio.file.Files.readAllBytes(f.toPath()), StandardCharsets.UTF_8);
+            org.json.JSONArray arr = new org.json.JSONArray(s);
+            for (int i = 0; i < arr.length(); i++) {
+                org.json.JSONObject o = arr.optJSONObject(i);
+                if (o != null && id.equals(o.optString("id", ""))) {
+                    String e = o.optString("enc", "sjis");
+                    if ("gbk".equals(e) || "sjis".equals(e) || "utf8".equals(e)) return e;
+                }
+            }
+        } catch (Throwable ignored) {}
+        return "sjis";
     }
 
     private File findXp3(File dir, int depth) {
