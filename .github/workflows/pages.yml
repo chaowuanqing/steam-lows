@@ -94,6 +94,16 @@ jobs:
       - name: 打包静态站
         run: node scripts/build-static.mjs
 
+      # 同步到 Cloudflare Pages（suizhi-web）：App / 电脑版的数据源，要和 GitHub Pages 一起更新
+      - name: 同步 suizhi-web（Cloudflare Pages）
+        continue-on-error: true
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: 0848f91b1023b3272d1268ec77c86af9
+        run: |
+          if [ -z "$CLOUDFLARE_API_TOKEN" ]; then echo "未配置 CLOUDFLARE_API_TOKEN，跳过 suizhi-web 同步"; exit 0; fi
+          npx --yes wrangler@4 pages deploy dist --project-name=suizhi-web --branch main --commit-dirty=true
+
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:
