@@ -126,6 +126,14 @@ dependencies {
 }
 `);
 
+// Winlator 源码里用 switch(资源 id)（如 R.id.container_list），AGP 8 默认非 final R 会报 constant expression required
+const props = path.join(ANDROID, 'gradle.properties');
+if (fs.existsSync(props)) {
+  let p = fs.readFileSync(props, 'utf8');
+  if (!/android\.nonFinalResIds\s*=/.test(p)) p += '\nandroid.nonFinalResIds=false\nandroid.nonTransitiveRClass=false\n';
+  fs.writeFileSync(props, p);
+}
+
 // 提升 app minSdk 到 26（Winlator runtime 要求 Android 8+）
 const vars = path.join(ANDROID, 'variables.gradle');
 if (fs.existsSync(vars)) {
