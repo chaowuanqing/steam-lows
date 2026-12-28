@@ -49,6 +49,15 @@ jobs:
             -o ons-engine/onsyuri.apk
           ls -lh ons-engine/onsyuri.apk
 
+      # 内置 Winlator 安装包（用户点「安装内置 Winlator」时弹系统安装器）
+      - name: 下载内置 Winlator 安装包
+        run: |
+          mkdir -p win-engine
+          curl -fsSL --retry 5 --retry-delay 3 \
+            "https://github.com/brunodev85/winlator/releases/download/v11.2.0/Winlator_11.2.apk" \
+            -o win-engine/winlator.apk
+          ls -lh win-engine/winlator.apk
+
       # Capacitor 6 用的是 AGP 8.2.1 + Gradle 8.2.1，只认 JDK 17（21 会报 unsupported class file）
       - uses: actions/setup-java@v4
         with:
@@ -115,6 +124,9 @@ jobs:
 
       - name: 接入内置 ONS 引擎（dex / jniLibs / Manifest）
         run: node scripts/android-ons-engine.mjs
+
+      - name: 放入内置 Winlator 安装包
+        run: node scripts/android-win-engine.mjs
 
       - name: 打包 debug APK
         run: |

@@ -2915,6 +2915,49 @@ public class ScreenLingoPlugin extends Plugin {
     }
 
     @PluginMethod
+    public void winInstallEngine(PluginCall call) {
+        try {
+            if (winPkgInstalled("com.winlator")) {
+                JSObject ret = new JSObject();
+                ret.put("ok", true);
+                ret.put("installed", true);
+                call.resolve(ret);
+                return;
+            }
+            if (Build.VERSION.SDK_INT >= 26
+                    && !getContext().getPackageManager().canRequestPackageInstalls()) {
+                Intent s = new Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                        Uri.parse("package:" + getContext().getPackageName()));
+                s.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                getContext().startActivity(s);
+                call.reject("请先允许「安装未知应用」，授权后回来再点一次");
+                return;
+            }
+            java.io.File out = new java.io.File(getContext().getCacheDir(), "winlator.apk");
+            java.io.InputStream in = getContext().getAssets().open("winlator.apk");
+            java.io.FileOutputStream fo = new java.io.FileOutputStream(out);
+            byte[] buf = new byte[128 * 1024];
+            int n;
+            while ((n = in.read(buf)) > 0) fo.write(buf, 0, n);
+            fo.flush();
+            fo.close();
+            in.close();
+            Uri uri = androidx.core.content.FileProvider.getUriForFile(
+                    getContext(), getContext().getPackageName() + ".fileprovider", out);
+            Intent i = new Intent(Intent.ACTION_VIEW);
+            i.setDataAndType(uri, "application/vnd.android.package-archive");
+            i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
+            getContext().startActivity(i);
+            JSObject ret = new JSObject();
+            ret.put("ok", true);
+            ret.put("installed", false);
+            call.resolve(ret);
+        } catch (Throwable e) {
+            call.reject("打开内置 Winlator 安装包失败：" + (e.getMessage() == null ? "未知错误" : e.getMessage()));
+        }
+    }
+
+    @PluginMethod
     public void winOpenApp(PluginCall call) {
         String opened = winOpenInstalledApp();
         if (opened.isEmpty()) { call.reject("未检测到 Winlator 或盖世游戏"); return; }

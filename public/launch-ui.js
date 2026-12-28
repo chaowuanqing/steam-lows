@@ -373,6 +373,19 @@
       winSetStatus('导入失败：' + ((e && e.message) || e), true);
     }
   }
+  async function winInstall() {
+    var p = getPlugin();
+    if (!p || !p.winInstallEngine) { winSetStatus('仅手机版支持', true); return; }
+    winSetStatus('正在准备内置 Winlator 安装包…');
+    try {
+      var r = await p.winInstallEngine();
+      if (r && r.installed) winSetStatus('Winlator 已安装');
+      else winSetStatus('已打开系统安装界面，请点「安装」；装完回来再点启动');
+      await winRefresh();
+    } catch (e) {
+      winSetStatus('安装准备失败：' + ((e && e.message) || e), true);
+    }
+  }
   async function winLaunch(id) {
     var p = getPlugin();
     if (!p || !p.winLaunch) { winSetStatus('仅手机版支持', true); return; }
@@ -497,6 +510,8 @@
     if (refreshBtn) refreshBtn.addEventListener('click', refresh);
     var winPickBtn = byId('win-pick-btn');
     if (winPickBtn) winPickBtn.addEventListener('click', winPick);
+    var winInstallBtn = byId('win-install-btn');
+    if (winInstallBtn) winInstallBtn.addEventListener('click', winInstall);
     var winAppBtn = byId('win-app-btn');
     if (winAppBtn) winAppBtn.addEventListener('click', winOpenApp);
     var winBox = byId('win-list');
