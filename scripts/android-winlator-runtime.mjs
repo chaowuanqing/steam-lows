@@ -120,9 +120,6 @@ ag = ag.replace(/namespace\s+["'][^"']+["']/, 'namespace "com.winlator"');
 if (!ag.includes("src/main/cpp/CMakeLists.txt")) {
   ag = ag.replace(/android\s*\{/, `android {
     ndkVersion '24.0.8215888'
-    defaultConfig {
-        ndk { abiFilters 'arm64-v8a' }
-    }
     externalNativeBuild {
         cmake {
             path 'src/main/cpp/CMakeLists.txt'
@@ -130,6 +127,8 @@ if (!ag.includes("src/main/cpp/CMakeLists.txt")) {
         }
     }`);
 }
+// Winlator 官方运行时只有 arm64-v8a；把 android-abi.mjs 加的双 ABI 收窄
+ag = ag.replace(/abiFilters\s+['"]arm64-v8a['"]\s*,\s*['"]armeabi-v7a['"]/, "abiFilters 'arm64-v8a'");
 // Winlator 源码/主题需要的依赖（app 模块，不是插件模块）
 const extraDeps = [
   "implementation 'com.google.android.material:material:1.4.0'",
