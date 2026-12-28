@@ -2079,23 +2079,34 @@ public class ScreenLingoPlugin extends Plugin {
         } catch (Throwable e) { return false; }
     }
 
+    // Winlator 运行时源码在 app 模块（namespace com.winlator），插件模块用反射调用
     private boolean winRuntimeValid() {
         try {
-            com.winlator.xenvironment.RootFS fs = com.winlator.xenvironment.RootFS.find(getContext());
-            return fs != null && fs.isValid();
+            Class<?> cls = Class.forName("com.winlator.xenvironment.RootFS");
+            Object fs = cls.getMethod("find", Context.class).invoke(null, getContext());
+            if (fs == null) return false;
+            Object ok = cls.getMethod("isValid").invoke(fs);
+            return Boolean.TRUE.equals(ok);
         } catch (Throwable e) { return false; }
     }
 
-    private com.winlator.container.Container winFirstContainer() {
+    private int winFirstContainerId() {
         try {
-            com.winlator.container.ContainerManager cm = new com.winlator.container.ContainerManager(getContext());
-            java.util.List<com.winlator.container.Container> list = cm.getContainers();
-            return (list == null || list.isEmpty()) ? null : list.get(0);
-        } catch (Throwable e) { return null; }
+            Class<?> cmCls = Class.forName("com.winlator.container.ContainerManager");
+            Object cm = cmCls.getConstructor(Context.class).newInstance(getContext());
+            Object listObj = cmCls.getMethod("getContainers").invoke(cm);
+            if (!(listObj instanceof java.util.List)) return -1;
+            java.util.List<?> list = (java.util.List<?>) listObj;
+            if (list.isEmpty()) return -1;
+            Object c = list.get(0);
+            java.lang.reflect.Field idField = c.getClass().getField("id");
+            return idField.getInt(c);
+        } catch (Throwable e) { return -1; }
     }
 
     private void winOpenManager() throws Exception {
-        Intent i = new Intent(getContext(), com.winlator.MainActivity.class);
+        Intent i = new Intent();
+        i.setClassName(getContext().getPackageName(), "com.winlator.MainActivity");
         i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         getContext().startActivity(i);
     }
@@ -2870,7 +2881,7 @@ public class ScreenLingoPlugin extends Plugin {
         ret.put("games", arr);
         JSObject inst = new JSObject();
         inst.put("builtin", true);
-        inst.put("ready", winRuntimeValid() && winFirstContainer() != null);
+        inst.put("ready", winRuntimeValid() && winFirstContainerId() >= 0);
         inst.put("winlator", winPkgInstalled("com.winlator"));
         inst.put("winlatorCmod", winPkgInstalled("com.winlator.cmod"));
         inst.put("gamehub", winPkgInstalled("com.xiaoji.gamehub"));
@@ -2898,8 +2909,8 @@ public class ScreenLingoPlugin extends Plugin {
             // 优先用 App 内置的 Winlator 运行时（Wine + Box64 + XServer）
             try {
                 if (winRuntimeValid()) {
-                    com.winlator.container.Container c = winFirstContainer();
-                    if (c == null) {
+                    int cid = winFirstContainerId();
+                    if (cid < 0) {
                         winOpenManager();
                         JSObject ret = new JSObject();
                         ret.put("ok", true);
@@ -2908,9 +2919,10 @@ public class ScreenLingoPlugin extends Plugin {
                         call.resolve(ret);
                         return;
                     }
-                    Intent wi = new Intent(getContext(), com.winlator.XServerDisplayActivity.class);
+                    Intent wi = new Intent();
+                    wi.setClassName(getContext().getPackageName(), "com.winlator.XServerDisplayActivity");
                     wi.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-                    wi.putExtra("container_id", c.id);
+                    wi.putExtra("container_id", cid);
                     wi.putExtra("exec_path", exe.getAbsolutePath());
                     getContext().startActivity(wi);
                     JSObject ret = new JSObject();

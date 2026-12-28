@@ -1,6 +1,7 @@
-// 把 Winlator 运行时（Wine + Box64 + XServer + 原生渲染库 + rootfs 资源）内置进穗织工坊。
-// 来源：wowmancode/vst-bridge-android 固定提交（它已经完整导入了 brunodev85/winlator 运行时）
-// 生成 android/winlator-runtime 库模块，并让 app / screen-lingo 插件依赖它。
+// 把 Winlator 运行时（Wine + Box64 + XServer + 原生渲染库 + rootfs 资源）内置进穗织工坊 App。
+// 来源：wowmancode/vst-bridge-android 固定提交（已完整导入 brunodev85/winlator 运行时）。
+// 做法：Winlator Java/资源/原生 cpp/assets 放进 app 模块；app namespace 改为 com.winlator，
+// 这样 Winlator 源码里的 com.winlator.R 可以直接编译（R 字段是 final 常量）。
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -9,15 +10,13 @@ import { execFileSync } from 'node:child_process';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, '..');
 const ANDROID = path.join(ROOT, 'android');
-const MODULE = path.join(ANDROID, 'winlator-runtime');
+const APP = path.join(ANDROID, 'app');
+const MAIN = path.join(APP, 'src', 'main');
 const COMMIT = 'b09be5fa91805c195da25084e532b66622c232e0';
 const URL = `https://codeload.github.com/wowmancode/vst-bridge-android/tar.gz/${COMMIT}`;
 const SRCROOT = `/tmp/vst-bridge-android-${COMMIT}/app/src/main`;
 
-function sh(cmd, args) {
-  const r = execFileSync(cmd, args, { stdio: 'inherit' });
-  return r;
-}
+function sh(cmd, args) { execFileSync(cmd, args, { stdio: 'inherit' }); }
 function copyDir(src, dst) {
   if (!fs.existsSync(src)) throw new Error('missing ' + src);
   fs.mkdirSync(dst, { recursive: true });
@@ -28,7 +27,7 @@ function copyDir(src, dst) {
   }
 }
 
-if (!fs.existsSync(ANDROID)) {
+if (!fs.existsSync(ANDROID) || !fs.existsSync(APP)) {
   console.error('[winlator] 缺少 android 工程，请先 npx cap add android');
   process.exit(1);
 }
@@ -47,15 +46,99 @@ for (const need of ['java/com/winlator', 'res', 'cpp', 'assets']) {
   }
 }
 
-fs.rmSync(MODULE, { recursive: true, force: true });
-copyDir(path.join(SRCROOT, 'java/com/winlator'), path.join(MODULE, 'src/main/java/com/winlator'));
-copyDir(path.join(SRCROOT, 'res'), path.join(MODULE, 'src/main/res'));
-copyDir(path.join(SRCROOT, 'cpp'), path.join(MODULE, 'src/main/cpp'));
-copyDir(path.join(SRCROOT, 'assets'), path.join(MODULE, 'src/main/assets'));
+// ---------- 1. Winlator Java 源码放 app 模块（和宿主同 dex） ----------
+fs.rmSync(path.join(MAIN, 'java', 'com', 'winlator'), { recursive: true, force: true });
+copyDir(path.join(SRCROOT, 'java/com/winlator'), path.join(MAIN, 'java/com/winlator'));
 
-fs.writeFileSync(path.join(MODULE, 'src/main/AndroidManifest.xml'), `<?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
-    <application>
+// ---------- 2. 原生 cpp / assets ----------
+fs.rmSync(path.join(MAIN, 'cpp'), { recursive: true, force: true });
+copyDir(path.join(SRCROOT, 'cpp'), path.join(MAIN, 'cpp'));
+// assets：不覆盖已有 public / capacitor 配置，只并入 Winlator 运行时资源
+function mergeDir(src, dst) {
+  fs.mkdirSync(dst, { recursive: true });
+  for (const e of fs.readdirSync(src, { withFileTypes: true })) {
+    const s = path.join(src, e.name), d = path.join(dst, e.name);
+    if (e.isDirectory()) mergeDir(s, d);
+    else if (!fs.existsSync(d)) fs.copyFileSync(s, d);
+    else fs.copyFileSync(s, d); // 同名运行时资源覆盖旧的；public 等不应冲突
+  }
+}
+mergeDir(path.join(SRCROOT, 'assets'), path.join(MAIN, 'assets'));
+
+// ---------- 3. 资源：只并入 Winlator 的（跳过 vst-bridge 自己的主题/颜色/图标/FileProvider） ----------
+const RES = path.join(SRCROOT, 'res');
+const DST_RES = path.join(MAIN, 'res');
+const skipRes = (rel) => {
+  const r = rel.replace(/\\/g, '/');
+  if (r === 'values/styles.xml' || r === 'values/colors.xml' || r === 'values-v27/styles.xml') return true;
+  if (r === 'xml/file_paths.xml') return true;
+  if (/^mipmap[^/]*\/ic_launcher/.test(r)) return true;
+  return false;
+};
+function copyRes(srcDir, rel) {
+  for (const e of fs.readdirSync(srcDir, { withFileTypes: true })) {
+    const rel2 = rel ? rel + '/' + e.name : e.name;
+    if (skipRes(rel2)) continue;
+    const s = path.join(srcDir, e.name), d = path.join(DST_RES, rel2);
+    if (e.isDirectory()) copyRes(s, rel2);
+    else {
+      fs.mkdirSync(path.dirname(d), { recursive: true });
+      fs.copyFileSync(s, d);
+    }
+  }
+}
+copyRes(RES, '');
+
+// 合并 Winlator 的 FileProvider 路径（保持我们自己的 external/cache 路径）
+const fp = path.join(DST_RES, 'xml', 'file_paths.xml');
+if (fs.existsSync(fp)) {
+  let x = fs.readFileSync(fp, 'utf8');
+  if (!x.includes('winlator_files')) {
+    x = x.replace('</paths>', '    <files-path name="winlator_files" path="." />\n</paths>');
+    fs.writeFileSync(fp, x);
+  }
+}
+
+// ---------- 4. app namespace 改为 com.winlator；manifest MainActivity 改全限定名 ----------
+const appGradle = path.join(APP, 'build.gradle');
+let ag = fs.readFileSync(appGradle, 'utf8');
+ag = ag.replace(/namespace\s+["'][^"']+["']/, 'namespace "com.winlator"');
+// 原生 cpp + NDK + 只保留 arm64（Winlator 官方只支持 arm64-v8a）
+if (!ag.includes("src/main/cpp/CMakeLists.txt")) {
+  ag = ag.replace(/android\s*\{/, `android {
+    ndkVersion '24.0.8215888'
+    defaultConfig {
+        ndk { abiFilters 'arm64-v8a' }
+    }
+    externalNativeBuild {
+        cmake {
+            path 'src/main/cpp/CMakeLists.txt'
+            version '3.22.1'
+        }
+    }`);
+}
+fs.writeFileSync(appGradle, ag);
+
+const vars = path.join(ANDROID, 'variables.gradle');
+if (fs.existsSync(vars)) {
+  let v = fs.readFileSync(vars, 'utf8');
+  v = v.replace(/minSdkVersion\s*=\s*\d+/, 'minSdkVersion = 26');
+  v = v.replace(/compileSdkVersion\s*=\s*\d+/, 'compileSdkVersion = 35');
+  fs.writeFileSync(vars, v);
+}
+
+const props = path.join(ANDROID, 'gradle.properties');
+if (fs.existsSync(props)) {
+  let p = fs.readFileSync(props, 'utf8');
+  if (!/android\.nonFinalResIds\s*=/.test(p)) p += '\nandroid.nonFinalResIds=false\nandroid.nonTransitiveRClass=false\n';
+  fs.writeFileSync(props, p);
+}
+
+const manifestPath = path.join(MAIN, 'AndroidManifest.xml');
+let m = fs.readFileSync(manifestPath, 'utf8');
+m = m.replace(/android:name="\.MainActivity"/g, 'android:name="com.chaowuanqing.suizhi.MainActivity"');
+if (!m.includes('com.winlator.MainActivity')) {
+  const activities = `
         <activity
             android:name="com.winlator.MainActivity"
             android:exported="false"
@@ -80,90 +163,14 @@ fs.writeFileSync(path.join(MODULE, 'src/main/AndroidManifest.xml'), `<?xml versi
             android:exported="false"
             android:theme="@style/AppThemeDark"
             android:screenOrientation="sensor" />
-    </application>
-</manifest>
-`);
-
-fs.writeFileSync(path.join(MODULE, 'build.gradle'), `apply plugin: 'com.android.library'
-
-android {
-    namespace 'com.winlator'
-    compileSdk 35
-    ndkVersion '24.0.8215888'
-
-    defaultConfig {
-        minSdk 26
-        targetSdk 34
-        ndk { abiFilters 'arm64-v8a' }
-    }
-
-    compileOptions {
-        sourceCompatibility JavaVersion.VERSION_17
-        targetCompatibility JavaVersion.VERSION_17
-    }
-
-    externalNativeBuild {
-        cmake {
-            path 'src/main/cpp/CMakeLists.txt'
-            version '3.22.1'
-        }
-    }
-
-    packaging {
-        jniLibs { useLegacyPackaging true }
-    }
-
-    lint { abortOnError false }
+`;
+  if (!m.includes('</application>')) throw new Error('app manifest no </application>');
+  m = m.replace('</application>', activities + '\n    </application>');
+  fs.writeFileSync(manifestPath, m);
 }
 
-dependencies {
-    implementation 'androidx.appcompat:appcompat:1.6.1'
-    implementation 'androidx.preference:preference:1.2.1'
-    implementation 'com.google.android.material:material:1.4.0'
-    implementation 'com.github.luben:zstd-jni:1.5.2-3@aar'
-    implementation 'org.tukaani:xz:1.10'
-    implementation 'org.apache.commons:commons-compress:1.27.1'
-}
-`);
-
-// Winlator 源码里用 switch(资源 id)（如 R.id.container_list），AGP 8 默认非 final R 会报 constant expression required
-const props = path.join(ANDROID, 'gradle.properties');
-if (fs.existsSync(props)) {
-  let p = fs.readFileSync(props, 'utf8');
-  if (!/android\.nonFinalResIds\s*=/.test(p)) p += '\nandroid.nonFinalResIds=false\nandroid.nonTransitiveRClass=false\n';
-  fs.writeFileSync(props, p);
-}
-
-// 提升 app minSdk 到 26（Winlator runtime 要求 Android 8+）
-const vars = path.join(ANDROID, 'variables.gradle');
-if (fs.existsSync(vars)) {
-  let v = fs.readFileSync(vars, 'utf8');
-  v = v.replace(/minSdkVersion\s*=\s*\d+/, 'minSdkVersion = 26');
-  fs.writeFileSync(vars, v);
-}
-
-// settings.gradle 加模块
-const settings = path.join(ANDROID, 'settings.gradle');
-let s = fs.readFileSync(settings, 'utf8');
-if (!/['\"]:winlator-runtime['\"]/.test(s)) {
-  s = s.trimEnd() + "\ninclude ':winlator-runtime'\n";
-  fs.writeFileSync(settings, s);
-}
-// app 依赖（插到最后一个 dependencies {，即 module 级依赖，不是 buildscript 的）
-function addProjectDep(file) {
-  let t = fs.readFileSync(file, 'utf8');
-  if (t.includes("project(':winlator-runtime')")) return;
-  const anchor = 'dependencies {';
-  const idx = t.lastIndexOf(anchor);
-  if (idx < 0) throw new Error('no dependencies block in ' + file);
-  t = t.slice(0, idx + anchor.length) + "\n    implementation project(':winlator-runtime')" + t.slice(idx + anchor.length);
-  fs.writeFileSync(file, t);
-}
-addProjectDep(path.join(ANDROID, 'app', 'build.gradle'));
-addProjectDep(path.join(ROOT, 'plugins', 'screen-lingo', 'android', 'build.gradle'));
-
-// 许可证/来源说明
-const licDir = path.join(ANDROID, 'app', 'src', 'main', 'assets', 'licenses');
+// 许可证/来源
+const licDir = path.join(MAIN, 'assets', 'licenses');
 fs.mkdirSync(licDir, { recursive: true });
 fs.writeFileSync(path.join(licDir, 'WinlatorRuntime.txt'),
   'Winlator runtime (Wine, Box64, XServer, Mesa/DXVK/VKD3D, rootfs, assets)\n' +
@@ -172,4 +179,4 @@ fs.writeFileSync(path.join(licDir, 'WinlatorRuntime.txt'),
   'License: LGPL-2.1 (Winlator); component licenses retained in assets/runtime and project licenses.\n' +
   'Corresponding source: see the URL above.\n');
 
-console.log('[winlator] 运行时模块已生成：' + MODULE);
+console.log('[winlator] 运行时已合入 app 模块');
