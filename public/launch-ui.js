@@ -197,7 +197,10 @@
       var d = e.target.closest ? e.target.closest('[data-kr-pdir]') : null;
       if (d) { loadPickerPath(d.getAttribute('data-kr-pdir')); return; }
       var f = e.target.closest ? e.target.closest('[data-kr-pfile]') : null;
-      if (f) { chooseArchive(f.getAttribute('data-kr-pfile'), f.getAttribute('data-kr-pname') || ''); }
+      if (f) {
+        if (pickerState.mode === 'exe') winImport(f.getAttribute('data-kr-pfile'), f.getAttribute('data-kr-pname') || '');
+        else chooseArchive(f.getAttribute('data-kr-pfile'), f.getAttribute('data-kr-pname') || '');
+      }
     });
     byId('kr-picker-roots').addEventListener('click', function (e) {
       var r = e.target.closest ? e.target.closest('[data-kr-root]') : null;
@@ -232,6 +235,9 @@
         } else if (pickerState.mode === 'file' && (it.archive || /\.(zip|rar|7z|tar|gz|bz2|xz|tgz)$/i.test(it.name || ''))) {
           html += '<button class="kr-pick-row" type="button" data-kr-pfile="' + esc(it.path) + '" data-kr-pname="' + esc(it.name) + '">' +
             '<span class="kr-pick-ico">📦</span><span>' + esc(it.name) + '</span><span class="kr-pick-size">' + esc(fmtSize(it.size)) + '</span></button>';
+        } else if (pickerState.mode === 'exe' && /\.(exe|bat)$/i.test(it.name || '')) {
+          html += '<button class="kr-pick-row" type="button" data-kr-pfile="' + esc(it.path) + '" data-kr-pname="' + esc(it.name) + '">' +
+            '<span class="kr-pick-ico">🪟</span><span>' + esc(it.name) + '</span><span class="kr-pick-size">' + esc(fmtSize(it.size)) + '</span></button>';
         }
       });
       if (!html) html = '<p class="hint">这个文件夹里没有可选项。</p>';
@@ -254,7 +260,7 @@
       }
       pickerState.mode = mode;
       var m = ensurePicker();
-      byId('kr-picker-title').textContent = mode === 'dir' ? '选择 KR / ONS 游戏文件夹' : '选择 galgame 压缩包';
+      byId('kr-picker-title').textContent = mode === 'dir' ? '选择 KR / ONS 游戏文件夹' : (mode === 'exe' ? '选择 Windows 游戏 exe' : '选择 galgame 压缩包');
       byId('kr-picker-here').hidden = mode !== 'dir';
       var pwWrap = byId('kr-picker-pass-wrap');
       if (pwWrap) pwWrap.hidden = mode !== 'file';
@@ -301,6 +307,101 @@
     } catch (e) {
       setStatus('安装失败：' + ((e && e.message) || e), true);
     }
+  }
+  // ---------- Windows 原生（外置 Winlator/盖世） ----------
+  var winGames = [];
+  function winSetStatus(text, warn) {
+    var el = byId('win-status');
+    if (!el) return;
+    el.textContent = text || '';
+    el.className = 'hint' + (warn ? ' warn' : '');
+  }
+  async function winRefresh() {
+    var p = getPlugin();
+    var box = byId('win-list');
+    if (!p || !p.winList) {
+      if (box) box.innerHTML = '<div class="kr-empty"><b>仅手机版支持</b><p>网页版不能启动 Windows 游戏。</p></div>';
+      winSetStatus('仅手机版可用', true);
+      return;
+    }
+    winSetStatus('读取中…');
+    try {
+      var d = await p.winList();
+      winGames = (d && d.games) || [];
+      var inst = (d && d.installed) || {};
+      var names = [];
+      if (inst.winlator) names.push('Winlator');
+      if (inst.winlatorCmod) names.push('Winlator Cmod');
+      if (inst.gamehub) names.push('盖世游戏');
+      if (names.length) winSetStatus('已检测到：' + names.join(' / ') + (inst.protocol ? '（支持外置启动协议）' : '（会打开展示软件，手动运行）'));
+      else winSetStatus('未检测到 Winlator / 盖世游戏，请先安装', true);
+      if (!box) return;
+      if (!winGames.length) {
+        box.innerHTML = '<div class="kr-empty"><b>还没有导入 Windows 游戏</b><p>点「导入 exe」选 PC 游戏主程序，整个游戏文件夹要放在手机上。</p></div>';
+        return;
+      }
+      box.innerHTML = winGames.map(function (g) {
+        return '<div class="kr-item">' +
+          '<img class="kr-thumb" loading="lazy" decoding="async" alt="" src="icons/icon-192.png">' +
+          '<div class="kr-item-main"><div class="kr-item-name"><b>' + esc(g.name || g.exe || 'Windows 游戏') + '</b><span class="kr-tag">Windows exe</span></div>' +
+          '<div class="kr-path">' + esc(g.path || '') + (g.exists === false ? '（文件不见了）' : '') + '</div></div>' +
+          '<div class="kr-item-actions">' +
+          '<button class="btn primary" type="button" data-win-launch="' + esc(g.id) + '">启动</button>' +
+          '<button class="btn ghost" type="button" data-win-del="' + esc(g.id) + '">删除</button>' +
+          '</div></div>';
+      }).join('');
+    } catch (e) {
+      if (box) box.innerHTML = '<div class="kr-empty"><b>读取失败</b><p>' + esc((e && e.message) || e) + '</p></div>';
+      winSetStatus('读取失败：' + ((e && e.message) || e), true);
+    }
+  }
+  async function winPick() {
+    var p = getPlugin();
+    if (!p || !p.winImportExe) { winSetStatus('仅手机版支持', true); return; }
+    openPicker('exe');
+  }
+  async function winImport(path, name) {
+    var p = getPlugin();
+    var m = byId('kr-picker');
+    if (m) m.hidden = true;
+    winSetStatus('正在导入 exe…');
+    try {
+      var g = await p.winImportExe({ path: path, name: name || '' });
+      winSetStatus('已导入：' + ((g && g.name) || 'Windows 游戏'));
+      await winRefresh();
+    } catch (e) {
+      winSetStatus('导入失败：' + ((e && e.message) || e), true);
+    }
+  }
+  async function winLaunch(id) {
+    var p = getPlugin();
+    if (!p || !p.winLaunch) { winSetStatus('仅手机版支持', true); return; }
+    winSetStatus('正在请求 Winlator 启动…');
+    try {
+      var r = await p.winLaunch({ id: id });
+      if (r && r.mode === 'app') winSetStatus(r.message || '已打开 Winlator/盖世，请在里面手动运行这个游戏');
+      else winSetStatus('已发送启动请求；没反应就点「打开 Winlator/盖世」手动运行');
+    } catch (e) {
+      winSetStatus('启动失败：' + ((e && e.message) || e), true);
+    }
+  }
+  async function winOpenApp() {
+    var p = getPlugin();
+    if (!p || !p.winOpenApp) return;
+    try {
+      await p.winOpenApp();
+      winSetStatus('已打开 Winlator/盖世');
+    } catch (e) { winSetStatus('打开失败：' + ((e && e.message) || e), true); }
+  }
+  async function winRemove(id) {
+    var p = getPlugin();
+    if (!p || !p.winRemove) return;
+    if (!window.confirm('从列表移除这个 Windows 游戏？不会删除文件。')) return;
+    try {
+      await p.winRemove({ id: id });
+      winSetStatus('已移除');
+      await winRefresh();
+    } catch (e) { winSetStatus('移除失败：' + ((e && e.message) || e), true); }
   }
   async function pick() { openPicker('dir'); }
   async function pickArchive() { openPicker('file'); }
@@ -394,6 +495,19 @@
     if (pickBtn) pickBtn.addEventListener('click', pick);
     var refreshBtn = byId('kr-refresh-btn');
     if (refreshBtn) refreshBtn.addEventListener('click', refresh);
+    var winPickBtn = byId('win-pick-btn');
+    if (winPickBtn) winPickBtn.addEventListener('click', winPick);
+    var winAppBtn = byId('win-app-btn');
+    if (winAppBtn) winAppBtn.addEventListener('click', winOpenApp);
+    var winBox = byId('win-list');
+    if (winBox) {
+      winBox.addEventListener('click', function (e) {
+        var lb = e.target.closest ? e.target.closest('[data-win-launch]') : null;
+        if (lb) { winLaunch(lb.getAttribute('data-win-launch')); return; }
+        var db = e.target.closest ? e.target.closest('[data-win-del]') : null;
+        if (db) { winRemove(db.getAttribute('data-win-del')); }
+      });
+    }
     var box = byId('kr-list');
     if (box) {
       box.addEventListener('click', function (e) {
@@ -408,11 +522,12 @@
       });
     }
     document.addEventListener('click', function (e) {
-      if (e.target.closest && e.target.closest('.mode-btn[data-mode="launch"]')) setTimeout(refresh, 250);
+      if (e.target.closest && e.target.closest('.mode-btn[data-mode="launch"]')) setTimeout(function () { refresh(); winRefresh(); }, 250);
     });
     document.addEventListener('visibilitychange', function () {
-      if (!document.hidden && window.__szMode === 'launch') refresh();
+      if (!document.hidden && window.__szMode === 'launch') { refresh(); winRefresh(); }
     });
     window.szKrRefresh = refresh;
+    if (window.__szMode === 'launch') { refresh(); winRefresh(); }
   });
 })();

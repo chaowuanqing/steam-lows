@@ -2043,6 +2043,57 @@ public class ScreenLingoPlugin extends Plugin {
         krSaveStore(out);
     }
 
+    private java.io.File winStoreFile() { return new java.io.File(krRoot(), "win-games.json"); }
+
+    private org.json.JSONArray winLoad() {
+        try {
+            if (winStoreFile().isFile()) {
+                String s = new String(java.nio.file.Files.readAllBytes(winStoreFile().toPath()), java.nio.charset.StandardCharsets.UTF_8);
+                return new org.json.JSONArray(s);
+            }
+        } catch (Throwable ignored) {}
+        return new org.json.JSONArray();
+    }
+
+    private void winSave(org.json.JSONArray arr) {
+        try {
+            java.io.FileOutputStream out = new java.io.FileOutputStream(winStoreFile());
+            out.write(arr.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            out.flush();
+            out.close();
+        } catch (Throwable ignored) {}
+    }
+
+    private boolean winPkgInstalled(String pkg) {
+        try {
+            getContext().getPackageManager().getPackageInfo(pkg, 0);
+            return true;
+        } catch (Throwable e) { return false; }
+    }
+
+    private boolean winActivityExists(String pkg, String cls) {
+        try {
+            Intent i = new Intent();
+            i.setClassName(pkg, cls);
+            return i.resolveActivity(getContext().getPackageManager()) != null;
+        } catch (Throwable e) { return false; }
+    }
+
+    private String winOpenInstalledApp() {
+        String[] pkgs = {"com.winlator", "com.winlator.cmod", "com.xiaoji.gamehub"};
+        for (String pkg : pkgs) {
+            try {
+                Intent li = getContext().getPackageManager().getLaunchIntentForPackage(pkg);
+                if (li != null) {
+                    li.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                    getContext().startActivity(li);
+                    return pkg;
+                }
+            } catch (Throwable ignored) {}
+        }
+        return "";
+    }
+
     private String krDisplayNameOf(java.io.File dir) {
         String name = krNameOf(dir);
         return name == null || name.trim().isEmpty() ? dir.getName() : name.trim();
@@ -2729,5 +2780,165 @@ public class ScreenLingoPlugin extends Plugin {
                 krRejectUi(call, "安装压缩包失败：" + (e.getMessage() == null ? "解压失败" : e.getMessage()));
             }
         }, "sz-kr-archive-path").start();
+    }
+
+    // ---------------- Windows 原生（实验）：导入 exe，通过 Winlator 外置协议启动 ----------------
+    @PluginMethod
+    public void winImportExe(PluginCall call) {
+        String path = call.getString("path", "");
+        String givenName = call.getString("name", "");
+        if (path == null || path.isEmpty()) { call.reject("没有 exe 路径"); return; }
+        try {
+            java.io.File exe = new java.io.File(path);
+            if (!exe.isFile()) throw new Exception("文件不存在：" + path);
+            String lower = exe.getName().toLowerCase(java.util.Locale.ROOT);
+            if (!lower.endsWith(".exe") && !lower.endsWith(".bat")) throw new Exception("请选择 .exe 或 .bat 文件");
+            String name = givenName != null && !givenName.trim().isEmpty() ? givenName.trim() : exe.getName();
+            if (name.toLowerCase(java.util.Locale.ROOT).endsWith(".exe") || name.toLowerCase(java.util.Locale.ROOT).endsWith(".bat")) {
+                name = name.substring(0, name.lastIndexOf('.'));
+            }
+            if (name.trim().isEmpty()) name = exe.getName();
+            String id = "w_" + Integer.toHexString(path.hashCode());
+            org.json.JSONArray arr = winLoad();
+            org.json.JSONArray out = new org.json.JSONArray();
+            for (int i = 0; i < arr.length(); i++) {
+                try {
+                    org.json.JSONObject o = arr.optJSONObject(i);
+                    if (o != null && !id.equals(o.optString("id", ""))) out.put(o);
+                } catch (Throwable ignored) {}
+            }
+            org.json.JSONObject o = new org.json.JSONObject();
+            o.put("id", id);
+            o.put("name", name);
+            o.put("path", exe.getAbsolutePath());
+            o.put("dir", exe.getParentFile() == null ? "" : exe.getParentFile().getAbsolutePath());
+            o.put("exe", exe.getName());
+            out.put(o);
+            winSave(out);
+            JSObject ret = new JSObject();
+            ret.put("ok", true);
+            ret.put("id", id);
+            ret.put("name", name);
+            call.resolve(ret);
+        } catch (Throwable e) {
+            call.reject("导入 Windows 游戏失败：" + (e.getMessage() == null ? "读取失败" : e.getMessage()));
+        }
+    }
+
+    @PluginMethod
+    public void winList(PluginCall call) {
+        JSObject ret = new JSObject();
+        ret.put("ok", true);
+        com.getcapacitor.JSArray arr = new com.getcapacitor.JSArray();
+        org.json.JSONArray store = winLoad();
+        for (int i = 0; i < store.length(); i++) {
+            try {
+                org.json.JSONObject o = store.optJSONObject(i);
+                if (o == null) continue;
+                java.io.File exe = new java.io.File(o.optString("path", ""));
+                JSObject g = new JSObject();
+                g.put("id", o.optString("id", ""));
+                g.put("name", o.optString("name", exe.getName()));
+                g.put("path", o.optString("path", ""));
+                g.put("exe", o.optString("exe", exe.getName()));
+                g.put("dir", o.optString("dir", ""));
+                g.put("exists", exe.isFile());
+                arr.put(g);
+            } catch (Throwable ignored) {}
+        }
+        ret.put("games", arr);
+        JSObject inst = new JSObject();
+        inst.put("winlator", winPkgInstalled("com.winlator"));
+        inst.put("winlatorCmod", winPkgInstalled("com.winlator.cmod"));
+        inst.put("gamehub", winPkgInstalled("com.xiaoji.gamehub"));
+        inst.put("protocol", winActivityExists("com.winlator", "com.winlator.XServerDisplayActivity")
+                || winActivityExists("com.winlator.cmod", "com.winlator.cmod.XServerDisplayActivity"));
+        ret.put("installed", inst);
+        call.resolve(ret);
+    }
+
+    @PluginMethod
+    public void winLaunch(PluginCall call) {
+        String id = call.getString("id", "");
+        if (id == null || id.isEmpty()) { call.reject("缺少 Windows 游戏 id"); return; }
+        try {
+            org.json.JSONObject found = null;
+            org.json.JSONArray store = winLoad();
+            for (int i = 0; i < store.length(); i++) {
+                org.json.JSONObject o = store.optJSONObject(i);
+                if (o != null && id.equals(o.optString("id", ""))) { found = o; break; }
+            }
+            if (found == null) throw new Exception("找不到这个 Windows 游戏");
+            java.io.File exe = new java.io.File(found.optString("path", ""));
+            if (!exe.isFile()) throw new Exception("exe 文件不存在，可能被移动或删除了");
+            String dir = found.optString("dir", exe.getParentFile() == null ? "" : exe.getParentFile().getAbsolutePath());
+            int container = call.getInt("container", 1);
+            if (container <= 0) container = 1;
+            String[][] targets = {
+                    {"com.winlator", "com.winlator.XServerDisplayActivity"},
+                    {"com.winlator.cmod", "com.winlator.cmod.XServerDisplayActivity"}
+            };
+            for (String[] t : targets) {
+                if (!winPkgInstalled(t[0]) || !winActivityExists(t[0], t[1])) continue;
+                try {
+                    Intent i = new Intent();
+                    i.setClassName(t[0], t[1]);
+                    i.putExtra("container_id", container);
+                    i.putExtra("dir_path", dir);
+                    i.putExtra("exe_path", exe.getName());
+                    i.putExtra("confirm", false);
+                    i.putExtra("launch_id", "sz_" + id);
+                    i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                    getContext().startActivity(i);
+                    JSObject ret = new JSObject();
+                    ret.put("ok", true);
+                    ret.put("mode", "direct");
+                    ret.put("app", t[0]);
+                    call.resolve(ret);
+                    return;
+                } catch (Throwable ignored) {}
+            }
+            String opened = winOpenInstalledApp();
+            if (!opened.isEmpty()) {
+                JSObject ret = new JSObject();
+                ret.put("ok", true);
+                ret.put("mode", "app");
+                ret.put("app", opened);
+                ret.put("message", "已打开 Winlator/盖世，请在里面手动运行这个游戏");
+                call.resolve(ret);
+                return;
+            }
+            call.reject("未检测到 Winlator 或盖世游戏，请先在手机上安装并建好容器");
+        } catch (Throwable e) {
+            call.reject("启动 Windows 游戏失败：" + (e.getMessage() == null ? "未知错误" : e.getMessage()));
+        }
+    }
+
+    @PluginMethod
+    public void winOpenApp(PluginCall call) {
+        String opened = winOpenInstalledApp();
+        if (opened.isEmpty()) { call.reject("未检测到 Winlator 或盖世游戏"); return; }
+        JSObject ret = new JSObject();
+        ret.put("ok", true);
+        ret.put("app", opened);
+        call.resolve(ret);
+    }
+
+    @PluginMethod
+    public void winRemove(PluginCall call) {
+        String id = call.getString("id", "");
+        if (id == null || id.isEmpty()) { call.reject("缺少 id"); return; }
+        try {
+            org.json.JSONArray arr = winLoad();
+            org.json.JSONArray out = new org.json.JSONArray();
+            for (int i = 0; i < arr.length(); i++) {
+                org.json.JSONObject o = arr.optJSONObject(i);
+                if (o != null && !id.equals(o.optString("id", ""))) out.put(o);
+            }
+            winSave(out);
+            JSObject ret = new JSObject();
+            ret.put("ok", true);
+            call.resolve(ret);
+        } catch (Throwable e) { call.reject("删除失败：" + e.getMessage()); }
     }
 }

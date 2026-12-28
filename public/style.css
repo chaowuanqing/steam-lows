@@ -2865,3 +2865,6 @@ body.forum-viewer-open { overflow: hidden; }
 .kr-picker-pass { padding: 8px 12px; border-bottom: 1px solid var(--line); }
 .kr-picker-pass[hidden] { display: none !important; }
 .kr-picker-pass input { width: 100%; box-sizing: border-box; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--line); background: var(--bg-soft); color: var(--text); font-size: 12.5px; font-family: inherit; outline: none; }
+
+/* 启动页：Windows 原生（外置 Winlator/盖世） */
+.win-box { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--line); }

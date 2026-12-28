@@ -70,4 +70,11 @@
 
     </application>
 
+    <!-- Windows 外置启动：检测 Winlator / 盖世游戏是否安装 -->
+    <queries>
+        <package android:name="com.winlator" />
+        <package android:name="com.winlator.cmod" />
+        <package android:name="com.xiaoji.gamehub" />
+    </queries>
+
 </manifest>
