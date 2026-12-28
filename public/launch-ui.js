@@ -390,11 +390,10 @@
   async function winLaunch(id) {
     var p = getPlugin();
     if (!p || !p.winLaunch) { winSetStatus('仅手机版支持', true); return; }
-    winSetStatus('正在请求 Winlator 启动…');
+    winSetStatus('正在准备 Windows 引擎，首次启动会自动解压运行环境并创建容器，可能需要几分钟…');
     try {
       var r = await p.winLaunch({ id: id });
-      if (r && r.mode === 'app') winSetStatus(r.message || '已打开 Winlator/盖世，请在里面手动运行这个游戏');
-      else winSetStatus('已发送启动请求；没反应就点「打开 Winlator/盖世」手动运行');
+      winSetStatus((r && r.message) || '已用内置 Windows 引擎启动');
     } catch (e) {
       winSetStatus('启动失败：' + ((e && e.message) || e), true);
     }
@@ -500,6 +499,9 @@
       try {
         p0.addListener('krImport', function (ev) {
           if (ev && ev.text) setStatus(ev.text);
+        });
+        p0.addListener('winSetup', function (ev) {
+          if (ev && ev.text) winSetStatus(ev.text);
         });
       } catch (e) {}
     }

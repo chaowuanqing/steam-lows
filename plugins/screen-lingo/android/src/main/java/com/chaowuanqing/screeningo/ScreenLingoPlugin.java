@@ -2080,6 +2080,72 @@ public class ScreenLingoPlugin extends Plugin {
     }
 
     // Winlator 运行时源码在 app 模块（namespace com.winlator），插件模块用反射调用
+    private void winNotify(String stage, String text) {
+        try {
+            JSObject d = new JSObject();
+            d.put("stage", stage);
+            d.put("text", text);
+            notifyListeners("winSetup", d);
+        } catch (Throwable ignored) {}
+    }
+
+    private void winInstallRootfs() throws Exception {
+        try {
+            Class<?> rfsCls = Class.forName("com.winlator.xenvironment.RootFS");
+            Object rfs = rfsCls.getMethod("find", Context.class).invoke(null, getContext());
+            java.io.File rootDir = (java.io.File) rfsCls.getMethod("getRootDir").invoke(rfs);
+            Class<?> tc = Class.forName("com.winlator.core.TarCompressorUtils");
+            Class<?> typeCls = Class.forName("com.winlator.core.TarCompressorUtils$Type");
+            Object zstd = null;
+            for (Object v : typeCls.getEnumConstants()) {
+                if ("ZSTD".equals(String.valueOf(v))) { zstd = v; break; }
+            }
+            if (zstd == null) throw new Exception("找不到 ZSTD 类型");
+            java.lang.reflect.Method extract = tc.getMethod("extract", typeCls, Context.class, String.class, java.io.File.class);
+            boolean ok = Boolean.TRUE.equals(extract.invoke(null, zstd, getContext(), "rootfs.tzst", rootDir));
+            if (!ok) throw new Exception("rootfs 解压失败（可能空间不足）");
+            Class<?> ri = Class.forName("com.winlator.xenvironment.RootFSInstaller");
+            Object ver = ri.getField("LATEST_VERSION").get(null);
+            int version = ((Number) ver).intValue();
+            rfsCls.getMethod("createRFSVersionFile", int.class).invoke(rfs, version);
+        } catch (Throwable e) {
+            Throwable c = e.getCause() == null ? e : e.getCause();
+            throw new Exception("初始化 Windows 运行环境失败：" + (c.getMessage() == null ? "未知错误" : c.getMessage()));
+        }
+    }
+
+    private int winCreateDefaultContainer() throws Exception {
+        try {
+            Class<?> cmCls = Class.forName("com.winlator.container.ContainerManager");
+            Object cm = cmCls.getConstructor(Context.class).newInstance(getContext());
+            java.lang.reflect.Method create = cmCls.getDeclaredMethod("createContainer", org.json.JSONObject.class);
+            create.setAccessible(true);
+            org.json.JSONObject data = new org.json.JSONObject();
+            data.put("name", "Windows");
+            Object c = create.invoke(cm, data);
+            if (c == null) throw new Exception("createContainer 返回空");
+            java.lang.reflect.Field idField = c.getClass().getField("id");
+            return idField.getInt(c);
+        } catch (Throwable e) {
+            Throwable c = e.getCause() == null ? e : e.getCause();
+            throw new Exception("创建 Windows 容器失败：" + (c.getMessage() == null ? "未知错误" : c.getMessage()));
+        }
+    }
+
+    private int winEnsureRuntime() throws Exception {
+        if (!winRuntimeValid()) {
+            winNotify("install", "首次初始化 Windows 运行环境，正在解压 rootfs，可能需要几分钟…");
+            winInstallRootfs();
+        }
+        int cid = winFirstContainerId();
+        if (cid < 0) {
+            winNotify("container", "正在创建 Windows 默认容器…");
+            cid = winCreateDefaultContainer();
+        }
+        if (!winRuntimeValid() || cid < 0) throw new Exception("Windows 运行环境初始化不完整");
+        return cid;
+    }
+
     private boolean winRuntimeValid() {
         try {
             Class<?> cls = Class.forName("com.winlator.xenvironment.RootFS");
@@ -2906,78 +2972,28 @@ public class ScreenLingoPlugin extends Plugin {
             java.io.File exe = new java.io.File(found.optString("path", ""));
             if (!exe.isFile()) throw new Exception("exe 文件不存在，可能被移动或删除了");
             String dir = found.optString("dir", exe.getParentFile() == null ? "" : exe.getParentFile().getAbsolutePath());
-            // 优先用 App 内置的 Winlator 运行时（Wine + Box64 + XServer）
-            try {
-                if (winRuntimeValid()) {
-                    int cid = winFirstContainerId();
-                    if (cid < 0) {
-                        winOpenManager();
-                        JSObject ret = new JSObject();
-                        ret.put("ok", true);
-                        ret.put("mode", "setup");
-                        ret.put("message", "已打开内置 Windows 管理器：请先完成运行时初始化并创建一个容器，再回来点启动");
-                        call.resolve(ret);
-                        return;
-                    }
+            // 首次启动自动解压 rootfs + 创建默认容器，然后直接拉起内置 XServer；不需要先点 Windows 管理器
+            final String exePath = exe.getAbsolutePath();
+            new Thread(() -> {
+                try {
+                    int cid = winEnsureRuntime();
+                    winNotify("launch", "正在启动 Windows 引擎…");
                     Intent wi = new Intent();
                     wi.setClassName(getContext().getPackageName(), "com.winlator.XServerDisplayActivity");
                     wi.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
                     wi.putExtra("container_id", cid);
-                    wi.putExtra("exec_path", exe.getAbsolutePath());
+                    wi.putExtra("exec_path", exePath);
                     getContext().startActivity(wi);
                     JSObject ret = new JSObject();
                     ret.put("ok", true);
                     ret.put("mode", "builtin");
                     ret.put("message", "已用内置 Windows 引擎启动");
-                    call.resolve(ret);
-                    return;
+                    krResolveUi(call, ret);
+                } catch (Throwable e) {
+                    krRejectUi(call, "启动 Windows 游戏失败：" + (e.getMessage() == null ? "未知错误" : e.getMessage()));
                 }
-                winOpenManager();
-                JSObject ret = new JSObject();
-                ret.put("ok", true);
-                ret.put("mode", "setup");
-                ret.put("message", "已打开内置 Windows 管理器：请先完成运行时初始化并创建一个容器，再回来点启动");
-                call.resolve(ret);
-                return;
-            } catch (Throwable ignored) {}
-
-            int container = call.getInt("container", 1);
-            if (container <= 0) container = 1;
-            String[][] targets = {
-                    {"com.winlator", "com.winlator.XServerDisplayActivity"},
-                    {"com.winlator.cmod", "com.winlator.cmod.XServerDisplayActivity"}
-            };
-            for (String[] t : targets) {
-                if (!winPkgInstalled(t[0]) || !winActivityExists(t[0], t[1])) continue;
-                try {
-                    Intent i = new Intent();
-                    i.setClassName(t[0], t[1]);
-                    i.putExtra("container_id", container);
-                    i.putExtra("dir_path", dir);
-                    i.putExtra("exe_path", exe.getName());
-                    i.putExtra("confirm", false);
-                    i.putExtra("launch_id", "sz_" + id);
-                    i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-                    getContext().startActivity(i);
-                    JSObject ret = new JSObject();
-                    ret.put("ok", true);
-                    ret.put("mode", "direct");
-                    ret.put("app", t[0]);
-                    call.resolve(ret);
-                    return;
-                } catch (Throwable ignored) {}
-            }
-            String opened = winOpenInstalledApp();
-            if (!opened.isEmpty()) {
-                JSObject ret = new JSObject();
-                ret.put("ok", true);
-                ret.put("mode", "app");
-                ret.put("app", opened);
-                ret.put("message", "已打开 Winlator/盖世，请在里面手动运行这个游戏");
-                call.resolve(ret);
-                return;
-            }
-            call.reject("未检测到 Winlator 或盖世游戏，请先在手机上安装并建好容器");
+            }, "sz-win-launch").start();
+            return;
         } catch (Throwable e) {
             call.reject("启动 Windows 游戏失败：" + (e.getMessage() == null ? "未知错误" : e.getMessage()));
         }
