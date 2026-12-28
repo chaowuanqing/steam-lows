@@ -333,8 +333,10 @@
       if (inst.winlator) names.push('Winlator');
       if (inst.winlatorCmod) names.push('Winlator Cmod');
       if (inst.gamehub) names.push('盖世游戏');
-      if (names.length) winSetStatus('已检测到：' + names.join(' / ') + (inst.protocol ? '（支持外置启动协议）' : '（会打开展示软件，手动运行）'));
-      else winSetStatus('未检测到 Winlator / 盖世游戏，请先安装', true);
+      if (inst.builtin) {
+        winSetStatus(inst.ready ? '内置 Windows 引擎已就绪（Wine + Box64 + XServer）' : '内置 Windows 引擎还没初始化：点「Windows 管理器」完成初始化并创建容器');
+      } else if (names.length) winSetStatus('已检测到：' + names.join(' / ') + (inst.protocol ? '（支持外置启动协议）' : '（会打开展示软件，手动运行）'));
+      else winSetStatus('未检测到 Windows 引擎', true);
       if (!box) return;
       if (!winGames.length) {
         box.innerHTML = '<div class="kr-empty"><b>还没有导入 Windows 游戏</b><p>点「导入 exe」选 PC 游戏主程序，整个游戏文件夹要放在手机上。</p></div>';
@@ -376,14 +378,13 @@
   async function winInstall() {
     var p = getPlugin();
     if (!p || !p.winInstallEngine) { winSetStatus('仅手机版支持', true); return; }
-    winSetStatus('正在准备内置 Winlator 安装包…');
+    winSetStatus('正在打开内置 Windows 管理器…');
     try {
       var r = await p.winInstallEngine();
-      if (r && r.installed) winSetStatus('Winlator 已安装');
-      else winSetStatus('已打开系统安装界面，请点「安装」；装完回来再点启动');
+      winSetStatus('已打开内置 Windows 管理器：完成初始化并创建容器后回来点启动');
       await winRefresh();
     } catch (e) {
-      winSetStatus('安装准备失败：' + ((e && e.message) || e), true);
+      winSetStatus('打开 Windows 管理器失败：' + ((e && e.message) || e), true);
     }
   }
   async function winLaunch(id) {
