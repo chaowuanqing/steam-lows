@@ -50,9 +50,12 @@ for (const need of ['java/com/winlator', 'res', 'cpp', 'assets']) {
 fs.rmSync(path.join(MAIN, 'java', 'com', 'winlator'), { recursive: true, force: true });
 copyDir(path.join(SRCROOT, 'java/com/winlator'), path.join(MAIN, 'java/com/winlator'));
 
-// ---------- 2. 原生 cpp / assets ----------
+// ---------- 2. 原生 cpp / jniLibs / assets ----------
 fs.rmSync(path.join(MAIN, 'cpp'), { recursive: true, force: true });
 copyDir(path.join(SRCROOT, 'cpp'), path.join(MAIN, 'cpp'));
+if (fs.existsSync(path.join(SRCROOT, 'jniLibs'))) {
+  copyDir(path.join(SRCROOT, 'jniLibs'), path.join(MAIN, 'jniLibs'));
+}
 // assets：不覆盖已有 public / capacitor 配置，只并入 Winlator 运行时资源
 function mergeDir(src, dst) {
   fs.mkdirSync(dst, { recursive: true });
