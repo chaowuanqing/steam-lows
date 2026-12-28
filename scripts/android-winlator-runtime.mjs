@@ -89,6 +89,16 @@ function copyRes(srcDir, rel) {
 }
 copyRes(RES, '');
 
+// 去重：宿主自己的 app_name / ic_launcher_background 保留，删掉 Winlator 同名资源
+const wlStrings = path.join(DST_RES, 'values', 'winlator_strings.xml');
+if (fs.existsSync(wlStrings)) {
+  let x = fs.readFileSync(wlStrings, 'utf8');
+  x = x.replace(/[ \t]*<string name="app_name"[^>]*>[\s\S]*?<\/string>\s*/g, '');
+  fs.writeFileSync(wlStrings, x);
+}
+const wlBg = path.join(DST_RES, 'values', 'winlator_ic_launcher_background.xml');
+if (fs.existsSync(wlBg)) fs.rmSync(wlBg, { force: true });
+
 // 合并 Winlator 的 FileProvider 路径（保持我们自己的 external/cache 路径）
 const fp = path.join(DST_RES, 'xml', 'file_paths.xml');
 if (fs.existsSync(fp)) {
