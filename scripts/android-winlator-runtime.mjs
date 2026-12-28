@@ -126,6 +126,14 @@ dependencies {
 }
 `);
 
+// 提升 app minSdk 到 26（Winlator runtime 要求 Android 8+）
+const vars = path.join(ANDROID, 'variables.gradle');
+if (fs.existsSync(vars)) {
+  let v = fs.readFileSync(vars, 'utf8');
+  v = v.replace(/minSdkVersion\s*=\s*\d+/, 'minSdkVersion = 26');
+  fs.writeFileSync(vars, v);
+}
+
 // settings.gradle 加模块
 const settings = path.join(ANDROID, 'settings.gradle');
 let s = fs.readFileSync(settings, 'utf8');
