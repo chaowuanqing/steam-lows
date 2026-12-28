@@ -127,6 +127,20 @@ if (!ag.includes("src/main/cpp/CMakeLists.txt")) {
         }
     }`);
 }
+// Winlator 源码/主题需要的依赖（app 模块，不是插件模块）
+const extraDeps = [
+  "implementation 'com.google.android.material:material:1.4.0'",
+  "implementation 'androidx.preference:preference:1.2.1'",
+  "implementation 'com.github.luben:zstd-jni:1.5.2-3@aar'",
+  "implementation 'org.tukaani:xz:1.10'",
+  "implementation 'org.apache.commons:commons-compress:1.27.1'",
+];
+const depAnchor = 'dependencies {';
+const depIdx = ag.lastIndexOf(depAnchor);
+if (depIdx >= 0) {
+  const add = extraDeps.filter((d) => !ag.includes(d)).join('\n    ');
+  if (add) ag = ag.slice(0, depIdx + depAnchor.length) + '\n    ' + add + ag.slice(depIdx + depAnchor.length);
+}
 fs.writeFileSync(appGradle, ag);
 
 const vars = path.join(ANDROID, 'variables.gradle');
