@@ -2043,7 +2043,58 @@ public class ScreenLingoPlugin extends Plugin {
         krSaveStore(out);
     }
 
+    private java.io.File winRoot() {
+        java.io.File d = new java.io.File(krRoot(), "win");
+        if (!d.exists()) d.mkdirs();
+        return d;
+    }
+
     private java.io.File winStoreFile() { return new java.io.File(krRoot(), "win-games.json"); }
+
+    private java.io.File winFindExe(java.io.File dir, int depth) {
+        if (dir == null || !dir.isDirectory() || depth < 0) return null;
+        java.io.File[] kids = dir.listFiles();
+        if (kids == null) return null;
+        java.io.File best = null;
+        long bestSize = -1;
+        for (java.io.File c : kids) {
+            if (c == null || !c.isFile()) continue;
+            String n = c.getName().toLowerCase(java.util.Locale.ROOT);
+            if (!n.endsWith(".exe")) continue;
+            if (n.contains("unins") || n.contains("setup") || n.contains("install") || n.contains("crash") || n.contains("config") || n.contains("redist")) continue;
+            if (c.length() > bestSize) { best = c; bestSize = c.length(); }
+        }
+        if (best != null) return best;
+        if (depth == 0) return null;
+        for (java.io.File c : kids) {
+            if (c != null && c.isDirectory()) {
+                java.io.File f = winFindExe(c, depth - 1);
+                if (f != null) return f;
+            }
+        }
+        return null;
+    }
+
+    private void winStorePut(String id, String name, java.io.File exe) {
+        org.json.JSONArray arr = winLoad();
+        org.json.JSONArray out = new org.json.JSONArray();
+        for (int i = 0; i < arr.length(); i++) {
+            try {
+                org.json.JSONObject o = arr.optJSONObject(i);
+                if (o != null && !id.equals(o.optString("id", ""))) out.put(o);
+            } catch (Throwable ignored) {}
+        }
+        try {
+            org.json.JSONObject o = new org.json.JSONObject();
+            o.put("id", id);
+            o.put("name", name);
+            o.put("path", exe.getAbsolutePath());
+            o.put("dir", exe.getParentFile() == null ? "" : exe.getParentFile().getAbsolutePath());
+            o.put("exe", exe.getName());
+            out.put(o);
+        } catch (Throwable ignored) {}
+        winSave(out);
+    }
 
     private org.json.JSONArray winLoad() {
         try {
@@ -2784,7 +2835,24 @@ public class ScreenLingoPlugin extends Plugin {
                             if (krFindXp3(c, 0) != null || krHasOnsScript(c)) { found = c; gameDirs++; }
                         }
                     }
-                    if (found == null) throw new Exception("没找到 KR 的 data.xp3 或 ONS 的 nscript.dat / 0.txt，请进入游戏根目录再选");
+                    if (found == null) {
+                        java.io.File wx = winFindExe(dir, 3);
+                        if (wx != null) {
+                            String wname = wx.getName().toLowerCase(java.util.Locale.ROOT).endsWith(".exe")
+                                    ? wx.getName().substring(0, wx.getName().length() - 4) : wx.getName();
+                            String wid = "w_" + Integer.toHexString(wx.getAbsolutePath().hashCode());
+                            winStorePut(wid, wname, wx);
+                            JSObject wr = new JSObject();
+                            wr.put("ok", true);
+                            wr.put("id", wid);
+                            wr.put("name", wname);
+                            wr.put("path", wx.getAbsolutePath());
+                            wr.put("engine", "win");
+                            krResolveUi(call, wr);
+                            return;
+                        }
+                        throw new Exception("没找到 KR 的 data.xp3、ONS 的 nscript.dat / 0.txt，也没找到 Windows 的 exe");
+                    }
                     if (gameDirs > 1) throw new Exception("这里有多个游戏，请进入其中一款的文件夹再选");
                     gameDir = found;
                     xp3 = krFindXp3(gameDir, 0);
@@ -2855,7 +2923,23 @@ public class ScreenLingoPlugin extends Plugin {
                 }
                 java.io.File xp3 = krFindXp3(dest, 4);
                 java.io.File onsDir = xp3 == null ? krFindOnsDir(dest, 4) : null;
-                if (xp3 == null && onsDir == null) throw new Exception("压缩包里没有找到 KR 的 data.xp3 / .xp3，也没有找到 ONS 的 nscript.dat / 0.txt");
+                if (xp3 == null && onsDir == null) {
+                    java.io.File wx = winFindExe(dest, 4);
+                    if (wx != null) {
+                        String wid = "w_" + Integer.toHexString(wx.getAbsolutePath().hashCode());
+                        winStorePut(wid, base, wx);
+                        krNotify("done", 100, "Windows 游戏安装完成");
+                        JSObject wr = new JSObject();
+                        wr.put("ok", true);
+                        wr.put("id", wid);
+                        wr.put("name", base);
+                        wr.put("path", wx.getAbsolutePath());
+                        wr.put("engine", "win");
+                        krResolveUi(call, wr);
+                        return;
+                    }
+                    throw new Exception("压缩包里没有找到 KR 的 data.xp3 / .xp3、ONS 的 nscript.dat / 0.txt，也没找到 Windows 的 exe");
+                }
                 String engine = xp3 != null ? "kr" : "ons";
                 java.io.File gameDir = xp3 != null ? dest : onsDir;
                 try {

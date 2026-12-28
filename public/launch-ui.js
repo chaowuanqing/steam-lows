@@ -110,16 +110,30 @@
     })();
   }
   var lastGames = [];
-  function render(data) {
+  function render(data, winData) {
     var box = byId('kr-list');
     if (!box) return;
-    var games = (data && data.games) || [];
+    var krGames = (data && data.games) || [];
+    var wGames = ((winData && winData.games) || []).map(function (g) {
+      return Object.assign({}, g, { win: true, engine: 'win' });
+    });
+    var games = krGames.concat(wGames);
     lastGames = games;
     if (!games.length) {
-      box.innerHTML = '<div class="kr-empty"><b>还没有导入游戏</b><p>点上面「导入压缩包」或「导入游戏文件夹」，选解压好的 KR / ONS 游戏目录。</p></div>';
+      box.innerHTML = '<div class="kr-empty"><b>还没有导入游戏</b><p>点上面「导入压缩包」或「导入游戏文件夹」，可导入 KR / ONS / Windows 游戏；Windows 也支持在下面导入 exe / 压缩包。</p></div>';
       return;
     }
     box.innerHTML = games.map(function (g) {
+      if (g.win) {
+        return '<div class="kr-item">' +
+          '<img class="kr-thumb" loading="lazy" decoding="async" alt="" src="icons/icon-192.png">' +
+          '<div class="kr-item-main"><div class="kr-item-name"><b>' + esc(g.name || g.exe || 'Windows 游戏') + '</b><span class="kr-tag">Windows 内置</span></div>' +
+          '<div class="kr-path">' + esc(g.path || '') + (g.exists === false ? '（文件不见了）' : '') + '</div></div>' +
+          '<div class="kr-item-actions">' +
+          '<button class="btn primary" type="button" data-win-launch="' + esc(g.id) + '">启动</button>' +
+          '<button class="btn ghost" type="button" data-win-del="' + esc(g.id) + '">删除</button>' +
+          '</div></div>';
+      }
       var isOns = g.engine === 'ons';
       var enc = (g.enc === 'gbk' || g.enc === 'sjis' || g.enc === 'utf8') ? g.enc : 'sjis';
       var tag = isOns ? ('ONS 内置 · ' + enc.toUpperCase()) : 'KR 内置';
@@ -134,7 +148,9 @@
         '<button class="btn ghost" type="button" data-kr-del="' + esc(g.id) + '">删除</button>' +
         '</div></div>';
     }).join('');
-    queueCovers(games);
+    queueCovers(krGames);
+    var inst = (winData && winData.installed) || {};
+    if (inst.builtin) winSetStatus(inst.ready ? '内置 Windows 引擎已就绪（Wine + Box64 + XServer）' : '内置 Windows 引擎会在第一次启动时自动初始化');
   }
   async function refresh() {
     var box = byId('kr-list');
@@ -149,7 +165,9 @@
     setStatus('读取中…');
     try {
       var d = await p.krList();
-      render(d);
+      var w = null;
+      if (p.winList) { try { w = await p.winList(); } catch (e) {} }
+      render(d, w);
       var krOk = !!(d && d.available);
       var onsOk = !!(d && d.onsAvailable);
       if (krOk || onsOk) {
@@ -158,7 +176,7 @@
         setStatus('当前设备不支持内置 KR / ONS 引擎', true);
       }
     } catch (e) {
-      render({ games: [] });
+      render({ games: [] }, null);
       setStatus('读取失败：' + ((e && e.message) || e), true);
     } finally {
       loading = false;
@@ -199,6 +217,7 @@
       var f = e.target.closest ? e.target.closest('[data-kr-pfile]') : null;
       if (f) {
         if (pickerState.mode === 'exe') winImport(f.getAttribute('data-kr-pfile'), f.getAttribute('data-kr-pname') || '');
+        else if (pickerState.mode === 'winarchive') winImportArchive(f.getAttribute('data-kr-pfile'), f.getAttribute('data-kr-pname') || '');
         else chooseArchive(f.getAttribute('data-kr-pfile'), f.getAttribute('data-kr-pname') || '');
       }
     });
@@ -232,7 +251,7 @@
       items.forEach(function (it) {
         if (it.dir) {
           html += '<button class="kr-pick-row" type="button" data-kr-pdir="' + esc(it.path) + '"><span class="kr-pick-ico">📁</span><span>' + esc(it.name) + '</span></button>';
-        } else if (pickerState.mode === 'file' && (it.archive || /\.(zip|rar|7z|tar|gz|bz2|xz|tgz)$/i.test(it.name || ''))) {
+        } else if ((pickerState.mode === 'file' || pickerState.mode === 'winarchive') && (it.archive || /\.(zip|rar|7z|tar|gz|bz2|xz|tgz)$/i.test(it.name || ''))) {
           html += '<button class="kr-pick-row" type="button" data-kr-pfile="' + esc(it.path) + '" data-kr-pname="' + esc(it.name) + '">' +
             '<span class="kr-pick-ico">📦</span><span>' + esc(it.name) + '</span><span class="kr-pick-size">' + esc(fmtSize(it.size)) + '</span></button>';
         } else if (pickerState.mode === 'exe' && /\.(exe|bat)$/i.test(it.name || '')) {
@@ -260,10 +279,10 @@
       }
       pickerState.mode = mode;
       var m = ensurePicker();
-      byId('kr-picker-title').textContent = mode === 'dir' ? '选择 KR / ONS 游戏文件夹' : (mode === 'exe' ? '选择 Windows 游戏 exe' : '选择 galgame 压缩包');
+      byId('kr-picker-title').textContent = mode === 'dir' ? '选择游戏文件夹（KR / ONS / Windows）' : (mode === 'exe' ? '选择 Windows 游戏 exe' : (mode === 'winarchive' ? '选择 Windows 游戏压缩包' : '选择 galgame 压缩包'));
       byId('kr-picker-here').hidden = mode !== 'dir';
       var pwWrap = byId('kr-picker-pass-wrap');
-      if (pwWrap) pwWrap.hidden = mode !== 'file';
+      if (pwWrap) pwWrap.hidden = !(mode === 'file' || mode === 'winarchive');
       var pwEl = byId('kr-picker-pass');
       if (pwEl) pwEl.value = '';
       m.hidden = false;
@@ -316,51 +335,28 @@
     el.textContent = text || '';
     el.className = 'hint' + (warn ? ' warn' : '');
   }
-  async function winRefresh() {
-    var p = getPlugin();
-    var box = byId('win-list');
-    if (!p || !p.winList) {
-      if (box) box.innerHTML = '<div class="kr-empty"><b>仅手机版支持</b><p>网页版不能启动 Windows 游戏。</p></div>';
-      winSetStatus('仅手机版可用', true);
-      return;
-    }
-    winSetStatus('读取中…');
-    try {
-      var d = await p.winList();
-      winGames = (d && d.games) || [];
-      var inst = (d && d.installed) || {};
-      var names = [];
-      if (inst.winlator) names.push('Winlator');
-      if (inst.winlatorCmod) names.push('Winlator Cmod');
-      if (inst.gamehub) names.push('盖世游戏');
-      if (inst.builtin) {
-        winSetStatus(inst.ready ? '内置 Windows 引擎已就绪（Wine + Box64 + XServer）' : '内置 Windows 引擎还没初始化：点「Windows 管理器」完成初始化并创建容器');
-      } else if (names.length) winSetStatus('已检测到：' + names.join(' / ') + (inst.protocol ? '（支持外置启动协议）' : '（会打开展示软件，手动运行）'));
-      else winSetStatus('未检测到 Windows 引擎', true);
-      if (!box) return;
-      if (!winGames.length) {
-        box.innerHTML = '<div class="kr-empty"><b>还没有导入 Windows 游戏</b><p>点「导入 exe」选 PC 游戏主程序，整个游戏文件夹要放在手机上。</p></div>';
-        return;
-      }
-      box.innerHTML = winGames.map(function (g) {
-        return '<div class="kr-item">' +
-          '<img class="kr-thumb" loading="lazy" decoding="async" alt="" src="icons/icon-192.png">' +
-          '<div class="kr-item-main"><div class="kr-item-name"><b>' + esc(g.name || g.exe || 'Windows 游戏') + '</b><span class="kr-tag">Windows exe</span></div>' +
-          '<div class="kr-path">' + esc(g.path || '') + (g.exists === false ? '（文件不见了）' : '') + '</div></div>' +
-          '<div class="kr-item-actions">' +
-          '<button class="btn primary" type="button" data-win-launch="' + esc(g.id) + '">启动</button>' +
-          '<button class="btn ghost" type="button" data-win-del="' + esc(g.id) + '">删除</button>' +
-          '</div></div>';
-      }).join('');
-    } catch (e) {
-      if (box) box.innerHTML = '<div class="kr-empty"><b>读取失败</b><p>' + esc((e && e.message) || e) + '</p></div>';
-      winSetStatus('读取失败：' + ((e && e.message) || e), true);
-    }
-  }
+  async function winRefresh() { return refresh(); }
   async function winPick() {
     var p = getPlugin();
     if (!p || !p.winImportExe) { winSetStatus('仅手机版支持', true); return; }
     openPicker('exe');
+  }
+  async function winPickArchive() { openPicker('winarchive'); }
+  async function winImportArchive(path, name) {
+    var p = getPlugin();
+    if (!p || !p.krImportArchivePath) { winSetStatus('当前版本不支持导入压缩包', true); return; }
+    var pwEl = byId('kr-picker-pass');
+    var password = pwEl ? pwEl.value : '';
+    var m = byId('kr-picker');
+    if (m) m.hidden = true;
+    winSetStatus('正在解压 Windows 压缩包…');
+    try {
+      var g = await p.krImportArchivePath({ path: path, name: name || '', password: password || '' });
+      winSetStatus('导入完成：' + ((g && g.name) || 'Windows 游戏'));
+      await refresh();
+    } catch (e) {
+      winSetStatus('导入失败：' + ((e && e.message) || e), true);
+    }
   }
   async function winImport(path, name) {
     var p = getPlugin();
@@ -370,7 +366,7 @@
     try {
       var g = await p.winImportExe({ path: path, name: name || '' });
       winSetStatus('已导入：' + ((g && g.name) || 'Windows 游戏'));
-      await winRefresh();
+      await refresh();
     } catch (e) {
       winSetStatus('导入失败：' + ((e && e.message) || e), true);
     }
@@ -513,6 +509,8 @@
     if (refreshBtn) refreshBtn.addEventListener('click', refresh);
     var winPickBtn = byId('win-pick-btn');
     if (winPickBtn) winPickBtn.addEventListener('click', winPick);
+    var winArchiveBtn = byId('win-archive-btn');
+    if (winArchiveBtn) winArchiveBtn.addEventListener('click', winPickArchive);
     var winInstallBtn = byId('win-install-btn');
     if (winInstallBtn) winInstallBtn.addEventListener('click', winInstall);
     var winAppBtn = byId('win-app-btn');
@@ -535,6 +533,10 @@
         if (sb) { shortcut(sb.getAttribute('data-kr-shortcut')); return; }
         var eb = e.target.closest ? e.target.closest('[data-kr-enc]') : null;
         if (eb) { cycleEnc(eb.getAttribute('data-kr-enc')); return; }
+        var wl = e.target.closest ? e.target.closest('[data-win-launch]') : null;
+        if (wl) { winLaunch(wl.getAttribute('data-win-launch')); return; }
+        var wd = e.target.closest ? e.target.closest('[data-win-del]') : null;
+        if (wd) { winRemove(wd.getAttribute('data-win-del')); return; }
         var db = e.target.closest ? e.target.closest('[data-kr-del]') : null;
         if (db) { remove(db.getAttribute('data-kr-del')); }
       });
