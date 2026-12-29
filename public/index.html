@@ -380,9 +380,13 @@
     <div class="win-box">
       <div class="tr-sub"><b>Windows 原生（实验）</b> — 内置 Wine/Box64/XServer，和 KR/ONS 共用上面的导入和启动列表</div>
       <div class="gal-brand-bar">
-        <button class="btn ghost" id="win-install-btn" type="button">Windows 管理器（高级）</button>
         <span class="hint" id="win-status">读取中…</span>
       </div>
+      <details class="tr-adv">
+        <summary>高级（一般不用）</summary>
+        <p class="hint">只在需要改 Winlator 容器设置时用；正常导入游戏后直接点游戏列表里的「启动」即可，不要先点这里。</p>
+        <button class="btn ghost" id="win-install-btn" type="button">打开 Winlator 管理器</button>
+      </details>
       <div id="win-list" class="kr-list" hidden></div>
       <p class="hint">PC 游戏和 KR/ONS 一样：用上面「导入压缩包」或「导入游戏文件夹」（压缩包会自动找 exe；整个 PC 文件夹也可以放到手机普通目录再导入）。每个游戏都有「补丁」按钮，支持 zip/rar/7z 自动覆盖安装。第一次点「启动」会自动解压运行环境并创建默认容器。</p>
     </div>
