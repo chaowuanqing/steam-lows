@@ -2067,7 +2067,7 @@
     var q = queries[use] || '';
     if (!q) return;
     box.innerHTML = '<p class="hint">正在查一起萌 LetMoe…</p>';
-    nativeGetJson(LETMOE + '/api/v1/search?type=game&q=' + encodeURIComponent(q))
+    nativeGetJson(LETMOE + '/api/v1/search?type=game&q=' + encodeURIComponent(q) + '&content_limit=all')
       .then(function (j) {
         var items = (j && j.data && j.data.items) || [];
         var rel = items.filter(function (it) { return it && titleRelevant(it.name, queries); });
@@ -2077,7 +2077,7 @@
           showSiteSec(box, false);
           return;
         }
-        return nativeGetJson(LETMOE + '/api/v1/games/' + encodeURIComponent(pick.work_id) + '/resources')
+        return nativeGetJson(LETMOE + '/api/v1/games/' + encodeURIComponent(pick.work_id) + '/resources?content_limit=all')
           .then(function (rj) {
             var res = (rj && rj.data && rj.data.items) || [];
             res = res.filter(function (it) {
@@ -2090,13 +2090,13 @@
             }
             // 并行取各个资源的真实下载源（快一点，慢网也不会拖成一串）
             var jobs = res.map(function (it) {
-              return nativeGetJson(LETMOE + '/api/v1/resources/' + encodeURIComponent(it.id) + '/reveal')
+              return nativeGetJson(LETMOE + '/api/v1/resources/' + encodeURIComponent(it.id) + '/reveal?content_limit=all')
                 .then(function (vj) {
                   var mirrors = ((vj && vj.data && vj.data.mirrors) || []).filter(function (m) {
                     if (!m) return false;
                     var u = letmoeMirrorUrl(m);
                     // 只显示直链；网盘链接（百度/夸克/迅雷/UC/移动…）不显示
-                    return u && !isPanUrl(u) && m.provider === 'direct';
+                    return u && !isPanUrl(u);
                   });
                   return mirrors.length ? { it: it, mirrors: mirrors } : null;
                 })
@@ -2120,7 +2120,7 @@
                   '</div>';
                 row.mirrors.forEach(function (m) {
                   var u = letmoeMirrorUrl(m);
-                  var label = LETMOE_PROVIDER[m.provider] || m.provider || '链接';
+                  var label = LETMOE_PROVIDER[m.provider] || (m.kind === 's3' || m.kind === 'direct' ? '直链' : (m.provider || '链接'));
                   var pwd = m.extract_code || ((/[?&]pwd=([A-Za-z0-9]+)/.exec(u) || [])[1] || '');
                   var isFile = /\.(7z|zip|rar|apk|iso|tar\.gz)(\?|$)/i.test(u);
                   html += '<div class="gal-file gal-file-sub">' +
