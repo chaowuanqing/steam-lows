@@ -2964,6 +2964,62 @@ public class ScreenLingoPlugin extends Plugin {
         }, "sz-kr-archive-path").start();
     }
 
+    // 游戏补丁：解压覆盖到游戏目录（KR/ONS/Windows 通用）
+    @PluginMethod
+    public void krImportPatch(PluginCall call) {
+        String path = call.getString("path", "");
+        String target = call.getString("target", "");
+        String pw0 = call.getString("password", "");
+        final String password = pw0 == null ? "" : pw0;
+        if (path == null || path.isEmpty()) { call.reject("没有补丁压缩包路径"); return; }
+        if (target == null || target.isEmpty()) { call.reject("没有游戏目录"); return; }
+        new Thread(() -> {
+            try {
+                java.io.File archive = new java.io.File(path);
+                if (!archive.isFile()) throw new Exception("补丁文件不存在：" + path);
+                if (!FsManager.isArchive(archive.getName())) throw new Exception("不支持这个压缩格式：" + archive.getName());
+                java.io.File t = new java.io.File(target);
+                if (t.isFile()) t = t.getParentFile();
+                if (t == null || !t.isDirectory()) throw new Exception("找不到游戏目录：" + target);
+                krNotify("extract", 0, "正在安装补丁…");
+                String jobId = FsManager.startExtract(archive.getAbsolutePath(), t.getAbsolutePath(), password, new java.util.ArrayList<>());
+                String status = "running";
+                String message = "";
+                long lastEmit = 0;
+                for (int i = 0; i < 28800; i++) {
+                    JSObject j = FsManager.job(jobId);
+                    status = j.getString("status", "running");
+                    message = j.getString("message", "");
+                    if (!"running".equals(status)) break;
+                    long now = System.currentTimeMillis();
+                    if (now - lastEmit > 400) {
+                        lastEmit = now;
+                        long bd = j.optLong("bytesDone", -1L);
+                        long bt = j.optLong("bytesTotal", -1L);
+                        int d = j.optInt("done", 0);
+                        int tt = j.optInt("total", -1);
+                        int pct = bt > 0 ? (int) Math.min(100, bd * 100 / bt) : (tt > 0 ? (int) Math.min(100, d * 100 / tt) : -1);
+                        String cur = j.optString("current", "");
+                        String eta = krRateText(jobId + ":pe", bd, bt, d, tt);
+                        krNotify("extract", pct, "正在安装补丁…" + (pct >= 0 ? pct + "%" : "") + (cur == null || cur.isEmpty() ? "" : " · " + cur) + eta);
+                    }
+                    try { Thread.sleep(250L); } catch (InterruptedException e) { break; }
+                }
+                if (!"done".equals(status)) {
+                    throw new Exception(message == null || message.isEmpty() ? "补丁解压失败" : message);
+                }
+                krNotify("done", 100, "补丁已安装");
+                JSObject ret = new JSObject();
+                ret.put("ok", true);
+                ret.put("message", "补丁已自动安装到游戏目录");
+                ret.put("target", t.getAbsolutePath());
+                krResolveUi(call, ret);
+            } catch (Throwable e) {
+                krRejectUi(call, "安装补丁失败：" + (e.getMessage() == null ? "未知错误" : e.getMessage()));
+            }
+        }, "sz-kr-patch").start();
+    }
+
     // ---------------- Windows 原生（实验）：导入 exe，通过 Winlator 外置协议启动 ----------------
     @PluginMethod
     public void winImportExe(PluginCall call) {

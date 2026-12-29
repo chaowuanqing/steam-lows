@@ -814,8 +814,10 @@
     }
     var filesPage = document.getElementById('files-page');
     if (filesPage) filesPage.hidden = mode !== 'tools' || tool !== 'files';
+    var videoPage = document.getElementById('video-page');
+    if (videoPage) videoPage.hidden = mode !== 'tools' || tool !== 'video';
     if (mode !== 'tools') return;
-    var isFiles = tool === 'files';
+    var isFiles = tool === 'files' || tool === 'video';
     if (isFiles) {
       var trPage = document.getElementById('tr-page');
       if (trPage) trPage.hidden = true;
@@ -841,7 +843,7 @@
 
   /** 切工具箱子页。push=true 记进返回栈（返回键能退回上一子页） */
   function setTool(which, push) {
-    if (which !== 'deals' && which !== 'translate' && which !== 'files') return;
+    if (which !== 'deals' && which !== 'translate' && which !== 'files' && which !== 'video') return;
     if (which === tool) {
       // 再点一次同一个子页：文件页重新读一遍目录
       if (which === 'files' && window.szFilesRefresh) window.szFilesRefresh();

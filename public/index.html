@@ -43,7 +43,7 @@
   } catch (e) {}
 })();
 </script>
-<link rel="stylesheet" href="/style.css?v=54">
+<link rel="stylesheet" href="/style.css?v=55">
 <script>
 /* 最早加载：把 JS 报错记下来，自检面板能直接看到（排查白屏/点了没反应用） */
 (function () {
@@ -78,7 +78,7 @@
     <p class="splash-sub">本软件由 <b>朝武安晴</b> 与 <b>丛鱼AI</b> 制作</p>
     <p class="splash-warn">切勿用于商务</p>
     <p class="splash-qq">有问题请加 QQ 群 <b>913371373</b> 询问</p>
-    <p class="splash-ver">v1.03.00</p>
+    <p class="splash-ver">v1.03.02</p>
     <div class="splash-bar"><i></i></div>
   </div>
   <p class="splash-skip">点击任意处继续</p>
@@ -91,7 +91,7 @@
         <img src="/icons/icon-192.png?v=2" alt="穗织工坊" width="42" height="42">
       </span>
       <div class="brand-text">
-        <h1>穗织工坊<small class="ver">v1.03.00</small></h1>
+        <h1>穗织工坊<small class="ver">v1.03.02</small></h1>
         <p id="subtitle">正在读取档案…</p>
       </div>
     </div>
@@ -110,6 +110,7 @@
     <button class="gsub active" type="button" data-tool="deals">史低雷达</button>
     <button class="gsub" type="button" data-tool="translate">屏幕翻译</button>
     <button class="gsub" type="button" data-tool="files">文件</button>
+    <button class="gsub" type="button" data-tool="video">链接转视频</button>
   </nav>
   <section class="stats" id="stats">
     <div class="stat"><b id="stat-days">–</b><span>档案天数</span></div>
@@ -296,6 +297,17 @@
     <div id="fs-list" class="fs-list"></div>
   </section>
 
+  <section class="tr-page" id="video-page" hidden>
+    <h2 class="tr-title">链接转视频</h2>
+    <p class="tr-sub">粘贴视频页面或视频直链（B 站 / YouTube / 腾讯视频 / 优酷 / Vimeo / Dailymotion / 直接 mp4、webm 等），转成可播放视频。论坛里发的视频链接也会自动在下面显示播放器。</p>
+    <div class="tl-box">
+      <input id="tl-url" type="url" inputmode="url" placeholder="粘贴视频链接（https://…）" autocomplete="off" spellcheck="false">
+      <button class="btn primary" type="button" id="tl-go">转视频</button>
+    </div>
+    <p class="hint" id="tl-msg"></p>
+    <div id="tl-result" class="tl-result"></div>
+  </section>
+
   <div class="notice" id="notice" hidden></div>
 
   <section class="grid" id="grid" aria-live="polite"></section>
@@ -366,15 +378,13 @@
     <p class="hint">内置引擎：Kirikiroid2Yuri（GPLv3）、OnscripterYuri（GPLv2）；开源许可在应用 assets/licenses 里。ONS 默认 SJIS，乱码时点游戏上的「编码」切换 GBK / UTF8。</p>
 
     <div class="win-box">
-      <div class="tr-sub"><b>Windows 原生（实验）</b> — 内置 Wine/Box64/XServer，和 KR/ONS 共用上面的启动列表</div>
+      <div class="tr-sub"><b>Windows 原生（实验）</b> — 内置 Wine/Box64/XServer，和 KR/ONS 共用上面的导入和启动列表</div>
       <div class="gal-brand-bar">
-        <button class="btn primary" id="win-archive-btn" type="button">导入 Windows 压缩包</button>
-        <button class="btn ghost" id="win-pick-btn" type="button">导入 exe</button>
-        <button class="btn ghost" id="win-install-btn" type="button">Windows 管理器</button>
+        <button class="btn ghost" id="win-install-btn" type="button">Windows 管理器（高级）</button>
         <span class="hint" id="win-status">读取中…</span>
       </div>
       <div id="win-list" class="kr-list" hidden></div>
-      <p class="hint">压缩包会解压到应用目录并自动找 exe；整个 PC 游戏文件夹也可以放到手机普通目录再选主 exe。第一次点「启动」会自动解压运行环境并创建默认容器，不需要先打开 Windows 管理器。</p>
+      <p class="hint">PC 游戏和 KR/ONS 一样：用上面「导入压缩包」或「导入游戏文件夹」（压缩包会自动找 exe；整个 PC 文件夹也可以放到手机普通目录再导入）。每个游戏都有「补丁」按钮，支持 zip/rar/7z 自动覆盖安装。第一次点「启动」会自动解压运行环境并创建默认容器。</p>
     </div>
   </section>
 
@@ -705,7 +715,7 @@
   <p class="muted"><span id="data-freshness">数据更新于 –</span></p>
   <p class="muted" id="foot-lan"></p>
   <img id="foot-qr" hidden alt="手机访问二维码" style="width:140px;height:140px;border-radius:10px;margin:10px 0 0;background:#fff;padding:6px">
-  <p class="muted">穗织工坊 <b>v1.03.00</b> · 手机与电脑同一个 WiFi 时，用上面这个局域网地址访问即可；可「添加到主屏幕」。</p>
+  <p class="muted">穗织工坊 <b>v1.03.02</b> · 手机与电脑同一个 WiFi 时，用上面这个局域网地址访问即可；可「添加到主屏幕」。</p>
 </footer>
 
 
@@ -727,11 +737,12 @@
 <script src="/selftest.js?v=2"></script>
   <script src="/report-ui.js?v=6"></script>
   <script src="/file-ui.js?v=7"></script>
-  <script src="/launch-ui.js?v=11"></script>
-  <script src="/dl-ui.js?v=15"></script>
-<script src="/forum-ui.js?v=12"></script>
-<script src="/notify-ui.js?v=6"></script>
-<script src="/friends-ui.js?v=9"></script>
+  <script src="/video-embed.js?v=1"></script>
+  <script src="/launch-ui.js?v=12"></script>
+  <script src="/dl-ui.js?v=16"></script>
+<script src="/forum-ui.js?v=13"></script>
+<script src="/notify-ui.js?v=7"></script>
+<script src="/friends-ui.js?v=10"></script>
 <script src="/account-ui.js?v=9"></script>
 <script src="/update-check.js?v=2"></script>
 </body>

@@ -639,7 +639,7 @@ const AUTH_TE = new TextEncoder();
 function authJson(obj, status = 200) {
   return new Response(JSON.stringify(obj), {
     status,
-    headers: { ...CORS, 'Content-Type': 'application/json; charset=utf-8' },
+    headers: { ...CORS, 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' },
   });
 }
 async function readJsonBody(request) {
@@ -1008,6 +1008,11 @@ async function handleAuth(request, env, p) {
       try {
         await env.DB.prepare('DELETE FROM friend_messages WHERE from_id=? OR to_id=?').bind(me.id, me.id).run();
         await env.DB.prepare('DELETE FROM friend_requests WHERE from_id=? OR to_id=?').bind(me.id, me.id).run();
+        await env.DB.prepare('DELETE FROM chat_group_members WHERE user_id=?').bind(me.id).run();
+        await env.DB.prepare('DELETE FROM chat_group_messages WHERE from_id=?').bind(me.id).run();
+        await env.DB.prepare('DELETE FROM chat_group_messages WHERE group_id IN (SELECT id FROM chat_groups WHERE owner_id=?)').bind(me.id).run();
+        await env.DB.prepare('DELETE FROM chat_group_members WHERE group_id IN (SELECT id FROM chat_groups WHERE owner_id=?)').bind(me.id).run();
+        await env.DB.prepare('DELETE FROM chat_groups WHERE owner_id=?').bind(me.id).run();
         await env.DB.prepare('DELETE FROM notifications WHERE user_id=? OR actor_id=?').bind(me.id, me.id).run();
       } catch (e) {}
       await env.DB.prepare('DELETE FROM users WHERE id=?').bind(me.id).run();
@@ -2107,6 +2112,221 @@ async function handleFriends(request, env, p) {
   return authJson({ error: '接口不存在' }, 404);
 }
 
+// ================= 好友群聊（/api/groups/*） =================
+function groupProfileRow(row) {
+  if (!row || !row.uid) return null;
+  return friendProfile({
+    id: row.uid, account: row.uaccount, name: row.uname, role: row.urole, xp: row.uxp,
+    avatar_len: row.avatar_len, avatar_tail: row.avatar_tail,
+  });
+}
+async function groupMember(env, groupId, userId) {
+  return env.DB.prepare('SELECT * FROM chat_group_members WHERE group_id=? AND user_id=?').bind(groupId, userId).first();
+}
+async function handleGroups(request, env, p) {
+  if (p.indexOf('/api/groups') !== 0) return null;
+  if (!env.DB) return authJson({ error: '数据库还没绑好' }, 503);
+  const method = request.method.toUpperCase();
+  try {
+    const me = await authUser(request, env);
+    if (!me) return authJson({ error: '请先登录' }, 401);
+
+    if (p === '/api/groups' && method === 'GET') {
+      const rows = await env.DB.prepare(
+        'SELECT g.id, g.name, g.owner_id, g.created_at, gm.last_read_id,' +
+        ' (SELECT COUNT(*) FROM chat_group_members m2 WHERE m2.group_id=g.id) AS member_count,' +
+        ' (SELECT COUNT(*) FROM chat_group_messages mm WHERE mm.group_id=g.id AND mm.id>gm.last_read_id AND mm.from_id!=gm.user_id) AS unread,' +
+        ' (SELECT mm2.content FROM chat_group_messages mm2 WHERE mm2.group_id=g.id ORDER BY mm2.id DESC LIMIT 1) AS last_content,' +
+        ' (SELECT mm3.media FROM chat_group_messages mm3 WHERE mm3.group_id=g.id ORDER BY mm3.id DESC LIMIT 1) AS last_media,' +
+        ' (SELECT mm4.created_at FROM chat_group_messages mm4 WHERE mm4.group_id=g.id ORDER BY mm4.id DESC LIMIT 1) AS last_at' +
+        ' FROM chat_group_members gm JOIN chat_groups g ON g.id=gm.group_id WHERE gm.user_id=? ORDER BY COALESCE(last_at, g.created_at) DESC LIMIT 100'
+      ).bind(me.id).all();
+      let total = 0;
+      const groups = (rows.results || []).map((x) => {
+        const un = Number(x.unread || 0);
+        total += un;
+        const lm = parseFriendMedia(x.last_media);
+        let summary = x.last_content || '';
+        if (!summary && lm.length) {
+          const t0 = lm[0];
+          summary = t0.type === 'sticker' ? '[表情]' : (t0.type === 'image' ? '[图片]' : (t0.type === 'video' ? '[视频]' : ('[文件] ' + (t0.name || ''))));
+        }
+        return {
+          id: x.id, name: x.name, ownerId: x.owner_id, owner: x.owner_id === me.id,
+          memberCount: Number(x.member_count || 0), unread: un, lastAt: x.last_at || x.created_at,
+          lastSummary: shortText(summary, 60),
+        };
+      });
+      return authJson({ ok: true, groups, unread: total });
+    }
+
+    if (p === '/api/groups/create' && method === 'POST') {
+      const b = await readJsonBody(request);
+      if (!b) return authJson({ error: '请求格式不对' }, 400);
+      const name = String(b.name || '').replace(/\s+/g, ' ').trim().slice(0, 30);
+      if (!name) return authJson({ error: '请填群名（1~30 字）' }, 400);
+      const rawMembers = Array.isArray(b.members) ? b.members : [];
+      const members = [];
+      for (const x of rawMembers) {
+        const s = parseInt(x || 0, 10) || 0;
+        if (!s || s === me.id || members.includes(s)) continue;
+        if (!(await areFriends(env, me.id, s))) return authJson({ error: '只能拉好友进群（编号 #' + s + ' 还不是好友）' }, 400);
+        members.push(s);
+        if (members.length >= 20) break;
+      }
+      const now = Date.now();
+      const r = await env.DB.prepare('INSERT INTO chat_groups (name,owner_id,created_at) VALUES (?,?,?)').bind(name, me.id, now).run();
+      const gid = r.meta && r.meta.last_row_id;
+      await env.DB.prepare('INSERT INTO chat_group_members (group_id,user_id,joined_at,last_read_id) VALUES (?,?,?,0)').bind(gid, me.id, now).run();
+      for (const s of members) {
+        await env.DB.prepare('INSERT OR IGNORE INTO chat_group_members (group_id,user_id,joined_at,last_read_id) VALUES (?,?,?,0)').bind(gid, s, now).run();
+        await notifyUser(env, s, 'group_invite', (me.name || ('用户 #' + me.id)) + ' 邀请你加入群聊', '群名：' + name, 'group:' + gid, me.id);
+      }
+      return authJson({ ok: true, id: gid, name, memberCount: members.length + 1, message: '群聊已创建' });
+    }
+
+    if (p === '/api/groups/invite' && method === 'POST') {
+      const b = await readJsonBody(request) || {};
+      const groupId = parseInt(b.groupId || 0, 10) || 0;
+      const serial = parseInt(b.serial || 0, 10) || 0;
+      if (!groupId || !serial) return authJson({ error: '缺少群或好友编号' }, 400);
+      if (!(await groupMember(env, groupId, me.id))) return authJson({ error: '你不在这个群里' }, 403);
+      if (!(await areFriends(env, me.id, serial))) return authJson({ error: '只能邀请你的好友' }, 403);
+      const g = await env.DB.prepare('SELECT id,name FROM chat_groups WHERE id=?').bind(groupId).first();
+      if (!g) return authJson({ error: '群不存在' }, 404);
+      const ex = await groupMember(env, groupId, serial);
+      if (ex) return authJson({ ok: true, message: '对方已经在群里了' });
+      const cnt = await env.DB.prepare('SELECT COUNT(*) AS n FROM chat_group_members WHERE group_id=?').bind(groupId).first();
+      if (Number(cnt && cnt.n || 0) >= 30) return authJson({ error: '群成员已满（最多 30 人）' }, 400);
+      await env.DB.prepare('INSERT INTO chat_group_members (group_id,user_id,joined_at,last_read_id) VALUES (?,?,?,0)').bind(groupId, serial, Date.now()).run();
+      await notifyUser(env, serial, 'group_invite', (me.name || ('用户 #' + me.id)) + ' 邀请你加入群聊', '群名：' + g.name, 'group:' + groupId, me.id);
+      return authJson({ ok: true, message: '已邀请进群' });
+    }
+
+    if (p === '/api/groups/leave' && method === 'POST') {
+      const b = await readJsonBody(request) || {};
+      const groupId = parseInt(b.groupId || 0, 10) || 0;
+      if (!groupId) return authJson({ error: '缺少群号' }, 400);
+      const g = await env.DB.prepare('SELECT id,owner_id FROM chat_groups WHERE id=?').bind(groupId).first();
+      if (!g) return authJson({ error: '群不存在' }, 404);
+      if (!(await groupMember(env, groupId, me.id))) return authJson({ error: '你不在这个群里' }, 403);
+      await env.DB.prepare('DELETE FROM chat_group_members WHERE group_id=? AND user_id=?').bind(groupId, me.id).run();
+      if (g.owner_id === me.id) {
+        const next = await env.DB.prepare('SELECT user_id FROM chat_group_members WHERE group_id=? ORDER BY joined_at ASC LIMIT 1').bind(groupId).first();
+        if (next) await env.DB.prepare('UPDATE chat_groups SET owner_id=? WHERE id=?').bind(next.user_id, groupId).run();
+        else {
+          await env.DB.prepare('DELETE FROM chat_group_messages WHERE group_id=?').bind(groupId).run();
+          await env.DB.prepare('DELETE FROM chat_groups WHERE id=?').bind(groupId).run();
+        }
+      }
+      return authJson({ ok: true, message: '已退出群聊' });
+    }
+
+    if (p === '/api/groups/rename' && method === 'POST') {
+      const b = await readJsonBody(request) || {};
+      const groupId = parseInt(b.groupId || 0, 10) || 0;
+      const name = String(b.name || '').replace(/\s+/g, ' ').trim().slice(0, 30);
+      if (!groupId || !name) return authJson({ error: '缺少群号或群名' }, 400);
+      const g = await env.DB.prepare('SELECT id,owner_id FROM chat_groups WHERE id=?').bind(groupId).first();
+      if (!g) return authJson({ error: '群不存在' }, 404);
+      if (g.owner_id !== me.id) return authJson({ error: '只有群主能改群名' }, 403);
+      await env.DB.prepare('UPDATE chat_groups SET name=? WHERE id=?').bind(name, groupId).run();
+      return authJson({ ok: true, message: '群名已修改' });
+    }
+
+    if (p === '/api/groups/messages' && method === 'GET') {
+      const vu = new URL(request.url);
+      const groupId = parseInt(vu.searchParams.get('groupId') || '0', 10) || 0;
+      const after = parseInt(vu.searchParams.get('after') || '0', 10) || 0;
+      if (!groupId) return authJson({ error: '缺少群号' }, 400);
+      if (!(await groupMember(env, groupId, me.id))) return authJson({ error: '你不在这个群里' }, 403);
+      const g = await env.DB.prepare('SELECT id,name,owner_id,created_at FROM chat_groups WHERE id=?').bind(groupId).first();
+      if (!g) return authJson({ error: '群不存在' }, 404);
+      let rows;
+      if (after > 0) {
+        rows = await env.DB.prepare(
+          'SELECT m.id AS mid,m.from_id,m.content,m.media,m.created_at AS mat, u.id AS uid,u.account AS uaccount,u.name AS uname,u.role AS urole,u.xp AS uxp, length(u.avatar) AS avatar_len, hex(substr(u.avatar,-8)) AS avatar_tail' +
+          ' FROM chat_group_messages m LEFT JOIN users u ON u.id=m.from_id WHERE m.group_id=? AND m.id>? ORDER BY m.id ASC LIMIT 200'
+        ).bind(groupId, after).all();
+      } else {
+        rows = await env.DB.prepare(
+          'SELECT * FROM (SELECT m.id AS mid,m.from_id,m.content,m.media,m.created_at AS mat, u.id AS uid,u.account AS uaccount,u.name AS uname,u.role AS urole,u.xp AS uxp, length(u.avatar) AS avatar_len, hex(substr(u.avatar,-8)) AS avatar_tail' +
+          ' FROM chat_group_messages m LEFT JOIN users u ON u.id=m.from_id WHERE m.group_id=? ORDER BY m.id DESC LIMIT 100) ORDER BY mid ASC'
+        ).bind(groupId).all();
+      }
+      const msgs = (rows.results || []).map((x) => ({
+        id: x.mid, from: x.from_id, mine: x.from_id === me.id, content: x.content || '',
+        media: parseFriendMedia(x.media), at: x.mat, sender: groupProfileRow(x),
+      }));
+      if (msgs.length) {
+        const maxId = msgs[msgs.length - 1].id;
+        await env.DB.prepare('UPDATE chat_group_members SET last_read_id=CASE WHEN last_read_id<? THEN ? ELSE last_read_id END WHERE group_id=? AND user_id=?')
+          .bind(maxId, maxId, groupId, me.id).run();
+      }
+      const members = await env.DB.prepare(
+        'SELECT m.user_id, m.joined_at, u.account, u.name, u.role, u.xp, length(u.avatar) AS avatar_len, hex(substr(u.avatar,-8)) AS avatar_tail' +
+        ' FROM chat_group_members m JOIN users u ON u.id=m.user_id WHERE m.group_id=? ORDER BY m.joined_at ASC LIMIT 50'
+      ).bind(groupId).all();
+      return authJson({
+        ok: true,
+        group: { id: g.id, name: g.name, ownerId: g.owner_id, owner: g.owner_id === me.id },
+        members: (members.results || []).map((x) => Object.assign(friendProfile({ id: x.user_id, account: x.account, name: x.name, role: x.role, xp: x.xp, avatar_len: x.avatar_len, avatar_tail: x.avatar_tail }), { owner: x.user_id === g.owner_id, joinedAt: x.joined_at })),
+        messages: msgs,
+      });
+    }
+
+    if (p === '/api/groups/message' && method === 'POST') {
+      const b = await readJsonBody(request);
+      if (!b) return authJson({ error: '请求格式不对' }, 400);
+      const groupId = parseInt(b.groupId || 0, 10) || 0;
+      const content = String(b.content || '').trim().slice(0, 1000);
+      const media = parseFriendMedia(b.media);
+      if (!groupId) return authJson({ error: '缺少群号' }, 400);
+      if (!content && !media.length) return authJson({ error: '消息不能为空' }, 400);
+      if (media.length > 9) return authJson({ error: '一次最多发 9 个附件' }, 400);
+      if (!(await groupMember(env, groupId, me.id))) return authJson({ error: '你不在这个群里' }, 403);
+      const g = await env.DB.prepare('SELECT id,name FROM chat_groups WHERE id=?').bind(groupId).first();
+      if (!g) return authJson({ error: '群不存在' }, 404);
+      if (!media.length) {
+        const mod = await forumModerate(env, content);
+        if (mod.block) return authJson({ error: mod.block }, 400);
+      }
+      const now = Date.now();
+      const r = await env.DB.prepare('INSERT INTO chat_group_messages (group_id,from_id,content,media,created_at) VALUES (?,?,?,?,?)')
+        .bind(groupId, me.id, content, JSON.stringify(media), now).run();
+      let summary = content ? shortText(content, 80) : '';
+      if (!summary && media.length) {
+        const t0 = media[0];
+        summary = t0.type === 'sticker' ? '[表情]' : (t0.type === 'image' ? '[图片]' : (t0.type === 'video' ? '[视频]' : ('[文件] ' + (t0.name || ''))));
+        if (media.length > 1) summary += ' 等' + media.length + ' 个附件';
+      }
+      const mem = await env.DB.prepare('SELECT user_id FROM chat_group_members WHERE group_id=?').bind(groupId).all();
+      for (const x of (mem.results || [])) {
+        if (Number(x.user_id) === Number(me.id)) continue;
+        await notifyUser(env, x.user_id, 'group_msg', (me.name || ('用户 #' + me.id)) + ' · ' + g.name, summary || '发来一条消息', 'group:' + groupId, me.id);
+      }
+      return authJson({
+        ok: true,
+        message: { id: r.meta && r.meta.last_row_id, from: me.id, mine: true, content, media, at: now, sender: friendProfile(Object.assign({}, me, { avatar_len: me.avatar ? 1 : 0, avatar_tail: '' })) },
+      });
+    }
+
+    if (p === '/api/groups/upload' && method === 'POST') {
+      const form = await request.formData().catch(() => null);
+      const file = form && form.get('file');
+      if (!file || typeof file === 'string') return authJson({ error: '没收文件' }, 400);
+      const groupId = parseInt((form.get('groupId') || '0'), 10) || 0;
+      if (groupId && !(await groupMember(env, groupId, me.id))) return authJson({ error: '你不在这个群里' }, 403);
+      const up = await forumUploadFile(env, file, me.id, true);
+      if (up.error) return authJson({ error: up.error }, 400);
+      return authJson(up);
+    }
+  } catch (e) {
+    return authJson({ error: '服务器出错：' + String(e && e.message || e) }, 500);
+  }
+  return authJson({ error: '接口不存在' }, 404);
+}
+
 // ================= Galgame 评分/通关感想（公开，所有人可见） =================
 async function handleGal(request, env, p) {
   if (p !== '/api/gal/reviews') return null;
@@ -2364,6 +2584,8 @@ export default {
     if (notifyRes) return notifyRes;
     const friendsRes = await handleFriends(request, env, p);
     if (friendsRes) return friendsRes;
+    const groupsRes = await handleGroups(request, env, p);
+    if (groupsRes) return groupsRes;
     const forumRes = await handleForum(request, env, p);
     if (forumRes) return forumRes;
 

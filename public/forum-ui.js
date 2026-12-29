@@ -114,7 +114,10 @@
     return h;
   }
   function canMod() { return state.role === 'owner' || state.role === 'mod'; }
-  function contentHTML(s) { return esc(s || '').replace(/\n/g, '<br>'); }
+  function contentHTML(s) {
+    if (window.szContentWithVideo) return window.szContentWithVideo(s || '');
+    return esc(s || '').replace(/\n/g, '<br>');
+  }
 
   function renderTop() {
     var top = $('#forum-top');

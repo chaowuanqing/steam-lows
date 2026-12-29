@@ -131,6 +131,7 @@
           '<div class="kr-path">' + esc(g.path || '') + (g.exists === false ? '（文件不见了）' : '') + '</div></div>' +
           '<div class="kr-item-actions">' +
           '<button class="btn primary" type="button" data-win-launch="' + esc(g.id) + '">启动</button>' +
+          '<button class="btn ghost" type="button" data-win-patch="' + esc(g.id) + '" data-win-target="' + esc(g.path || '') + '">补丁</button>' +
           '<button class="btn ghost" type="button" data-win-del="' + esc(g.id) + '">删除</button>' +
           '</div></div>';
       }
@@ -145,6 +146,7 @@
         '<button class="btn primary" type="button" data-kr-launch="' + esc(g.id) + '">启动</button>' +
         '<button class="btn ghost" type="button" data-kr-shortcut="' + esc(g.id) + '">快捷方式</button>' +
         (isOns ? '<button class="btn ghost" type="button" data-kr-enc="' + esc(g.id) + '">编码</button>' : '') +
+        '<button class="btn ghost" type="button" data-kr-patch="' + esc(g.id) + '" data-kr-target="' + esc(g.path || '') + '">补丁</button>' +
         '<button class="btn ghost" type="button" data-kr-del="' + esc(g.id) + '">删除</button>' +
         '</div></div>';
     }).join('');
@@ -183,7 +185,7 @@
     }
   }
   // ---------- 应用内文件浏览器（需要「所有文件访问」权限，不再只能看到下载目录） ----------
-  var pickerState = { mode: 'dir', path: '', parent: '' };
+  var pickerState = { mode: 'dir', path: '', parent: '', patchTarget: '' };
   function fmtSize(n) {
     n = Number(n || 0);
     if (n >= 1073741824) return (n / 1073741824).toFixed(1) + 'GB';
@@ -218,6 +220,7 @@
       if (f) {
         if (pickerState.mode === 'exe') winImport(f.getAttribute('data-kr-pfile'), f.getAttribute('data-kr-pname') || '');
         else if (pickerState.mode === 'winarchive') winImportArchive(f.getAttribute('data-kr-pfile'), f.getAttribute('data-kr-pname') || '');
+        else if (pickerState.mode === 'patch') applyPatch(f.getAttribute('data-kr-pfile'), f.getAttribute('data-kr-pname') || '');
         else chooseArchive(f.getAttribute('data-kr-pfile'), f.getAttribute('data-kr-pname') || '');
       }
     });
@@ -251,7 +254,7 @@
       items.forEach(function (it) {
         if (it.dir) {
           html += '<button class="kr-pick-row" type="button" data-kr-pdir="' + esc(it.path) + '"><span class="kr-pick-ico">📁</span><span>' + esc(it.name) + '</span></button>';
-        } else if ((pickerState.mode === 'file' || pickerState.mode === 'winarchive') && (it.archive || /\.(zip|rar|7z|tar|gz|bz2|xz|tgz)$/i.test(it.name || ''))) {
+        } else if ((pickerState.mode === 'file' || pickerState.mode === 'winarchive' || pickerState.mode === 'patch') && (it.archive || /\.(zip|rar|7z|tar|gz|bz2|xz|tgz)$/i.test(it.name || ''))) {
           html += '<button class="kr-pick-row" type="button" data-kr-pfile="' + esc(it.path) + '" data-kr-pname="' + esc(it.name) + '">' +
             '<span class="kr-pick-ico">📦</span><span>' + esc(it.name) + '</span><span class="kr-pick-size">' + esc(fmtSize(it.size)) + '</span></button>';
         } else if (pickerState.mode === 'exe' && /\.(exe|bat)$/i.test(it.name || '')) {
@@ -279,10 +282,10 @@
       }
       pickerState.mode = mode;
       var m = ensurePicker();
-      byId('kr-picker-title').textContent = mode === 'dir' ? '选择游戏文件夹（KR / ONS / Windows）' : (mode === 'exe' ? '选择 Windows 游戏 exe' : (mode === 'winarchive' ? '选择 Windows 游戏压缩包' : '选择 galgame 压缩包'));
+      byId('kr-picker-title').textContent = mode === 'dir' ? '选择游戏文件夹（KR / ONS / Windows）' : (mode === 'exe' ? '选择 Windows 游戏 exe' : (mode === 'patch' ? '选择补丁压缩包（zip / rar / 7z）' : (mode === 'winarchive' ? '选择 Windows 游戏压缩包' : '选择 galgame 压缩包')));
       byId('kr-picker-here').hidden = mode !== 'dir';
       var pwWrap = byId('kr-picker-pass-wrap');
-      if (pwWrap) pwWrap.hidden = !(mode === 'file' || mode === 'winarchive');
+      if (pwWrap) pwWrap.hidden = !(mode === 'file' || mode === 'winarchive' || mode === 'patch');
       var pwEl = byId('kr-picker-pass');
       if (pwEl) pwEl.value = '';
       m.hidden = false;
@@ -293,6 +296,27 @@
       if (list.length) await loadPickerPath(list[0].path);
     } catch (e) {
       setStatus('打开文件浏览器失败：' + ((e && e.message) || e), true);
+    }
+  }
+  async function pickPatch(target) {
+    pickerState.patchTarget = target || '';
+    openPicker('patch');
+  }
+  async function applyPatch(path, name) {
+    var p = getPlugin();
+    if (!p || !p.krImportPatch) { setStatus('当前版本不支持补丁安装', true); return; }
+    var pwEl = byId('kr-picker-pass');
+    var password = pwEl ? pwEl.value : '';
+    var target = pickerState.patchTarget || '';
+    var m = byId('kr-picker');
+    if (m) m.hidden = true;
+    setStatus('正在安装补丁…');
+    try {
+      var r = await p.krImportPatch({ path: path, target: target, password: password || '' });
+      setStatus((r && r.message) || '补丁已自动安装');
+      await refresh();
+    } catch (e) {
+      setStatus('安装补丁失败：' + ((e && e.message) || e), true);
     }
   }
   async function chooseFolder() {
@@ -533,6 +557,10 @@
         if (sb) { shortcut(sb.getAttribute('data-kr-shortcut')); return; }
         var eb = e.target.closest ? e.target.closest('[data-kr-enc]') : null;
         if (eb) { cycleEnc(eb.getAttribute('data-kr-enc')); return; }
+        var kp = e.target.closest ? e.target.closest('[data-kr-patch]') : null;
+        if (kp) { pickPatch(kp.getAttribute('data-kr-target')); return; }
+        var wp = e.target.closest ? e.target.closest('[data-win-patch]') : null;
+        if (wp) { pickPatch(wp.getAttribute('data-win-target')); return; }
         var wl = e.target.closest ? e.target.closest('[data-win-launch]') : null;
         if (wl) { winLaunch(wl.getAttribute('data-win-launch')); return; }
         var wd = e.target.closest ? e.target.closest('[data-win-del]') : null;

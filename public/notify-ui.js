@@ -155,6 +155,10 @@
     } else if (link.indexOf('friends:') === 0) {
       var serial = Number(link.slice(8)) || 0;
       if (window.szForumOpenFriends) window.szForumOpenFriends(serial); else switchMode('forum');
+    } else if (link.indexOf('group:') === 0) {
+      var gid = Number(link.slice(6)) || 0;
+      if (window.szForumOpenFriends) window.szForumOpenFriends(0); else switchMode('forum');
+      setTimeout(function () { if (gid && window.szFriendsOpenGroup) window.szFriendsOpenGroup(gid); }, 550);
     } else if (link === 'admin') {
       if (window.szForumOpenAdmin) window.szForumOpenAdmin(); else switchMode('forum');
     } else {

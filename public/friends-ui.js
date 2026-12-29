@@ -9,7 +9,7 @@
   API = String(API).replace(/\/+$/, '');
   var $ = function (s) { return document.querySelector(s); };
   var state = {
-    friends: [], incoming: [], outgoing: [], unread: 0,
+    friends: [], incoming: [], outgoing: [], unread: 0, groups: [], groupUnread: 0,
     tab: 'friends', chat: null, pollTimer: null, loading: false,
     stickers: [], stickersLoaded: false, stickersOpen: false,
   };
@@ -114,17 +114,40 @@
       '<span class="fr-lv">' + esc(levelLabel(u)) + '</span></div>' +
       '<div class="fr-item-sub">' + esc(sub) + '</div></div>' + acts + '</div>';
   }
+  function groupItemHTML(g) {
+    var un = Number(g.unread || 0);
+    return '<div class="fr-item">' +
+      '<span class="fr-item-ava"><span class="fr-group-ava">群</span>' + (un > 0 ? '<i class="fr-unread-dot">' + (un > 99 ? '99+' : un) + '</i>' : '') + '</span>' +
+      '<div class="fr-item-main"><div class="fr-item-name">' + esc(g.name || '群聊') + (g.owner ? '<span class="fr-lv">群主</span>' : '') + '</div>' +
+      '<div class="fr-item-sub">' + Number(g.memberCount || 0) + ' 人' + (g.lastSummary ? ' · ' + esc(g.lastSummary) : '') + '</div></div>' +
+      '<button class="btn primary" type="button" data-fr-gopen="' + g.id + '">打开</button>' +
+      '<button class="btn ghost" type="button" data-fr-gleave="' + g.id + '">退出</button>' +
+      '</div>';
+  }
+  function groupCreateHTML() {
+    var opts = state.friends.map(function (u) {
+      return '<label class="fr-gmember-opt"><input type="checkbox" data-fr-gmember="' + u.serial + '"> ' + esc(displayName(u)) + ' #' + u.serial + '</label>';
+    }).join('');
+    return '<div class="fr-group-new">' +
+      '<b>新建群聊</b>' +
+      '<div class="fr-group-new-row"><input id="fr-group-name" maxlength="30" placeholder="群名（1~30 字）"><button class="btn primary" type="button" id="fr-group-create">创建</button></div>' +
+      (state.friends.length ? '<div class="fr-group-members">' + opts + '</div>' : '<p class="hint">先加好友，才能拉人进群。</p>') +
+      '</div>';
+  }
   function renderList() {
     var box = $('#fr-body');
     if (!box) return;
     if (!getAcc()) { box.innerHTML = '<p class="hint">请先在账号卡片登录，才能使用好友功能。</p>'; updateUnread(); return; }
     var h = '<div class="fr-tabs">' +
       '<button class="btn ' + (state.tab === 'friends' ? 'primary' : 'ghost') + '" type="button" data-fr-tab="friends">好友（' + state.friends.length + '）</button>' +
+      '<button class="btn ' + (state.tab === 'groups' ? 'primary' : 'ghost') + '" type="button" data-fr-tab="groups">群聊（' + state.groups.length + '）</button>' +
       '<button class="btn ' + (state.tab === 'incoming' ? 'primary' : 'ghost') + '" type="button" data-fr-tab="incoming">新申请（' + state.incoming.length + '）</button>' +
       '<button class="btn ' + (state.tab === 'outgoing' ? 'primary' : 'ghost') + '" type="button" data-fr-tab="outgoing">已发出（' + state.outgoing.length + '）</button>' +
       '</div>';
     if (state.tab === 'friends') {
       h += state.friends.length ? state.friends.map(function (u) { return itemHTML(u, 'friend'); }).join('') : '<p class="hint">还没有好友。在上面输入对方编号申请吧。</p>';
+    } else if (state.tab === 'groups') {
+      h += groupCreateHTML() + (state.groups.length ? state.groups.map(groupItemHTML).join('') : '<p class="hint">还没有群聊。起个群名、勾选好友就能建群。</p>');
     } else if (state.tab === 'incoming') {
       h += state.incoming.length ? state.incoming.map(function (u) { return itemHTML(u, 'incoming'); }).join('') : '<p class="hint">没有新的好友申请。</p>';
     } else {
@@ -138,10 +161,10 @@
     if (!el) return;
     var parts = [];
     if (state.incoming.length) parts.push('新申请 ' + state.incoming.length);
-    if (state.unread) parts.push('未读消息 ' + state.unread);
+    if (state.unread || state.groupUnread) parts.push('未读消息 ' + (state.unread + state.groupUnread));
     el.textContent = parts.length ? '· ' + parts.join(' · ') : '';
     var fb = $('#fr-forum-badge');
-    var total = state.incoming.length + state.unread;
+    var total = state.incoming.length + state.unread + state.groupUnread;
     if (fb) { fb.textContent = total > 0 ? String(total) : ''; fb.hidden = total <= 0; }
     // 底栏「论坛」红点：和版主待审数合并显示
     window.__szFriendBadge = total;
@@ -179,8 +202,10 @@
     var acc = getAcc();
     var myName = (acc && acc.user && acc.user.name) || '我';
     var myAv = acc && acc.user && acc.user.avatar;
-    var otherName = state.chat ? displayName(state.chat) : '好友';
-    var otherAv = state.chat && state.chat.avatar;
+    var otherName = state.chat && state.chat.group
+      ? ((m.sender && (m.sender.name || ('用户 #' + m.sender.serial))) || '群友')
+      : (state.chat ? displayName(state.chat) : '好友');
+    var otherAv = state.chat && state.chat.group ? (m.sender && m.sender.avatar) : (state.chat && state.chat.avatar);
     var name = m.mine ? myName : otherName;
     var av = m.mine ? myAv : otherAv;
     var avHtml = av ? '<img src="' + esc(av) + '" alt="">' : '<span class="fr-ava">' + esc(String(name).slice(0, 1).toUpperCase()) + '</span>';
@@ -247,10 +272,23 @@
     if (!box || !state.chat) return;
     var c = state.chat;
     if (!c.files) c.files = [];
+    var chatTitle = c.group
+      ? ('<div class="fr-chat-title"><b>' + esc(c.name || '群聊') + '</b> <span class="fr-lv">群聊 · ' + Number((c.members || []).length || 1) + ' 人</span></div>')
+      : ('<div class="fr-chat-title"><b>' + esc(displayName(c)) + '</b> <span class="fr-lv">' + esc(levelLabel(c)) + '</span></div>');
+    var inviteHTML = '';
+    if (c.group) {
+      var outside = state.friends.filter(function (u) { return !(c.members || []).some(function (m) { return m.serial === u.serial; }); });
+      inviteHTML = '<div class="fr-group-invite-row">' +
+        (outside.length
+          ? '<select id="fr-group-invite">' + outside.map(function (u) { return '<option value="' + u.serial + '">' + esc(displayName(u)) + ' #' + u.serial + '</option>'; }).join('') + '</select>' +
+            '<button class="btn ghost" type="button" id="fr-group-invite-btn">邀请进群</button>'
+          : '<span class="hint">好友都已在群里</span>') +
+        '</div>';
+    }
     var h = '<div class="fr-chat">' +
-      '<div class="fr-chat-head"><span class="fr-chat-ava">' + avatarHTML(c) + '</span>' +
-      '<div class="fr-chat-title"><b>' + esc(displayName(c)) + '</b> <span class="fr-lv">' + esc(levelLabel(c)) + '</span></div>' +
-      '<button class="btn ghost" type="button" data-fr-back="1">← 返回</button></div>' +
+      '<div class="fr-chat-head"><span class="fr-chat-ava">' + (c.group ? '<span class="fr-group-ava">群</span>' : avatarHTML(c)) + '</span>' +
+      chatTitle +
+      '<button class="btn ghost" type="button" data-fr-back="1">← 返回</button></div>' + inviteHTML +
       '<div class="fr-chat-body" id="fr-chat-body">' + (c.messages.length ? c.messages.map(messageHTML).join('') : '<p class="hint">还没有消息，打个招呼吧～</p>') + '</div>' +
       '<div class="fr-chat-tools">' +
       '<label class="fr-pick-btn"><input type="file" id="fr-chat-img" accept="image/*" multiple>🖼 图片</label>' +
@@ -286,8 +324,10 @@
     var c = state.chat;
     if (!c) return;
     try {
-      var d = await api('/api/friends/messages?with=' + c.serial + '&after=' + (c.after || 0), 'GET');
-      if (!state.chat || state.chat.serial !== c.serial) return;
+      var d = c.group
+        ? await api('/api/groups/messages?groupId=' + c.id + '&after=' + (c.after || 0) + '&_=' + Date.now(), 'GET')
+        : await api('/api/friends/messages?with=' + c.serial + '&after=' + (c.after || 0), 'GET');
+      if (!state.chat || (c.group ? (state.chat.id !== c.id || !state.chat.group) : state.chat.serial !== c.serial)) return;
       var msgs = d.messages || [];
       if (!msgs.length) return;
       var body = $('#fr-chat-body');
@@ -310,10 +350,17 @@
       state.incoming = d.incoming || [];
       state.outgoing = d.outgoing || [];
       state.unread = Number(d.unread || 0);
+      try {
+        var gd = await api('/api/groups?_=' + Date.now(), 'GET');
+        state.groups = gd.groups || [];
+        state.groupUnread = Number(gd.unread || 0);
+      } catch (ge) {}
       if (state.chat) {
         // 返回时保持好友列表刷新；聊天中只更新头部资料
-        for (var i = 0; i < state.friends.length; i++) {
-          if (state.friends[i].serial === state.chat.serial) { state.chat.avatar = state.friends[i].avatar; state.chat.level = state.friends[i].level; state.chat.levelName = state.friends[i].levelName; break; }
+        if (!state.chat.group) {
+          for (var i = 0; i < state.friends.length; i++) {
+            if (state.friends[i].serial === state.chat.serial) { state.chat.avatar = state.friends[i].avatar; state.chat.level = state.friends[i].level; state.chat.levelName = state.friends[i].levelName; break; }
+          }
         }
         renderChat();
       } else {
@@ -351,6 +398,30 @@
       renderList();
     }
   }
+  async function openGroup(groupId) {
+    groupId = Number(groupId) || 0;
+    if (!groupId) return;
+    state.chat = { group: true, id: groupId, name: '', members: [], messages: [], after: 0, files: [] };
+    state.stickersOpen = false;
+    setMsg('');
+    var box = $('#fr-body');
+    if (box) box.innerHTML = '<p class="hint">读取群聊记录…</p>';
+    try {
+      var d = await api('/api/groups/messages?groupId=' + groupId + '&_=' + Date.now(), 'GET');
+      if (!state.chat || !state.chat.group || state.chat.id !== groupId) return;
+      state.chat.name = (d.group && d.group.name) || '群聊';
+      state.chat.owner = !!(d.group && d.group.owner);
+      state.chat.members = d.members || [];
+      state.chat.messages = d.messages || [];
+      state.chat.after = state.chat.messages.length ? state.chat.messages[state.chat.messages.length - 1].id : 0;
+      renderChat();
+      startPoll();
+    } catch (e) {
+      setMsg('读取群聊失败：' + e.message, true);
+      state.chat = null;
+      renderList();
+    }
+  }
   async function sendMessage() {
     if (!state.chat) return;
     var ta = $('#fr-chat-text');
@@ -374,12 +445,14 @@
         if (up.size > cap * 1024 * 1024) throw new Error((isImg ? '图片不能超过 5MB' : (isVid ? '视频不能超过 15MB' : '文件不能超过 20MB')) + '：' + f.name);
         var fd = new FormData();
         fd.append('file', up, f.name);
-        fd.append('serial', String(state.chat.serial));
+        if (!state.chat.group) fd.append('serial', String(state.chat.serial));
         var ud = await apiForm('/api/friends/upload', fd);
         media.push({ url: ud.url, type: ud.type, mime: ud.mime, size: ud.size, name: ud.name || f.name });
       }
       if (st) st.textContent = '发送中…';
-      var d = await api('/api/friends/message', 'POST', { serial: state.chat.serial, content: text, media: media });
+      var d = state.chat.group
+        ? await api('/api/groups/message', 'POST', { groupId: state.chat.id, content: text, media: media })
+        : await api('/api/friends/message', 'POST', { serial: state.chat.serial, content: text, media: media });
       if (ta) ta.value = '';
       state.chat.files = [];
       renderPreview();
@@ -404,7 +477,9 @@
   async function sendSticker(url) {
     if (!state.chat || !url) return;
     try {
-      var d = await api('/api/friends/message', 'POST', { serial: state.chat.serial, content: '', media: [{ url: url, type: 'sticker' }] });
+      var d = state.chat.group
+        ? await api('/api/groups/message', 'POST', { groupId: state.chat.id, content: '', media: [{ url: url, type: 'sticker' }] })
+        : await api('/api/friends/message', 'POST', { serial: state.chat.serial, content: '', media: [{ url: url, type: 'sticker' }] });
       if (d.message) {
         state.chat.messages.push(d.message);
         if (d.message.id > state.chat.after) state.chat.after = d.message.id;
@@ -519,6 +594,46 @@
         renderList();
         return;
       }
+      if (t.id === 'fr-group-create') {
+        var gn = $('#fr-group-name');
+        var name = gn ? String(gn.value || '').trim() : '';
+        if (!name) { setMsg('先填群名', true); return; }
+        var cbs = card.querySelectorAll('[data-fr-gmember]:checked');
+        var members = [];
+        for (var ci = 0; ci < cbs.length; ci++) members.push(Number(cbs[ci].getAttribute('data-fr-gmember')));
+        t.disabled = true;
+        try {
+          var cg = await api('/api/groups/create', 'POST', { name: name, members: members });
+          setMsg(cg.message || '群聊已创建');
+          state.tab = 'groups';
+          await reload();
+        } catch (ex) { setMsg(ex.message, true); }
+        finally { t.disabled = false; }
+        return;
+      }
+      if (t.hasAttribute('data-fr-gopen')) { openGroup(t.getAttribute('data-fr-gopen')); return; }
+      if (t.hasAttribute('data-fr-gleave')) {
+        if (!window.__frGroupLeaveArm || window.__frGroupLeaveArm !== t.getAttribute('data-fr-gleave')) {
+          window.__frGroupLeaveArm = t.getAttribute('data-fr-gleave');
+          setMsg('再点一次「退出」确认退出这个群', true);
+          setTimeout(function () { window.__frGroupLeaveArm = 0; }, 5000);
+          return;
+        }
+        window.__frGroupLeaveArm = 0;
+        try { var lg = await api('/api/groups/leave', 'POST', { groupId: Number(t.getAttribute('data-fr-gleave')) }); setMsg(lg.message || '已退出群聊'); await reload(); } catch (ex) { setMsg(ex.message, true); }
+        return;
+      }
+      if (t.id === 'fr-group-invite-btn') {
+        var gsel = $('#fr-group-invite');
+        var gs = gsel ? Number(gsel.value) : 0;
+        if (!gs || !state.chat || !state.chat.group) return;
+        try {
+          var ig = await api('/api/groups/invite', 'POST', { groupId: state.chat.id, serial: gs });
+          setMsg(ig.message || '已邀请');
+          await openGroup(state.chat.id);
+        } catch (ex) { setMsg(ex.message, true); }
+        return;
+      }
       if (t.hasAttribute('data-fr-open')) { openChat(Number(t.getAttribute('data-fr-open'))); return; }
       if (t.hasAttribute('data-fr-accept')) {
         try { var d1 = await api('/api/friends/accept', 'POST', { id: Number(t.getAttribute('data-fr-accept')) }); setMsg(d1.message || '已同意'); await reload(); } catch (ex) { setMsg(ex.message, true); }
@@ -598,6 +713,11 @@
       state.incoming = d.incoming || [];
       state.outgoing = d.outgoing || [];
       state.unread = Number(d.unread || 0);
+      try {
+        var gd2 = await api('/api/groups?_=' + Date.now(), 'GET');
+        state.groups = gd2.groups || [];
+        state.groupUnread = Number(gd2.unread || 0);
+      } catch (ge) {}
       // 不在聊天里且好友面板可见时刷新列表
       if (!state.chat) {
         var panel = $('#forum-friends-panel');
@@ -631,5 +751,13 @@
       renderList();
       setMsg('你们还不是好友（或者好友已被删除）', true);
     }
+  };
+  window.szFriendsOpenGroup = async function (groupId) {
+    groupId = Number(groupId) || 0;
+    if (!groupId) return;
+    if (!getAcc()) { renderList(); return; }
+    state.tab = 'groups';
+    await reload();
+    await openGroup(groupId);
   };
 })();

@@ -2868,3 +2868,25 @@ body.forum-viewer-open { overflow: hidden; }
 
 /* 启动页：Windows 原生（外置 Winlator/盖世） */
 .win-box { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--line); }
+
+/* 论坛：视频链接自动嵌入播放器 */
+.forum-embeds { margin-top: 8px; display: flex; flex-direction: column; gap: 8px; }
+.forum-embed { position: relative; width: 100%; max-width: 720px; aspect-ratio: 16 / 9; border-radius: 10px; overflow: hidden; background: #000; border: 1px solid var(--line); }
+.forum-embed iframe, .forum-embed video { width: 100%; height: 100%; display: block; border: 0; background: #000; object-fit: contain; }
+.forum-video-link { color: var(--accent, #69e6b3); word-break: break-all; }
+
+/* 工具箱：链接转视频 */
+.tl-box { display: flex; gap: 8px; margin: 10px 0 6px; flex-wrap: wrap; }
+.tl-box input { flex: 1 1 240px; min-width: 0; padding: 9px 11px; border-radius: 9px; border: 1px solid var(--line); background: var(--bg-soft); color: var(--text); font-size: 13px; font-family: inherit; outline: none; }
+.tl-result { margin-top: 10px; }
+.tl-result .forum-embed { max-width: 100%; }
+
+/* 好友群聊 */
+.fr-group-ava { width: 34px; height: 34px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; background: var(--bg-soft); border: 1px solid var(--line); font-size: 13px; color: var(--text); }
+.fr-group-new { border: 1px solid var(--line); border-radius: 10px; padding: 10px; margin: 8px 0; background: var(--bg-soft); }
+.fr-group-new-row { display: flex; gap: 8px; margin: 8px 0; }
+.fr-group-new-row input { flex: 1; min-width: 0; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--line); background: var(--bg); color: var(--text); font-family: inherit; }
+.fr-group-members { display: flex; flex-wrap: wrap; gap: 6px 12px; font-size: 12.5px; }
+.fr-gmember-opt { display: inline-flex; align-items: center; gap: 4px; }
+.fr-group-invite-row { display: flex; gap: 8px; align-items: center; padding: 6px 10px; border-bottom: 1px solid var(--line); }
+.fr-group-invite-row select { flex: 1; min-width: 0; padding: 6px 8px; border-radius: 8px; border: 1px solid var(--line); background: var(--bg-soft); color: var(--text); font-family: inherit; }
