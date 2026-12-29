@@ -81,7 +81,11 @@
   }
   function authorName(a) {
     if (!a) return '?';
-    return a.name || ('用户 #' + a.serial);
+    var nm = a.name || ('用户 #' + a.serial);
+    var extra = [];
+    if (a.serial) extra.push('#' + a.serial);
+    if (a.level) extra.push('Lv.' + a.level);
+    return nm + (extra.length ? ' · ' + extra.join(' ') : '');
   }
   function roleBadge(a) {
     if (!a || !ROLE_NAME[a.role]) return '';
@@ -89,8 +93,10 @@
   }
   function avatarHTML(a) {
     if (!a) return '';
-    if (a.avatar) return '<img class="forum-avatar" src="' + esc(a.avatar) + '" alt="">';
-    return '<span class="forum-avatar forum-avatar-empty">' + esc(String(authorName(a)).slice(0, 1).toUpperCase()) + '</span>';
+    var inner = a.avatar
+      ? '<img class="forum-avatar" src="' + esc(a.avatar) + '" alt="">'
+      : '<span class="forum-avatar forum-avatar-empty">' + esc(String(a.name || authorName(a)).slice(0, 1).toUpperCase()) + '</span>';
+    return '<span class="user-avatar-link" data-user-profile="' + esc(a.serial || '') + '">' + inner + '</span>';
   }
   /* 图片用按钮包起来，点开走站内看图器（不跳外链、不变大图撑破版面） */
   function mediaHTML(media) {
@@ -255,7 +261,7 @@
       thumbsHtml +
       '<div class="forum-card-meta">' + avatarHTML(p.author) + '<span class="forum-author">' + esc(authorName(p.author)) + roleBadge(p.author) + '</span>' +
       '<span class="forum-meta-dot">·</span><span>' + timeAgo(p.created_at) + '</span>' +
-      '<span class="forum-meta-dot">·</span><span>' + (p.reply_count || 0) + ' 回复</span><span class="forum-meta-dot">·</span><span>' + (p.views || 0) + ' 浏览</span></div>' +
+      '<span class="forum-meta-dot">·</span><span>' + (p.reply_count || 0) + ' 回复</span><span class="forum-meta-dot">·</span><span>♥ ' + (p.likes || 0) + '</span><span class="forum-meta-dot">·</span><span>' + (p.views || 0) + ' 浏览</span></div>' +
       '</button>';
   }
   function renderList() {
@@ -328,6 +334,7 @@
     h += '<div class="forum-card-meta">' + avatarHTML(p.author) + '<span class="forum-author">' + esc(authorName(p.author)) + roleBadge(p.author) + '</span><span class="forum-meta-dot">·</span><span>' + timeAgo(p.created_at) + '</span><span class="forum-meta-dot">·</span><span>' + (p.views || 0) + ' 浏览</span></div>';
     h += '<div class="forum-text">' + contentHTML(p.content) + '</div>' + mediaHTML(p.media);
     h += '<div class="forum-actions">';
+    h += '<button class="btn ghost forum-like-btn" type="button" data-flike="' + p.id + '">' + (p.liked ? '♥ 已赞' : '♡ 点赞') + ' ' + (p.likes || 0) + '</button>';
     if (state.loggedIn && !mine) h += '<button class="btn ghost" type="button" data-freport="post:' + p.id + '">举报</button>';
     if (mine || mod) h += '<button class="btn ghost" type="button" data-fdel="post:' + p.id + '">删除</button>';
     if (mod) {
@@ -976,6 +983,15 @@
         return;
       }
       if (t.hasAttribute('data-fopen')) { openDetail(Number(t.getAttribute('data-fopen'))); return; }
+      if (t.hasAttribute('data-flike')) {
+        if (!state.loggedIn) { setMsg('请先登录后再点赞', true); return; }
+        try {
+          var lr = await api('/api/forum/like', 'POST', { postId: Number(t.getAttribute('data-flike')) });
+          if (state.post) { state.post.liked = !!lr.liked; state.post.likes = Number(lr.likes || 0); }
+          renderDetail();
+        } catch (ex) { setMsg('点赞失败：' + ex.message, true); }
+        return;
+      }
       if (t.hasAttribute('data-freport')) {
         var p = t.getAttribute('data-freport').split(':');
         state.report = { type: p[0], id: Number(p[1]) };

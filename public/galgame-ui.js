@@ -2473,17 +2473,31 @@
     lsSetJson(galListStorageKey(), all);
   }
   function galVnInfo(vn, mainTitle) {
+    var dev = '';
+    try { if (vn.developers && vn.developers.length) dev = zhBrand(vn.developers[0].name || '') || vn.developers[0].name || ''; } catch (e) {}
     return {
       id: String(vn.id),
       title: vn.title || '',
       zh: mainTitle || vn.title || '',
       cover: vn.image && vn.image.url ? vn.image.url : '',
+      dev: dev,
     };
   }
   function galFmtDay(ts) {
     if (!ts) return '';
     var d = new Date(ts);
     return (d.getMonth() + 1) + '-' + (d.getDate() < 10 ? '0' : '') + d.getDate();
+  }
+  function galDateValue(ts) {
+    if (!ts) return '';
+    var d = new Date(Number(ts));
+    if (isNaN(d.getTime())) return '';
+    return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+  }
+  function galDateTs(v) {
+    if (!v) return 0;
+    var t = new Date(String(v) + 'T12:00:00').getTime();
+    return isNaN(t) ? 0 : t;
   }
   function galSetStatus(vn, mainTitle, status) {
     var all = galListAll();
@@ -2497,10 +2511,11 @@
     var info = galVnInfo(vn, mainTitle);
     var now = Date.now();
     var item = {
-      id: info.id, title: info.title, zh: info.zh, cover: info.cover,
+      id: info.id, title: info.title, zh: info.zh, cover: info.cover, dev: old.dev || info.dev || '',
       status: status, rating: old.rating || 0, note: old.note || '',
       startedAt: old.startedAt || 0, finishedAt: old.finishedAt || 0,
-      at: now,
+      addedAt: old.addedAt || old.at || now,
+      at: old.at || now, updatedAt: now,
     };
     if (status === 'playing' && !item.startedAt) item.startedAt = now;
     if (status === 'done' && !item.finishedAt) item.finishedAt = now;
@@ -2518,7 +2533,8 @@
       if (!old) return;
     }
     old.rating = (old.rating === n) ? 0 : n;   // 再点一次同一颗星取消
-    old.at = Date.now();
+    old.addedAt = old.addedAt || old.at || Date.now();
+    old.updatedAt = Date.now();
     galListSave(all);
   }
   function galSetNote(vn, mainTitle, note) {
@@ -2531,7 +2547,8 @@
       if (!old) return;
     }
     old.note = String(note || '').replace(/\s+/g, ' ').trim().slice(0, 100);
-    old.at = Date.now();
+    old.addedAt = old.addedAt || old.at || Date.now();
+    old.updatedAt = Date.now();
     galListSave(all);
   }
   function renderMyListBtns(vn, mainTitle) {
@@ -2546,8 +2563,10 @@
         }).join(' ') +
         (st ? ' <button class="btn ghost gal-list-btn" type="button" data-galstatus="">移除</button>' : '') +
         '</div>' +
-        (it && (it.startedAt || it.finishedAt)
-          ? '<p class="hint gal-note-meta">' + [it.startedAt ? '开始 ' + galFmtDay(it.startedAt) : '', it.finishedAt ? '玩过 ' + galFmtDay(it.finishedAt) : ''].filter(Boolean).join(' · ') + '</p>'
+        (it
+          ? '<div class="gal-date-row"><label>开始时间 <input type="date" data-galdate="startedAt" value="' + esc(galDateValue(it.startedAt)) + '"></label>' +
+            '<label>玩过时间 <input type="date" data-galdate="finishedAt" value="' + esc(galDateValue(it.finishedAt)) + '"></label>' +
+            '<span class="hint">不改就用默认（加入时自动记录）</span></div>'
           : '') +
         '<p class="hint">评分和通关感想在下面「评分与通关感想」里写，所有人可见。</p>';
       box.innerHTML = html;
@@ -2556,6 +2575,19 @@
           galSetStatus(vn, mainTitle, b.getAttribute('data-galstatus'));
           paint();
           setStatus(b.getAttribute('data-galstatus') ? '已加入我的清单：' + GAL_STATUS_LABEL[b.getAttribute('data-galstatus')] : '已从我的清单移除');
+        });
+      });
+      Array.prototype.forEach.call(box.querySelectorAll('[data-galdate]'), function (inp) {
+        inp.addEventListener('change', function () {
+          var all = galListAll();
+          var id = String(vn.id);
+          var cur = all[id];
+          if (!cur) return;
+          cur[inp.getAttribute('data-galdate')] = galDateTs(inp.value);
+          cur.addedAt = cur.addedAt || cur.at || Date.now();
+          cur.updatedAt = Date.now();
+          galListSave(all);
+          setStatus('时间已保存');
         });
       });
     }
@@ -2571,7 +2603,9 @@
         return '<button class="gal-star" type="button" data-greview-rate="' + n + '" aria-label="' + n + '星">★</button>';
       }).join('') + '</div>' +
       '<div class="gal-note-row"><input class="gal-note-input" id="gal-review-note" type="text" maxlength="500" placeholder="写通关感想（最多 500 字，所有人可见）">' +
-      '<button class="btn ghost gal-note-btn" type="button" id="gal-review-save">发布</button></div>' +
+      '<label class="gal-anon"><input type="checkbox" id="gal-review-anon"> 匿名发送</label>' +
+      '<button class="btn ghost gal-note-btn" type="button" id="gal-review-save">发布</button>' +
+      '<button class="btn ghost gal-note-btn" type="button" id="gal-review-withdraw" hidden>撤回重发</button></div>' +
       '<p class="hint" id="gal-review-msg"></p></div>' +
       '<div id="gal-review-list" class="gal-review-list"><p class="hint">读取中…</p></div>' +
       '</div>';
@@ -2580,7 +2614,7 @@
     var box = document.getElementById('gal-review-box');
     if (!box) return;
     var vnId = String(vn.id);
-    var stateRv = { rating: 0, note: '', loaded: false };
+    var stateRv = { rating: 0, note: '', loaded: false, anon: false };
     function acc() {
       try { var a = JSON.parse(localStorage.getItem('steam-lows.account') || 'null'); return a && a.token ? a : null; } catch (e) { return null; }
     }
@@ -2590,16 +2624,19 @@
       var noteEl = document.getElementById('gal-review-note');
       var note = extra && extra.note != null ? extra.note : (noteEl ? noteEl.value.trim() : '');
       var rating = extra && extra.rating != null ? extra.rating : stateRv.rating;
+      var anonEl = document.getElementById('gal-review-anon');
+      var anon = anonEl ? !!anonEl.checked : !!stateRv.anon;
       var msg = document.getElementById('gal-review-msg');
       try {
-        if (msg) { msg.textContent = '发布中…'; msg.className = 'hint'; }
+        if (msg) { msg.textContent = (extra && extra.withdraw) ? '撤回中…' : '发布中…'; msg.className = 'hint'; }
         var r = await fetch(RELAY_BASE + '/api/gal/reviews', {
           method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + a.token },
-          body: JSON.stringify({ vnId: vnId, rating: rating, note: note }),
+          body: JSON.stringify(extra && extra.withdraw ? { vnId: vnId, withdraw: true } : { vnId: vnId, rating: rating, note: note, anon: anon }),
         });
         var d = await r.json().catch(function () { return null; });
         if (!r.ok || !d || d.error) throw new Error((d && d.error) || ('HTTP ' + r.status));
         if (msg) { msg.textContent = d.message || '已保存'; msg.className = 'hint'; }
+        if (extra && extra.withdraw) { stateRv.rating = 0; if (noteEl) { noteEl.value = ''; delete noteEl.dataset.edited; } }
         load();
       } catch (e) {
         if (msg) { msg.textContent = '发布失败：' + e.message; msg.className = 'hint warn'; }
@@ -2623,10 +2660,15 @@
           if (avg) avg.textContent = (d.ratedCount ? '平均 ' + d.avg + ' 星 · ' + d.ratedCount + ' 人评分' : '还没有人评分') + (d.total ? ' · ' + d.total + ' 条感想' : '');
           if (d.mine) {
             stateRv.rating = Number(d.mine.rating || 0);
+            stateRv.anon = !!d.mine.anon;
             var ne = document.getElementById('gal-review-note');
             if (ne && !ne.dataset.edited) ne.value = d.mine.note || '';
+            var an = document.getElementById('gal-review-anon');
+            if (an) an.checked = !!d.mine.anon;
             paintStars(stateRv.rating);
-          } else { stateRv.rating = 0; paintStars(0); }
+            var wb = document.getElementById('gal-review-withdraw');
+            if (wb) wb.hidden = false;
+          } else { stateRv.rating = 0; stateRv.anon = false; paintStars(0); var wb2 = document.getElementById('gal-review-withdraw'); if (wb2) wb2.hidden = true; }
           var mineBox = document.getElementById('gal-review-mine');
           if (mineBox && !acc()) mineBox.classList.add('gal-review-nologin');
           if (!d.items || !d.items.length) {
@@ -2634,11 +2676,12 @@
             return;
           }
           if (list) list.innerHTML = d.items.map(function (x) {
-            var av = x.avatar ? '<img src="' + esc(x.avatar) + '" alt="">' : '';
+            var av = x.avatar ? '<img src="' + esc(x.avatar) + '" alt="" data-user-profile="' + esc(x.serial || '') + '">' : '';
             var stars = x.rating ? '★'.repeat(x.rating) + '☆'.repeat(5 - x.rating) : '未评分';
+            var nm = x.anonymous ? '匿名' : (x.name || ('用户 #' + x.serial));
             return '<div class="gal-review-item"><div class="gal-review-user">' + av +
-              '<b>' + esc(x.name || ('用户 #' + x.serial)) + '</b>' +
-              '<span class="fr-lv">Lv.' + (x.level || 1) + ' ' + esc(x.levelName || '') + '</span>' +
+              '<b>' + esc(nm) + '</b>' +
+              (x.anonymous ? '' : '<span class="fr-lv">#' + esc(x.serial) + ' · Lv.' + (x.level || 1) + ' ' + esc(x.levelName || '') + '</span>') +
               '<span class="gal-review-stars">' + stars + '</span>' +
               '<span class="hint">' + galFmtDay(x.at) + '</span></div>' +
               (x.note ? '<p class="gal-review-note">' + esc(x.note) + '</p>' : '') + '</div>';
@@ -2660,15 +2703,27 @@
     });
     var noteEl = document.getElementById('gal-review-note');
     if (noteEl) noteEl.addEventListener('input', function () { noteEl.dataset.edited = '1'; });
+    var anonEl = document.getElementById('gal-review-anon');
+    if (anonEl) anonEl.addEventListener('change', function () { stateRv.anon = !!anonEl.checked; });
     var btn = document.getElementById('gal-review-save');
     if (btn) btn.addEventListener('click', function () { saveReview({}); });
+    var wb = document.getElementById('gal-review-withdraw');
+    if (wb) wb.addEventListener('click', function () { saveReview({ withdraw: true }); });
     load();
   }
   var myListFilter = 'all';
+  var myListSort = 'join';
   function renderMyListPanel() {
     if (!brandPanel) return;
     var all = galListAll();
-    var allIds = Object.keys(all).sort(function (a, b) { return (all[b].at || 0) - (all[a].at || 0); });
+    var allIds = Object.keys(all).sort(function (a, b) {
+      var x = all[a] || {}, y = all[b] || {};
+      if (myListSort === 'brand') {
+        var da = String(x.dev || ''), db = String(y.dev || '');
+        if (da !== db) return da.localeCompare(db, 'zh');
+      }
+      return (x.addedAt || x.at || 0) - (y.addedAt || y.at || 0);
+    });
     if (!allIds.length) {
       brandPanel.innerHTML = '<div class="gal-brand-group"><b>我的清单</b><p class="hint">清单还是空的。打开一部作品，点「想玩 / 在玩 / 玩过」就会出现在这里。</p></div>';
       return;
@@ -2679,20 +2734,25 @@
     var tabs = [['all', '全部', allIds.length], ['want', '想玩', cnt.want], ['playing', '在玩', cnt.playing], ['done', '玩过', cnt.done]].map(function (x) {
       return '<button class="btn ' + (myListFilter === x[0] ? 'primary' : 'ghost') + '" type="button" data-mylist-filter="' + x[0] + '">' + x[1] + ' ' + x[2] + '</button>';
     }).join(' ');
+    var sortBar = '<div class="gal-mylist-tabs"><span class="hint">排序：</span>' +
+      '<button class="btn ' + (myListSort === 'join' ? 'primary' : 'ghost') + '" type="button" data-mylist-sort="join">加入顺序（序号）</button>' +
+      '<button class="btn ' + (myListSort === 'brand' ? 'primary' : 'ghost') + '" type="button" data-mylist-sort="brand">按会社</button></div>';
     var html = '<div class="gal-brand-group"><b>我的清单 <small class="hint">' + allIds.length + ' 部（想玩 ' + cnt.want + ' · 在玩 ' + cnt.playing + ' · 玩过 ' + cnt.done + '）</small></b>' +
-      '<div class="gal-mylist-tabs">' + tabs + '</div>';
+      '<div class="gal-mylist-tabs">' + tabs + '</div>' + sortBar;
     if (!ids.length) {
       html += '<p class="hint">这个分类下还没有作品。</p>';
     } else {
       html += '<div class="gal-mylist">';
-      ids.forEach(function (id) {
+      ids.forEach(function (id, idx) {
         var it = all[id] || {};
         var cover = it.cover ? esc(imgProxy(it.cover)) : '';
         var label = GAL_STATUS_LABEL[it.status] || '';
         var meta = [];
+        if (it.dev) meta.push(it.dev);
         if (label) meta.push(label);
         if (it.status === 'done' && it.finishedAt) meta.push(galFmtDay(it.finishedAt) + ' 玩过');
         html += '<button class="gal-mylist-item" type="button" data-mylist-id="' + esc(id) + '">' +
+          '<span class="gal-mylist-seq">#' + (idx + 1) + '</span>' +
           (cover ? '<img decoding="async" loading="lazy" src="' + cover + '" alt="">' : '<span class="gal-mylist-noimg">?</span>') +
           '<span class="gal-mylist-body"><b>' + esc(it.zh || it.title || id) + '</b>' +
           (it.title && it.title !== it.zh ? '<small>' + esc(it.title) + '</small>' : '') +
@@ -2703,6 +2763,12 @@
     }
     html += '</div>';
     brandPanel.innerHTML = html;
+    Array.prototype.forEach.call(brandPanel.querySelectorAll('[data-mylist-sort]'), function (b) {
+      b.addEventListener('click', function () {
+        myListSort = b.getAttribute('data-mylist-sort') || 'join';
+        renderMyListPanel();
+      });
+    });
     Array.prototype.forEach.call(brandPanel.querySelectorAll('[data-mylist-filter]'), function (b) {
       b.addEventListener('click', function () {
         myListFilter = b.getAttribute('data-mylist-filter') || 'all';

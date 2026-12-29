@@ -85,14 +85,23 @@
       fr.readAsDataURL(file);
     });
   }
-  function displayName(u) { return (u && (u.name || ('用户 #' + u.serial))) || '?'; }
+  function displayName(u) {
+    if (!u) return '?';
+    var nm = u.name || ('用户 #' + u.serial);
+    var ex = [];
+    if (u.serial) ex.push('#' + u.serial);
+    if (u.level) ex.push('Lv.' + u.level);
+    return nm + (ex.length ? ' · ' + ex.join(' ') : '');
+  }
   function levelLabel(u) {
     if (!u) return '';
     return 'Lv.' + (u.level || 1) + ' ' + (u.levelName || '线头');
   }
   function avatarHTML(u) {
-    if (u && u.avatar) return '<img src="' + esc(u.avatar) + '" alt="">';
-    return '<span class="fr-ava">' + esc(String(displayName(u)).slice(0, 1).toUpperCase()) + '</span>';
+    var inner = (u && u.avatar)
+      ? '<img src="' + esc(u.avatar) + '" alt="">'
+      : '<span class="fr-ava">' + esc(String((u && u.name) || displayName(u)).slice(0, 1).toUpperCase()) + '</span>';
+    return '<span class="user-avatar-link" data-user-profile="' + esc((u && u.serial) || '') + '">' + inner + '</span>';
   }
   function itemHTML(u, kind) {
     var acts = '';
@@ -203,14 +212,15 @@
     var myName = (acc && acc.user && acc.user.name) || '我';
     var myAv = acc && acc.user && acc.user.avatar;
     var otherName = state.chat && state.chat.group
-      ? ((m.sender && (m.sender.name || ('用户 #' + m.sender.serial))) || '群友')
+      ? (m.sender ? displayName(m.sender) : '群友')
       : (state.chat ? displayName(state.chat) : '好友');
     var otherAv = state.chat && state.chat.group ? (m.sender && m.sender.avatar) : (state.chat && state.chat.avatar);
     var name = m.mine ? myName : otherName;
     var av = m.mine ? myAv : otherAv;
     var avHtml = av ? '<img src="' + esc(av) + '" alt="">' : '<span class="fr-ava">' + esc(String(name).slice(0, 1).toUpperCase()) + '</span>';
+    var avSerial = m.mine ? (acc && acc.user && acc.user.serial) : ((m.sender && m.sender.serial) || (state.chat && state.chat.serial) || '');
     return '<div class="fr-msg-row' + (m.mine ? ' me' : '') + '">' +
-      '<span class="fr-msg-ava">' + avHtml + '</span>' +
+      '<span class="fr-msg-ava"><span class="user-avatar-link" data-user-profile="' + esc(avSerial) + '">' + avHtml + '</span></span>' +
       '<div class="fr-msg-col"><div class="fr-msg-name">' + esc(name) + '</div>' +
       '<div class="fr-bubble">' + (m.content ? esc(m.content).replace(/\n/g, '<br>') : '') + msgMediaHTML(m.media) +
       '<div class="fr-msg-time">' + esc(timeAgo(m.at)) + '</div></div></div></div>';
@@ -369,6 +379,31 @@
     } catch (e) {
       if (/请先登录|401/.test(e.message || '')) renderList();
       else setMsg('读取好友失败：' + e.message, true);
+    }
+  }
+  async function searchFriend() {
+    var inp = $('#fr-add-serial');
+    var serial = Number((inp && inp.value || '').replace(/\D/g, ''));
+    var out = $('#fr-search-result');
+    if (!serial) { setMsg('填对方编号（数字）', true); return; }
+    if (out) out.innerHTML = '<p class="hint">搜索中…</p>';
+    try {
+      var d = await api('/api/friends/search?serial=' + serial + '&_=' + Date.now(), 'GET');
+      var u = d.user;
+      if (!u) throw new Error('没有这个用户');
+      var act = '';
+      if (d.status === 'friend') act = '<button class="btn ghost" type="button" data-fr-open="' + u.serial + '">已是好友 · 私聊</button>';
+      else if (d.status === 'outgoing') act = '<span class="hint">已申请，等待对方同意</span>';
+      else if (d.status === 'incoming') act = '<button class="btn primary" type="button" data-fr-incoming="' + u.serial + '">对方已申请 · 同意</button>';
+      else act = '<button class="btn primary" type="button" data-fr-adduser="' + u.serial + '">加好友</button>';
+      if (out) out.innerHTML = '<div class="fr-item fr-search-item">' +
+        '<span class="fr-item-ava">' + avatarHTML(u) + '</span>' +
+        '<div class="fr-item-main"><div class="fr-item-name">' + esc(displayName(u)) + '<span class="fr-lv">' + esc(levelLabel(u)) + '</span></div>' +
+        '<div class="fr-item-sub">编号 #' + esc(u.serial) + '</div></div>' + act + '</div>';
+      setMsg('');
+    } catch (e) {
+      if (out) out.innerHTML = '';
+      setMsg(e.message || '没有这个用户', true);
     }
   }
   async function openChat(serial) {
@@ -575,18 +610,27 @@
         if (state.chat && state.chat.files) { state.chat.files.splice(Number(t.getAttribute('data-fr-rmfile')), 1); renderPreview(); }
         return;
       }
-      if (t.id === 'fr-add-btn') {
-        var inp = $('#fr-add-serial');
-        var serial = Number((inp && inp.value || '').replace(/\D/g, ''));
-        if (!serial) { setMsg('填对方编号（数字）', true); return; }
+      if (t.id === 'fr-add-btn') { searchFriend(); return; }
+      if (t.hasAttribute('data-fr-adduser')) {
+        var addSerial = Number(t.getAttribute('data-fr-adduser'));
         t.disabled = true;
         try {
-          var d = await api('/api/friends/request', 'POST', { serial: serial });
-          setMsg(d.message || '已发送申请');
-          if (inp) inp.value = '';
+          var ad = await api('/api/friends/request', 'POST', { serial: addSerial });
+          setMsg(ad.message || '好友申请已发送');
+          var outEl = $('#fr-search-result');
+          if (outEl) outEl.innerHTML = '';
           await reload();
         } catch (ex) { setMsg(ex.message, true); }
         finally { t.disabled = false; }
+        return;
+      }
+      if (t.hasAttribute('data-fr-incoming')) {
+        try {
+          var ai = await api('/api/friends/accept', 'POST', { serial: Number(t.getAttribute('data-fr-incoming')) });
+          setMsg(ai.message || '已同意');
+          var outEl2 = $('#fr-search-result'); if (outEl2) outEl2.innerHTML = '';
+          await reload();
+        } catch (ex) { setMsg(ex.message, true); }
         return;
       }
       if (t.hasAttribute('data-fr-tab')) {

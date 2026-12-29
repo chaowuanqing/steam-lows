@@ -43,7 +43,7 @@
   } catch (e) {}
 })();
 </script>
-<link rel="stylesheet" href="/style.css?v=55">
+<link rel="stylesheet" href="/style.css?v=56">
 <script>
 /* 最早加载：把 JS 报错记下来，自检面板能直接看到（排查白屏/点了没反应用） */
 (function () {
@@ -78,7 +78,7 @@
     <p class="splash-sub">本软件由 <b>朝武安晴</b> 与 <b>丛鱼AI</b> 制作</p>
     <p class="splash-warn">切勿用于商务</p>
     <p class="splash-qq">有问题请加 QQ 群 <b>913371373</b> 询问</p>
-    <p class="splash-ver">v1.03.00</p>
+    <p class="splash-ver">v1.03.03</p>
     <div class="splash-bar"><i></i></div>
   </div>
   <p class="splash-skip">点击任意处继续</p>
@@ -91,7 +91,7 @@
         <img src="/icons/icon-192.png?v=2" alt="穗织工坊" width="42" height="42">
       </span>
       <div class="brand-text">
-        <h1>穗织工坊<small class="ver">v1.03.00</small></h1>
+        <h1>穗织工坊<small class="ver">v1.03.03</small></h1>
         <p id="subtitle">正在读取档案…</p>
       </div>
     </div>
@@ -402,11 +402,12 @@
     <div id="forum-friends-panel" hidden>
       <div class="me-card" id="friends-card">
         <h3>好友 <span class="hint" id="fr-unread"></span></h3>
-        <p class="hint">通过编号申请好友（编号在「我的 → 账号」里，例如 #721）；成为好友后可以私聊。</p>
+        <p class="hint">先输入对方编号搜索，搜到人后再选择是否添加好友（编号在「我的 → 账号」里，例如 #721）；成为好友后可以私聊。</p>
         <div class="fr-add-row">
           <input id="fr-add-serial" type="text" inputmode="numeric" maxlength="9" placeholder="对方编号，例如 721" autocomplete="off">
-          <button class="btn primary" id="fr-add-btn" type="button">申请好友</button>
+          <button class="btn primary" id="fr-add-btn" type="button">搜索用户</button>
         </div>
+        <div id="fr-search-result"></div>
         <p class="hint" id="fr-msg"></p>
         <div id="fr-body"><p class="hint">登录后可以使用好友功能。</p></div>
       </div>
@@ -519,6 +520,15 @@
             <button class="btn primary" id="acc-card-save2" type="button">生成并保存账号密码图片</button>
           </div>
           <p class="hint" id="acc-card-msg"></p>
+        </div>
+        <h4 class="settings-h4">主页展示（别人点你头像能看到的内容）</h4>
+        <div class="acc-show-box">
+          <label class="me-toggle"><input type="checkbox" id="acc-show-posts"><span>最近发过的帖子</span></label>
+          <label class="me-toggle"><input type="checkbox" id="acc-show-likes"><span>点赞的帖子</span></label>
+          <label class="me-toggle"><input type="checkbox" id="acc-show-comments"><span>评论的帖子</span></label>
+          <label class="me-toggle"><input type="checkbox" id="acc-show-works"><span>作品清单</span></label>
+          <button class="btn ghost" id="acc-save-show" type="button">保存展示设置</button>
+          <p class="hint" id="acc-show-msg"></p>
         </div>
         <h4 class="settings-h4">云同步（作品清单 / 星标 / 更新开关）</h4>
         <div class="settings-actions">
@@ -719,7 +729,7 @@
   <p class="muted"><span id="data-freshness">数据更新于 –</span></p>
   <p class="muted" id="foot-lan"></p>
   <img id="foot-qr" hidden alt="手机访问二维码" style="width:140px;height:140px;border-radius:10px;margin:10px 0 0;background:#fff;padding:6px">
-  <p class="muted">穗织工坊 <b>v1.03.00</b> · 手机与电脑同一个 WiFi 时，用上面这个局域网地址访问即可；可「添加到主屏幕」。</p>
+  <p class="muted">穗织工坊 <b>v1.03.03</b> · 手机与电脑同一个 WiFi 时，用上面这个局域网地址访问即可；可「添加到主屏幕」。</p>
 </footer>
 
 
@@ -737,17 +747,18 @@
 <script src="/query.js?v=2"></script>
 <script src="/app.js?v=32"></script>
 <script src="/translate-ui.js?v=1"></script>
-<script src="/galgame-ui.js?v=21"></script>
+<script src="/galgame-ui.js?v=22"></script>
 <script src="/selftest.js?v=2"></script>
   <script src="/report-ui.js?v=6"></script>
   <script src="/file-ui.js?v=7"></script>
   <script src="/video-embed.js?v=1"></script>
   <script src="/launch-ui.js?v=12"></script>
   <script src="/dl-ui.js?v=16"></script>
-<script src="/forum-ui.js?v=13"></script>
+<script src="/forum-ui.js?v=14"></script>
 <script src="/notify-ui.js?v=7"></script>
-<script src="/friends-ui.js?v=10"></script>
-<script src="/account-ui.js?v=9"></script>
+<script src="/friends-ui.js?v=11"></script>
+  <script src="/user-profile.js?v=1"></script>
+<script src="/account-ui.js?v=10"></script>
 <script src="/update-check.js?v=2"></script>
 </body>
 </html>

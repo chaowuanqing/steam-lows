@@ -5,6 +5,7 @@ CREATE TABLE IF NOT EXISTS gal_reviews (
   vn_id TEXT NOT NULL,
   rating INTEGER NOT NULL DEFAULT 0,
   note TEXT NOT NULL DEFAULT '',
+  anon INTEGER NOT NULL DEFAULT 0,
   created_at INTEGER NOT NULL,
   updated_at INTEGER NOT NULL,
   UNIQUE(user_id, vn_id)

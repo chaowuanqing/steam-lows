@@ -302,6 +302,11 @@
       am.textContent = u.avatarPending ? '新头像审核中，通过后显示（点「移除头像」可撤回）' : 'jpg / png，选完可以自己裁剪；新头像要审核通过才显示';
       am.className = 'hint';
     }
+    var sh = u.show || { posts: true, likes: true, comments: true, works: true };
+    var sp = $('#acc-show-posts'); if (sp) sp.checked = sh.posts !== false;
+    var sl = $('#acc-show-likes'); if (sl) sl.checked = sh.likes !== false;
+    var sc = $('#acc-show-comments'); if (sc) sc.checked = sh.comments !== false;
+    var sw = $('#acc-show-works'); if (sw) sw.checked = sh.works !== false;
   }
 
   // 打开「我的」页时重新拉一次 /api/me：管理员通过/驳回昵称头像后不用重启 App 也能看到
@@ -875,9 +880,31 @@
     });
   }
 
+  function bindShow() {
+    var btn = $('#acc-save-show');
+    if (!btn) return;
+    btn.addEventListener('click', async function () {
+      btn.disabled = true;
+      try {
+        var d = await api('/api/profile/privacy', 'PUT', {
+          posts: !!($('#acc-show-posts') || {}).checked,
+          likes: !!($('#acc-show-likes') || {}).checked,
+          comments: !!($('#acc-show-comments') || {}).checked,
+          works: !!($('#acc-show-works') || {}).checked,
+        });
+        var a = getAcc();
+        if (a && a.user) { a.user.show = d.show || a.user.show; setAcc(a); }
+        setMsg('#acc-show-msg', d.message || '主页展示设置已保存');
+        render();
+      } catch (e) { setMsg('#acc-show-msg', e.message, true); }
+      finally { btn.disabled = false; }
+    });
+  }
+
   function init() {
     initThemeUi();
     bind();
+    bindShow();
     render();
     renderMePlays();
     if (getAcc()) refreshUser();
