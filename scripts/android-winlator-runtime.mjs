@@ -49,6 +49,22 @@ for (const need of ['java/com/winlator', 'res', 'cpp', 'assets']) {
 // ---------- 1. Winlator Java 源码放 app 模块（和宿主同 dex） ----------
 fs.rmSync(path.join(MAIN, 'java', 'com', 'winlator'), { recursive: true, force: true });
 copyDir(path.join(SRCROOT, 'java/com/winlator'), path.join(MAIN, 'java/com/winlator'));
+// ---------- 1.1 ProcessHelper 执行失败要留日志（原来 catch 静默，失败时界面只会一直转圈） ----------
+{
+  const phPath = path.join(MAIN, 'java', 'com', 'winlator', 'core', 'ProcessHelper.java');
+  if (fs.existsSync(phPath)) {
+    let ph = fs.readFileSync(phPath, 'utf8');
+    if (ph.includes('catch (Exception e) {}') && !ph.includes('WinlatorExec')) {
+      ph = ph.replace('catch (Exception e) {}',
+        'catch (Exception e) { android.util.Log.e("WinlatorExec", "process start failed: " + command, e); }');
+      fs.writeFileSync(phPath, ph);
+      console.log('[winlator] ProcessHelper: 执行失败会写 logcat(WinlatorExec)');
+    } else if (!ph.includes('WinlatorExec')) {
+      console.warn('[winlator] ProcessHelper 的 catch 片段没匹配到，跳过');
+    }
+  }
+}
+
 
 // ---------- 2. 原生 cpp / jniLibs / assets ----------
 fs.rmSync(path.join(MAIN, 'cpp'), { recursive: true, force: true });
