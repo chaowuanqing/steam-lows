@@ -12,6 +12,8 @@ const ROOT = path.resolve(__dirname, '..');
 const ANDROID = path.join(ROOT, 'android');
 const APP = path.join(ANDROID, 'app');
 const MAIN = path.join(APP, 'src', 'main');
+const APP_ID = JSON.parse(fs.readFileSync(path.join(ROOT, 'capacitor.config.json'), 'utf8')).appId;
+const WIN_ID = 'com.winlator';
 const COMMIT = 'b09be5fa91805c195da25084e532b66622c232e0';
 const URL = `https://codeload.github.com/wowmancode/vst-bridge-android/tar.gz/${COMMIT}`;
 const SRCROOT = `/tmp/vst-bridge-android-${COMMIT}/app/src/main`;
@@ -83,6 +85,46 @@ function mergeDir(src, dst) {
   }
 }
 mergeDir(path.join(SRCROOT, 'assets'), path.join(MAIN, 'assets'));
+// ---------- 2.5 Winlator 运行时里的 /data/data/com.winlator 换成我们的包名（必须等长，逐字节原地替换） ----------
+if (APP_ID.length !== WIN_ID.length) {
+  throw new Error('[winlator] applicationId 必须与 com.winlator 等长（12 字符），当前=' + APP_ID);
+}
+if (APP_ID !== WIN_ID) {
+  const patchPy = [
+    'import os,sys',
+    'root,old,new=sys.argv[1],sys.argv[2].encode(),sys.argv[3].encode()',
+    'assert len(old)==len(new)',
+    'n=0',
+    'for dp,dn,fn in os.walk(root):',
+    '    for f in fn:',
+    '        p=os.path.join(dp,f)',
+    '        if os.path.islink(p) or not os.path.isfile(p): continue',
+    '        try:',
+    '            d=open(p,"rb").read()',
+    '        except Exception:',
+    '            continue',
+    '        if old in d:',
+    '            n+=d.count(old)',
+    '            open(p,"r+b").write(d.replace(old,new))',
+    'print("replaced",n)',
+  ].join('\n');
+  const patchArchive = (rel) => {
+    const file = path.join(MAIN, 'assets', rel);
+    if (!fs.existsSync(file)) { console.log('[winlator] 跳过不存在的', rel); return; }
+    const tmp = fs.mkdtempSync('/tmp/szwin-');
+    sh('tar', ['--zstd', '-xf', file, '-C', tmp]);
+    const out = execFileSync('python3', ['-c', patchPy, tmp, WIN_ID, APP_ID], { encoding: 'utf8' });
+    console.log('[winlator] 路径替换', rel, out.trim());
+    const tmpFile = file + '.new';
+    sh('tar', ['--zstd', '-cf', tmpFile, '-C', tmp, '.']);
+    fs.renameSync(tmpFile, file);
+    fs.rmSync(tmp, { recursive: true, force: true });
+  };
+  patchArchive('rootfs.tzst');
+  patchArchive('rootfs_patches.tzst');
+  patchArchive('box64/box64-0.4.0.tzst');
+}
+
 
 // ---------- 3. 资源：只并入 Winlator 的（跳过 vst-bridge 自己的主题/颜色/图标/FileProvider） ----------
 const RES = path.join(SRCROOT, 'res');
@@ -166,6 +208,7 @@ if (fs.existsSync(vars)) {
   let v = fs.readFileSync(vars, 'utf8');
   v = v.replace(/minSdkVersion\s*=\s*\d+/, 'minSdkVersion = 26');
   v = v.replace(/compileSdkVersion\s*=\s*\d+/, 'compileSdkVersion = 35');
+  v = v.replace(/targetSdkVersion\s*=\s*\d+/, 'targetSdkVersion = 28');
   fs.writeFileSync(vars, v);
 }
 
@@ -178,7 +221,7 @@ if (fs.existsSync(props)) {
 
 const manifestPath = path.join(MAIN, 'AndroidManifest.xml');
 let m = fs.readFileSync(manifestPath, 'utf8');
-m = m.replace(/android:name="\.MainActivity"/g, 'android:name="com.chaowuanqing.suizhi.MainActivity"');
+m = m.replace(/android:name="\.MainActivity"/g, 'android:name="' + APP_ID + '.MainActivity"');
 if (!m.includes('com.winlator.MainActivity')) {
   const activities = `
         <activity

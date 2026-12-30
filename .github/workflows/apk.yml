@@ -128,7 +128,9 @@ jobs:
         run: node scripts/android-ons-engine.mjs
 
       - name: 接入内置 Winlator 运行时（Wine / Box64 / XServer / rootfs）
-        run: node scripts/android-winlator-runtime.mjs
+        run: |
+          command -v zstd >/dev/null || (sudo apt-get update -qq && sudo apt-get install -y -qq zstd)
+          node scripts/android-winlator-runtime.mjs
 
       - name: 打包 debug APK
         run: |

@@ -65,7 +65,7 @@ if (!m.includes('org.tvp.kirikiri2.KR2Activity')) {
             android:label="@string/app_name"
             android:process=":kirikiri2"
             android:screenOrientation="sensorLandscape"
-            android:taskAffinity="com.chaowuanqing.suizhi.kirikiri"
+            android:taskAffinity="suizhi.works.kirikiri"
             android:theme="@android:style/Theme.NoTitleBar.Fullscreen"
             android:windowSoftInputMode="adjustPan" />
 `;
