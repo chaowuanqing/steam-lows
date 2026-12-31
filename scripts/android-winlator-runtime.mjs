@@ -161,9 +161,16 @@ if (APP_ID !== WIN_ID) {
     fs.renameSync(tmpFile, file);
     fs.rmSync(tmp, { recursive: true, force: true });
   };
-  patchArchive('rootfs.tzst');
-  patchArchive('rootfs_patches.tzst');
-  patchArchive('box64/box64-0.4.0.tzst');
+  const walkTz = (dir) => {
+    let out = [];
+    for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+      const p = path.join(dir, e.name);
+      if (e.isDirectory()) out = out.concat(walkTz(p));
+      else if (e.name.endsWith('.tzst')) out.push(p);
+    }
+    return out;
+  };
+  for (const f of walkTz(path.join(MAIN, 'assets'))) patchArchive(path.relative(path.join(MAIN, 'assets'), f));
 }
 
 
