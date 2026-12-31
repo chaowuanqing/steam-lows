@@ -139,6 +139,14 @@ if (APP_ID !== WIN_ID) {
     '        if old in d:',
     '            n+=d.count(old)',
     '            open(p,"r+b").write(d.replace(old,new))',
+    'import shutil',
+    'loc=os.path.join(root,"usr/lib/locale")',
+    'src=os.path.join(loc,"en_US.utf8")',
+    'if os.path.isdir(src):',
+    '    for ln in ["zh_CN.utf8","ja_JP.utf8","ko_KR.utf8"]:',
+    '        dd=os.path.join(loc,ln)',
+    '        if not os.path.exists(dd): shutil.copytree(src,dd)',
+    '    print("locale aliases added")',
     'print("replaced",n)',
   ].join('\n');
   const patchArchive = (rel) => {
