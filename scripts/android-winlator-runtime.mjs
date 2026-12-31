@@ -133,6 +133,27 @@ function mergeDir(src, dst) {
   }
 }
 mergeDir(path.join(SRCROOT, 'assets'), path.join(MAIN, 'assets'));
+// ---------- 1.6 gladiorenderer：GL_FRONT 渲染（ddraw Blt→主表面）时把 front buffer 推到窗口 ----------
+{
+  const GD = path.join(MAIN, 'cpp', 'gladiorenderer');
+  const patchFile = (rel, pairs) => {
+    const p = path.join(GD, rel);
+    if (!fs.existsSync(p)) { console.warn('[gladio] 缺文件', rel); return; }
+    let s = fs.readFileSync(p, 'utf8');
+    for (const [oldS, newS] of pairs) {
+      if (s.includes(oldS)) s = s.replace(oldS, newS);
+      else console.warn('[gladio] 片段没匹配', rel, oldS.slice(0, 40));
+    }
+    fs.writeFileSync(p, s);
+  };
+  patchFile("include/gl_renderer.h", [["    bool swapBuffers;\n", "    bool swapBuffers;\n    bool frontBufferRendering;\n"]]);
+  patchFile("include/gl_context.h", [["    GLuint savedDSATarget;\n    GLuint savedDSAId;\n} GLContext;", "    int currentWindowId;\n    GLuint savedDSATarget;\n    GLuint savedDSAId;\n} GLContext;"], ["extern GLContext* createGLContext(JNIEnv* env, jobject obj, int clientFd);", "extern GLContext* createGLContext(JNIEnv* env, jobject obj, int clientFd);\nextern void gl_context_try_present_front(GLContext* context);"]]);
+  patchFile("src/gl_renderer.c", [["    int framebuffer;\n    if (drawBuffer == GL_FRONT) {\n        framebuffer = renderer->displayBuffers[0];\n        renderer->swapBuffers = false;\n    }\n    else framebuffer = renderer->displayBuffers[1];", "    int framebuffer;\n    if (drawBuffer == GL_FRONT) {\n        framebuffer = renderer->displayBuffers[0];\n        renderer->swapBuffers = false;\n        renderer->frontBufferRendering = true;\n    }\n    else {\n        framebuffer = renderer->displayBuffers[1];\n        renderer->frontBufferRendering = false;\n    }"]]);
+  patchFile("src/gl_context.c", [["                setCurrentRenderWindow(context, windowId);\n                gl_send(context->clientRing, REQUEST_CODE_SET_CURRENT_RENDER_WINDOW, NULL, 0);", "                setCurrentRenderWindow(context, windowId);\n                context->currentWindowId = windowId;\n                gl_send(context->clientRing, REQUEST_CODE_SET_CURRENT_RENDER_WINDOW, NULL, 0);"], ["static bool isCanDrawImmediate(short requestCode) {", "void gl_context_try_present_front(GLContext* context) {\n    if (!currentRenderer || !currentRenderer->frontBufferRendering) return;\n    int windowId = context->currentWindowId;\n    if (!windowId) return;\n    short width = currentRenderer->displaySize[0];\n    short height = currentRenderer->displaySize[1];\n    if (width <= 0 || height <= 0) return;\n    GLuint framebuffer = currentRenderer->clientState.framebuffer[indexOfGLTarget(GL_FRAMEBUFFER)];\n    GLuint drawFramebuffer = currentRenderer->clientState.framebuffer[indexOfGLTarget(GL_DRAW_FRAMEBUFFER)];\n    if (framebuffer != drawFramebuffer) GLFramebuffer_bind(GL_FRAMEBUFFER, drawFramebuffer);\n    JMethods* jmethods = &context->jmethods;\n    (*jmethods->env)->CallBooleanMethod(jmethods->env, jmethods->obj, jmethods->updateWindowContent, windowId, width, height, JNI_TRUE);\n    println(\"gladio: front-buffer present window=%d\", windowId);\n}\n\nstatic bool isCanDrawImmediate(short requestCode) {"]]);
+  patchFile("src/request_handler.c", [["void gd_handle_glFinish(GLContext* context) {\n    glFinish();\n\n    gl_send(context->clientRing, REQUEST_CODE_GL_FINISH, NULL, 0);\n}", "void gd_handle_glFinish(GLContext* context) {\n    glFinish();\n    gl_context_try_present_front(context);\n\n    gl_send(context->clientRing, REQUEST_CODE_GL_FINISH, NULL, 0);\n}"], ["void gd_handle_glFlush(GLContext* context) {\n    glFlush();\n}", "void gd_handle_glFlush(GLContext* context) {\n    glFlush();\n    gl_context_try_present_front(context);\n}"], ["void gd_handle_glDrawBuffer(GLContext* context) {\n    GLenum buf = ArrayBuffer_getInt(&context->inputBuffer);\n\n    GLRenderer_setDrawBuffer(currentRenderer, buf);\n}", "void gd_handle_glDrawBuffer(GLContext* context) {\n    GLenum buf = ArrayBuffer_getInt(&context->inputBuffer);\n\n    if (currentRenderer->frontBufferRendering && buf != GL_FRONT && buf != GL_FRONT_LEFT && buf != GL_FRONT_RIGHT)\n        gl_context_try_present_front(context);\n    GLRenderer_setDrawBuffer(currentRenderer, buf);\n}"]]);
+  console.log('[gladio] front-buffer present patch applied');
+}
+
 // ---------- 2.5 Winlator 运行时里的 /data/data/com.winlator 换成我们的包名（必须等长，逐字节原地替换） ----------
 if (APP_ID.length !== WIN_ID.length) {
   throw new Error('[winlator] applicationId 必须与 com.winlator 等长（12 字符），当前=' + APP_ID);
