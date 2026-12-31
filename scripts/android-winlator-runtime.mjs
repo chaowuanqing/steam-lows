@@ -101,6 +101,21 @@ copyDir(path.join(SRCROOT, 'java/com/winlator'), path.join(MAIN, 'java/com/winla
   }
 }
 
+// ---------- 1.4 GLXExtension 调试日志（确认 GLX 内容有没有回读进 drawable） ----------
+{
+  const glxPath = path.join(MAIN, 'java', 'com', 'winlator', 'xserver', 'extensions', 'GLXExtension.java');
+  if (fs.existsSync(glxPath)) {
+    let g = fs.readFileSync(glxPath, 'utf8');
+    const marker = 'private boolean updateWindowContent(int drawableId, short width, short height, boolean flipY) {';
+    if (g.includes(marker) && !g.includes('SZGX')) {
+      g = g.replace(marker, marker + '\n        { Drawable _d = xServer.drawableManager.getDrawable(drawableId); System.err.println("[SZGX] updateWindowContent id=" + drawableId + " content=" + width + "x" + height + " drawable=" + (_d != null ? (_d.width + "x" + _d.height) : "null")); }');
+      g = g.replace('if (drawable.width != width || drawable.height != height) return false;', 'if (drawable.width != width || drawable.height != height) { System.err.println("[SZGX] size mismatch drawable=" + drawable.width + "x" + drawable.height + " content=" + width + "x" + height); return false; }');
+      fs.writeFileSync(glxPath, g);
+      console.log('[winlator] GLXExtension debug logging added');
+    }
+  }
+}
+
 // ---------- 2. 原生 cpp / jniLibs / assets ----------
 fs.rmSync(path.join(MAIN, 'cpp'), { recursive: true, force: true });
 copyDir(path.join(SRCROOT, 'cpp'), path.join(MAIN, 'cpp'));
