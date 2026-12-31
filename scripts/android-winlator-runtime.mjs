@@ -172,7 +172,7 @@ if (APP_ID !== WIN_ID) {
     const out = execFileSync('python3', ['-c', patchPy, tmp, WIN_ID, APP_ID], { encoding: 'utf8' });
     console.log('[winlator] 路径替换', rel, out.trim());
     const tmpFile = file + '.new';
-    sh('tar', ['--zstd', '-cf', tmpFile, '-C', tmp, '.']);
+    execFileSync('bash', ['-c', 'ZSTD_CLEVEL=19 tar --zstd -cf "$0" -C "$1" .', tmpFile, tmp], { stdio: 'inherit' });
     fs.renameSync(tmpFile, file);
     fs.rmSync(tmp, { recursive: true, force: true });
   };
