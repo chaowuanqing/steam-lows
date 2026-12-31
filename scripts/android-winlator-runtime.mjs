@@ -84,6 +84,23 @@ copyDir(path.join(SRCROOT, 'java/com/winlator'), path.join(MAIN, 'java/com/winla
   }
 }
 
+// ---------- 1.3 getWineStartCommand：把完整 exe 路径交给 winhandler（原来把文件名带引号传过去，winhandler 拿到的参数带字面引号，ShellExecuteExA 找不到文件） ----------
+{
+  const xsPath = path.join(MAIN, 'java', 'com', 'winlator', 'XServerDisplayActivity.java');
+  if (fs.existsSync(xsPath)) {
+    let xs = fs.readFileSync(xsPath, 'utf8');
+    const xsOld = "cmdArgs = \"/dir \"+StringUtils.escapeDOSPath(execDir)+\" \\\"\"+filename+\"\\\"\"+execArgs;";
+    const xsNew = "cmdArgs = \"/dir \"+StringUtils.escapeDOSPath(execDir)+\" \"+StringUtils.escapeDOSPath(execPath)+execArgs;";
+    if (xs.includes(xsOld)) {
+      xs = xs.replace(xsOld, xsNew);
+      fs.writeFileSync(xsPath, xs);
+      console.log('[winlator] getWineStartCommand: exec_path 改为传完整路径');
+    } else if (!xs.includes('escapeDOSPath(execPath)')) {
+      console.warn('[winlator] getWineStartCommand 片段没匹配到，跳过');
+    }
+  }
+}
+
 // ---------- 2. 原生 cpp / jniLibs / assets ----------
 fs.rmSync(path.join(MAIN, 'cpp'), { recursive: true, force: true });
 copyDir(path.join(SRCROOT, 'cpp'), path.join(MAIN, 'cpp'));
