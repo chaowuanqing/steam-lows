@@ -68,6 +68,22 @@ copyDir(path.join(SRCROOT, 'java/com/winlator'), path.join(MAIN, 'java/com/winla
 }
 
 
+// ---------- 1.2 LocaleHelper：中文/日文/韩文系统要给出对应 ANSI 代码页（否则中文路径会变 ???? → File not found） ----------
+{
+  const lhPath = path.join(MAIN, 'java', 'com', 'winlator', 'core', 'LocaleHelper.java');
+  if (fs.existsSync(lhPath)) {
+    let lh = fs.readFileSync(lhPath, 'utf8');
+    const la = '    public static void setEnvVars(EnvVars envVars) {\n        Locale locale = Locale.getDefault();\n';
+    if (!lh.includes('zh_CN.UTF-8') && lh.includes(la)) {
+      lh = lh.replace(la, la + '        String lang = locale.getLanguage();\n        if (lang.equals("zh")) { envVars.put("LC_ALL", "zh_CN.UTF-8"); return; }\n        if (lang.equals("ja")) { envVars.put("LC_ALL", "ja_JP.UTF-8"); return; }\n        if (lang.equals("ko")) { envVars.put("LC_ALL", "ko_KR.UTF-8"); return; }\n');
+      fs.writeFileSync(lhPath, lh);
+      console.log('[winlator] LocaleHelper: zh/ja/ko 使用对应代码页');
+    } else if (!lh.includes('zh_CN.UTF-8')) {
+      console.warn('[winlator] LocaleHelper.setEnvVars 片段没匹配到，跳过');
+    }
+  }
+}
+
 // ---------- 2. 原生 cpp / jniLibs / assets ----------
 fs.rmSync(path.join(MAIN, 'cpp'), { recursive: true, force: true });
 copyDir(path.join(SRCROOT, 'cpp'), path.join(MAIN, 'cpp'));
