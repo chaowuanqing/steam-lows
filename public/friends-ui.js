@@ -87,7 +87,7 @@
   }
   function displayName(u) {
     if (!u) return '?';
-    var nm = u.name || ('用户 #' + u.serial);
+    var nm = u.remark ? (u.remark + '（' + (u.name || ('#' + u.serial)) + '）') : (u.name || ('用户 #' + u.serial));
     var ex = [];
     if (u.serial) ex.push('#' + u.serial);
     if (u.level) ex.push('Lv.' + u.level);
@@ -107,6 +107,7 @@
     var acts = '';
     if (kind === 'friend') {
       acts = '<button class="btn primary" type="button" data-fr-open="' + u.serial + '">私聊</button>' +
+        '<button class="btn ghost" type="button" data-fr-meta="' + u.serial + '">备注</button>' +
         '<button class="btn ghost" type="button" data-fr-remove="' + u.serial + '">删除</button>';
     } else if (kind === 'incoming') {
       acts = '<button class="btn primary" type="button" data-fr-accept="' + u.requestId + '">同意</button>' +
@@ -114,7 +115,7 @@
     } else if (kind === 'outgoing') {
       acts = '<button class="btn ghost" type="button" data-fr-remove="' + u.serial + '">取消申请</button>';
     }
-    var sub = '编号 #' + u.serial + (kind === 'incoming' ? ' · ' + timeAgo(u.at) : kind === 'outgoing' ? ' · 等待对方同意' : '');
+    var sub = '编号 #' + u.serial + (kind === 'friend' && u.grp ? ' · 分组：' + u.grp : '') + (kind === 'friend' && u.blocked ? ' · 已拉黑' : '') + (kind === 'incoming' ? ' · ' + timeAgo(u.at) : kind === 'outgoing' ? ' · 等待对方同意' : '');
     var un = kind === 'friend' ? Number(u.unread || 0) : 0;
     var av = '<span class="fr-item-ava">' + avatarHTML(u) +
       (un > 0 ? '<i class="fr-unread-dot">' + (un > 99 ? '99+' : un) + '</i>' : '') + '</span>';
@@ -170,6 +171,76 @@
       '</div></div>';
     document.body.insertAdjacentHTML('beforeend', html);
     document.getElementById('fr-gmembers-close').addEventListener('click', function () { var m = document.getElementById('fr-gmembers-mask'); if (m) m.remove(); });
+    var mk = document.getElementById('fr-gmembers-mask');
+    if (mk) mk.addEventListener('click', async function (ev) {
+      var b = ev.target.closest ? ev.target.closest('button') : null;
+      if (!b) return;
+      var ch = state.chat; if (!ch || !ch.group) return;
+      var uid = Number(b.getAttribute('data-gm-kick') || b.getAttribute('data-gm-mute') || b.getAttribute('data-gm-admin') || 0);
+      try {
+        var mr;
+        if (b.hasAttribute('data-gm-kick')) mr = await api('/api/groups/kick', 'POST', { groupId: ch.id, userId: uid });
+        else if (b.hasAttribute('data-gm-mute')) {
+          var tu = null; for (var mi = 0; mi < (ch.members || []).length; mi++) if (ch.members[mi].serial === uid) { tu = ch.members[mi]; break; }
+          var mutedNow = tu && Number(tu.mutedUntil || 0) > Date.now();
+          mr = await api('/api/groups/mute', 'POST', { groupId: ch.id, userId: uid, minutes: mutedNow ? 0 : 10 });
+        } else mr = await api('/api/groups/admin', 'POST', { groupId: ch.id, userId: uid, admin: b.getAttribute('data-gm-on') === '1' });
+        setMsg(mr.message || '已操作');
+        var mk0 = document.getElementById('fr-gmembers-mask'); if (mk0) mk0.remove();
+        await openGroup(ch.id);
+        openGroupMembers();
+      } catch (ex) { setMsg(ex.message, true); }
+    });
+  }
+  function openFriendMeta(u) {
+    var old = document.getElementById('fr-meta-mask'); if (old) old.remove();
+    var html = '<div id="fr-meta-mask" style="position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:9999;display:flex;align-items:center;justify-content:center">' +
+      '<div style="background:#111a24;color:#e8f1ff;border-radius:12px;padding:14px 16px;min-width:280px;max-width:92vw">' +
+      '<b>好友备注 · ' + esc(u.name || ('#' + u.serial)) + '</b>' +
+      '<div style="margin:8px 0"><label>备注 <input id="fr-meta-remark" maxlength="20" value="' + esc(u.remark || '') + '"></label></div>' +
+      '<div style="margin:8px 0"><label>分组 <input id="fr-meta-grp" maxlength="20" value="' + esc(u.grp || '') + '"></label></div>' +
+      '<div style="margin:8px 0"><label><input type="checkbox" id="fr-meta-block"' + (u.blocked ? ' checked' : '') + '> 拉黑（双方都不能再私聊）</label></div>' +
+      '<div style="margin-top:12px;display:flex;gap:8px"><button class="btn primary" type="button" id="fr-meta-save">保存</button><button class="btn ghost" type="button" id="fr-meta-cancel">取消</button></div>' +
+      '</div></div>';
+    document.body.insertAdjacentHTML('beforeend', html);
+    document.getElementById('fr-meta-cancel').addEventListener('click', function () { var m = document.getElementById('fr-meta-mask'); if (m) m.remove(); });
+    document.getElementById('fr-meta-save').addEventListener('click', async function () {
+      try {
+        var rm = document.getElementById('fr-meta-remark').value;
+        var gr = document.getElementById('fr-meta-grp').value;
+        var bl = document.getElementById('fr-meta-block').checked;
+        var rr = await api('/api/friends/remark', 'POST', { serial: u.serial, remark: rm, grp: gr, blocked: bl });
+        setMsg(rr.message || '已保存');
+        var mm = document.getElementById('fr-meta-mask'); if (mm) mm.remove();
+        await reload();
+      } catch (ex) { setMsg(ex.message, true); }
+    });
+  }
+  function openChatSearch() {
+    var ch = state.chat; if (!ch || ch.group) return;
+    var old = document.getElementById('fr-search-mask'); if (old) old.remove();
+    var html = '<div id="fr-search-mask" style="position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:9999;display:flex;align-items:center;justify-content:center">' +
+      '<div style="background:#111a24;color:#e8f1ff;border-radius:12px;padding:14px 16px;max-width:92vw;max-height:80vh;overflow:auto;min-width:300px">' +
+      '<b>搜索聊天记录</b>' +
+      '<div style="margin:8px 0;display:flex;gap:6px"><input id="fr-searchq" maxlength="60" placeholder="关键词"><button class="btn primary" type="button" id="fr-searchgo">搜索</button><button class="btn ghost" type="button" id="fr-searchclose">关闭</button></div>' +
+      '<div id="fr-searchres" class="hint"></div>' +
+      '</div></div>';
+    document.body.insertAdjacentHTML('beforeend', html);
+    document.getElementById('fr-searchclose').addEventListener('click', function () { var m = document.getElementById('fr-search-mask'); if (m) m.remove(); });
+    document.getElementById('fr-searchgo').addEventListener('click', async function () {
+      var qv = document.getElementById('fr-searchq').value.trim();
+      var rb = document.getElementById('fr-searchres');
+      if (!qv) { rb.textContent = '输入关键词'; return; }
+      rb.textContent = '搜索中…';
+      try {
+        var d = await api('/api/friends/messages?with=' + ch.serial + '&q=' + encodeURIComponent(qv), 'GET');
+        var msgs = d.messages || [];
+        rb.innerHTML = msgs.length ? msgs.map(function (m) {
+          var who = m.mine ? '我' : (ch.name || '对方');
+          return '<div style="padding:4px 0;border-bottom:1px solid rgba(255,255,255,.08)">' + esc(who) + '：' + (m.recalled ? '<i>消息已撤回</i>' : esc(m.content || '')) + ' <span class="hint">' + esc(timeAgo(m.at)) + '</span></div>';
+        }).join('') : '没搜到包含「' + esc(qv) + '」的消息';
+      } catch (ex) { rb.textContent = '搜索失败：' + ex.message; }
+    });
   }
   function groupCreateHTML() {
     var opts = state.friends.map(function (u) {
@@ -262,11 +333,27 @@
     var avSerial = m.mine ? (acc && acc.user && acc.user.serial) : ((m.sender && m.sender.serial) || (state.chat && state.chat.serial) || '');
     var atMe = false;
     try { if (!m.mine && m.content && (m.content.indexOf('@我') >= 0 || (myName && m.content.indexOf('@' + myName) >= 0))) atMe = true; } catch (e) {}
-    return '<div class="fr-msg-row' + (m.mine ? ' me' : '') + (atMe ? ' fr-msg-at' : '') + '">' +
+    var recalled = !!m.recalled;
+    var quote = '';
+    if (!recalled && m.replyToSnippet) {
+      quote = '<div class="fr-msg-quote" style="opacity:.75;font-size:12px;border-left:2px solid #6cf;padding-left:6px;margin-bottom:4px">' +
+        '引用 ' + esc(m.replyToName || '') + '：' + esc(m.replyToSnippet) + '</div>';
+    }
+    var body = recalled
+      ? '<i>消息已撤回</i>'
+      : (m.content ? esc(m.content).replace(/\n/g, '<br>') : '') + msgMediaHTML(m.media);
+    var actions = '';
+    if (!recalled && state.chat && !state.chat.group) {
+      actions = '<span class="fr-msg-act">' +
+        '<button type="button" class="fr-msg-btn" data-fr-quote="' + m.id + '" title="引用回复">引用</button>' +
+        (m.mine ? '<button type="button" class="fr-msg-btn" data-fr-recall="' + m.id + '" title="撤回">撤回</button>' : '') +
+        '</span>';
+    }
+    return '<div class="fr-msg-row' + (m.mine ? ' me' : '') + (atMe ? ' fr-msg-at' : '') + '"' + (m.id ? ' data-fr-mid="' + m.id + '"' : '') + '>' +
       '<span class="fr-msg-ava"><span class="user-avatar-link" data-user-profile="' + esc(avSerial) + '">' + avHtml + '</span></span>' +
       '<div class="fr-msg-col"><div class="fr-msg-name">' + esc(name) + '</div>' +
-      '<div class="fr-bubble"' + (atMe ? ' style="box-shadow:0 0 0 2px #ffb347"' : '') + '>' + (m.content ? esc(m.content).replace(/\n/g, '<br>') : '') + msgMediaHTML(m.media) +
-      '<div class="fr-msg-time">' + esc(timeAgo(m.at)) + '</div></div></div></div>';
+      '<div class="fr-bubble"' + (atMe ? ' style="box-shadow:0 0 0 2px #ffb347"' : '') + '>' + quote + body +
+      '<div class="fr-msg-time">' + esc(timeAgo(m.at)) + '</div>' + actions + '</div></div></div>';
   }
   function renderPreview() {
     var box = $('#fr-chat-preview');
@@ -350,6 +437,7 @@
     var h = '<div class="fr-chat">' +
       '<div class="fr-chat-head"><span class="fr-chat-ava">' + (c.group ? '<span class="fr-group-ava">群</span>' : avatarHTML(c)) + '</span>' +
       chatTitle +
+      (!c.group ? '<button class="btn ghost" type="button" id="fr-chat-search-btn">搜记录</button>' : '') +
       '<button class="btn ghost" type="button" data-fr-back="1">← 返回</button></div>' + inviteHTML + noticeBar +
       '<div class="fr-chat-body" id="fr-chat-body">' + (c.messages.length ? c.messages.map(messageHTML).join('') : '<p class="hint">还没有消息，打个招呼吧～</p>') + '</div>' +
       '<div class="fr-chat-tools">' +
@@ -359,6 +447,7 @@
       '<button class="fr-pick-btn" type="button" id="fr-sticker-toggle">😊 表情</button>' +
       '</div>' +
       '<div id="fr-sticker-panel" class="fr-sticker-panel" hidden></div>' +
+      '<div id="fr-chat-quote" class="hint" style="padding:2px 8px"' + (c.quote ? '' : ' hidden') + '>' + (c.quote ? ('引用 ' + esc(c.quote.name) + '：' + esc(c.quote.snippet) + ' <button class="btn ghost" type="button" id="fr-quote-cancel">取消</button>') : '') + '</div>' +
       '<div id="fr-chat-preview" class="forum-preview"></div>' +
       '<div class="fr-chat-input"><textarea id="fr-chat-text" maxlength="1000" placeholder="输入消息…"></textarea>' +
       '<button class="btn primary" type="button" id="fr-chat-send">发送</button></div>' +
@@ -367,6 +456,10 @@
     box.innerHTML = h;
     var body = $('#fr-chat-body');
     if (body) body.scrollTop = body.scrollHeight;
+    if (body && c.firstUnread) {
+      var fu = body.querySelector('[data-fr-mid="' + c.firstUnread + '"]');
+      if (fu && fu.scrollIntoView) { try { fu.scrollIntoView({ block: 'center' }); } catch (e) {} }
+    }
     renderPreview();
     var sp = $('#fr-sticker-panel');
     if (sp && state.stickersOpen) { sp.hidden = false; renderStickers(); }
@@ -463,7 +556,7 @@
     for (var i = 0; i < state.friends.length; i++) if (state.friends[i].serial === serial) { u = state.friends[i]; break; }
     if (!u) { await reload(); for (var j = 0; j < state.friends.length; j++) if (state.friends[j].serial === serial) { u = state.friends[j]; break; } }
     if (!u) { setMsg('好友不存在或已删除', true); renderList(); return; }
-    state.chat = { serial: u.serial, name: u.name || '', avatar: u.avatar || '', level: u.level, levelName: u.levelName, messages: [], after: 0, files: [] };
+    state.chat = { serial: u.serial, name: u.name || '', avatar: u.avatar || '', level: u.level, levelName: u.levelName, messages: [], after: 0, files: [], quote: null, firstUnread: 0 };
     state.stickersOpen = false;
     state.tab = 'friends';
     setMsg('');
@@ -473,6 +566,7 @@
       var d = await api('/api/friends/messages?with=' + serial, 'GET');
       if (!state.chat || state.chat.serial !== serial) return;
       state.chat.messages = d.messages || [];
+      state.chat.firstUnread = d.firstUnread || 0;
       state.chat.after = state.chat.messages.length ? state.chat.messages[state.chat.messages.length - 1].id : 0;
       if (d.friend) { state.chat.name = d.friend.name || ''; state.chat.avatar = d.friend.avatar || ''; state.chat.level = d.friend.level; state.chat.levelName = d.friend.levelName; }
       state.unread = Math.max(0, state.unread - 0);
@@ -543,10 +637,12 @@
       if (st) st.textContent = '发送中…';
       var d = state.chat.group
         ? await api('/api/groups/message', 'POST', { groupId: state.chat.id, content: text, media: media })
-        : await api('/api/friends/message', 'POST', { serial: state.chat.serial, content: text, media: media });
+        : await api('/api/friends/message', 'POST', { serial: state.chat.serial, content: text, media: media, replyToId: (state.chat.quote && state.chat.quote.id) || 0 });
       if (ta) ta.value = '';
       state.chat.files = [];
+      state.chat.quote = null;
       renderPreview();
+      var qbar = $('#fr-chat-quote'); if (qbar) { qbar.hidden = true; qbar.innerHTML = ''; }
       if (st) st.textContent = '';
       if (d.message) {
         state.chat.messages.push(d.message);
@@ -709,6 +805,36 @@
           await reload();
         } catch (ex) { setMsg(ex.message, true); }
         finally { t.disabled = false; }
+        return;
+      }
+      if (t.hasAttribute('data-fr-quote')) {
+        if (!state.chat || state.chat.group) return;
+        var qid = Number(t.getAttribute('data-fr-quote'));
+        var qm = null; for (var qi = 0; qi < (state.chat.messages || []).length; qi++) if (state.chat.messages[qi].id === qid) { qm = state.chat.messages[qi]; break; }
+        if (!qm) return;
+        var qname = qm.mine ? ((getAcc() && getAcc().user && getAcc().user.name) || '我') : (state.chat.name || '对方');
+        state.chat.quote = { id: qid, name: qname, snippet: String(qm.content || '').slice(0, 60) || '[附件]' };
+        var qbar = $('#fr-chat-quote');
+        if (qbar) { qbar.hidden = false; qbar.innerHTML = '引用 ' + esc(state.chat.quote.name) + '：' + esc(state.chat.quote.snippet) + ' <button class="btn ghost" type="button" id="fr-quote-cancel">取消</button>'; }
+        return;
+      }
+      if (t.id === 'fr-quote-cancel') { if (state.chat) state.chat.quote = null; var qb2 = $('#fr-chat-quote'); if (qb2) { qb2.hidden = true; qb2.innerHTML = ''; } return; }
+      if (t.hasAttribute('data-fr-recall')) {
+        if (!state.chat || state.chat.group) return;
+        var rid = Number(t.getAttribute('data-fr-recall'));
+        try {
+          await api('/api/friends/recall', 'POST', { id: rid });
+          var rms = state.chat.messages || [];
+          for (var ri = 0; ri < rms.length; ri++) if (rms[ri].id === rid) { rms[ri].recalled = true; rms[ri].content = ''; rms[ri].media = []; break; }
+          renderChat();
+        } catch (ex) { setMsg(ex.message, true); }
+        return;
+      }
+      if (t.id === 'fr-chat-search-btn') { openChatSearch(); return; }
+      if (t.hasAttribute('data-fr-meta')) {
+        var mserial = Number(t.getAttribute('data-fr-meta'));
+        var mu = null; for (var fi = 0; fi < (state.friends || []).length; fi++) if (state.friends[fi].serial === mserial) { mu = state.friends[fi]; break; }
+        if (mu) openFriendMeta(mu);
         return;
       }
       if (t.hasAttribute('data-fr-gpin')) { var gp = t.getAttribute('data-fr-gpin'); gPrefSet(gp, 'pin', !gPref(gp).pin); renderList(); return; }
