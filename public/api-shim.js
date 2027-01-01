@@ -382,13 +382,24 @@
     return FIRST_PAGES[key];
   }
 
-  function buildGame(appid) {
+  var HIST = null, histPromise = null;
+  function loadHist() {
+    if (HIST) return Promise.resolve(HIST);
+    if (histPromise) return histPromise;
+    histPromise = fetchTimeout(DATA_BASE + 'data/hist.json', { cache: 'default' }, 9000)
+      .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
+      .then(function (j) { HIST = (j && j.points) || {}; return HIST; })
+      .catch(function () { HIST = {}; return HIST; });
+    return histPromise;
+  }
+  function buildGame(appid, histPoints) {
     var it = null;
     for (var i = 0; i < DATA.items.length; i++) if (DATA.items[i].appid === appid) { it = DATA.items[i]; break; }
     if (!it) return null;
+    var pts = histPoints && histPoints[appid];
     return {
       item: it,
-      history: it.low ? [[new Date(it.firstSeen || DATA.updatedAt).toISOString(), it.finalPrice, it.discount]] : [],
+      history: (pts && pts.length > 1) ? pts : (it.low ? [[new Date(it.firstSeen || DATA.updatedAt).toISOString(), it.finalPrice, it.discount]] : []),
       stat: {
         firstSeen: it.firstSeen,
         seen: it.seen || 1,
@@ -449,8 +460,11 @@
       return catalogSearch((qs.q || '').trim(), Number(qs.limit) || 12).then(json);
     }
     if (path.indexOf('/api/game/') === 0) {
-      var g = buildGame(Number(path.split('/')[3]));
-      return g ? json(g) : json({ error: '没有这个游戏的数据' });
+      var gid = Number(path.split('/')[3]);
+      return loadHist().then(function (hp) {
+        var g = buildGame(gid, hp);
+        return g ? json(g) : json({ error: '没有这个游戏的数据' });
+      });
     }
     if (path === '/api/refresh') return json({ started: false, status: { running: false }, staticMode: true });
     if (path === '/api/enrich') return json({ ok: false, reason: 'static' });
