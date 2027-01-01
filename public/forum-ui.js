@@ -285,7 +285,7 @@
   function openEditPost() {
     var p = state.post; if (!p) return;
     var old = document.getElementById('forum-edit-mask'); if (old) old.remove();
-    var html = '<div id="forum-edit-mask" style="position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:9999;display:flex;align-items:center;justify-content:center">' +
+    var html = '<div id="forum-edit-mask" style="position:fixed;top:0;left:0;right:0;bottom:0;background:rgba(0,0,0,.6);z-index:9999;display:flex;align-items:center;justify-content:center">' +
       '<div style="background:#111a24;color:#e8f1ff;border-radius:12px;padding:14px 16px;max-width:92vw;width:560px">' +
       '<b>编辑帖子</b>' +
       '<div style="margin:6px 0"><input id="forum-edit-title" maxlength="80" value="' + esc(p.title || '') + '" style="width:100%"></div>' +
@@ -331,7 +331,7 @@
     g.fillStyle = '#7fd3ff'; g.font = '14px monospace'; g.fillText(link.slice(0, 80), 40, 390);
     var url = '';
     try { url = cv.toDataURL('image/png'); } catch (e) {}
-    var html = '<div id="forum-share-mask" style="position:fixed;inset:0;background:rgba(0,0,0,.7);z-index:9999;display:flex;align-items:center;justify-content:center">' +
+    var html = '<div id="forum-share-mask" style="position:fixed;top:0;left:0;right:0;bottom:0;background:rgba(0,0,0,.7);z-index:9999;display:flex;align-items:center;justify-content:center">' +
       '<div style="background:#111a24;color:#e8f1ff;border-radius:12px;padding:12px;max-width:94vw;max-height:90vh;overflow:auto">' +
       '<b>分享卡片</b>' + (url ? '<img src="' + url + '" style="width:100%;max-width:560px;border-radius:8px;display:block;margin:8px 0">' : '') +
       '<div style="display:flex;gap:8px"><button class="btn primary" type="button" id="forum-share-copy">复制链接</button><button class="btn ghost" type="button" id="forum-share-close">关闭</button></div>' +
