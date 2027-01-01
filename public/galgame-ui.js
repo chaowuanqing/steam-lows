@@ -2576,7 +2576,7 @@
 
   // ---------- 作品库：我的清单（想玩 / 在玩 / 玩过 + 评分，本地保存） ----------
   // ★ 每个用户单独一份：未登录用 guest，登录后用 u:<账号>（和账号云同步、其他账号互不相通）
-  var GAL_STATUS_LABEL = { want: '想玩', playing: '在玩', done: '玩过' };
+  var GAL_STATUS_LABEL = { want: '想玩', playing: '在玩', done: '玩过', allclear: '全线通关' };
   function galScope() {
     try {
       var a = JSON.parse(localStorage.getItem('steam-lows.account') || 'null');
@@ -2639,7 +2639,7 @@
       at: old.at || now, updatedAt: now,
     };
     if (status === 'playing' && !item.startedAt) item.startedAt = now;
-    if (status === 'done' && !item.finishedAt) item.finishedAt = now;
+    if ((status === 'done' || status === 'allclear') && !item.finishedAt) item.finishedAt = now;
     all[id] = item;
     galListSave(all);
   }
@@ -2679,7 +2679,7 @@
       var it = galListAll()[String(vn.id)] || null;
       var st = it && it.status ? it.status : '';
       var html = '<div class="tr-actions gal-list-btns">' +
-        [['want', '想玩'], ['playing', '在玩'], ['done', '玩过']].map(function (x) {
+        [['want', '想玩'], ['playing', '在玩'], ['done', '玩过'], ['allclear', '全线通关']].map(function (x) {
           return '<button class="btn ' + (st === x[0] ? 'primary' : 'ghost') + ' gal-list-btn" type="button" data-galstatus="' + x[0] + '">' + x[1] + '</button>';
         }).join(' ') +
         (st ? ' <button class="btn ghost gal-list-btn" type="button" data-galstatus="">移除</button>' : '') +
@@ -2978,7 +2978,7 @@
     var html = '<div id="gal-bgm-mask" style="position:fixed;top:0;left:0;right:0;bottom:0;background:rgba(0,0,0,.6);z-index:9999;display:flex;align-items:center;justify-content:center">' +
       '<div style="background:#111a24;color:#e8f1ff;border-radius:12px;padding:14px 16px;max-width:92vw;min-width:300px">' +
       '<b>导入 Bangumi 清单</b>' +
-      '<div class="hint">每行一部：<b>标题</b>，或 <b>标题[TAB]状态[TAB]评分[TAB]备注</b>（和「导出标题文本」格式一致，可以粘回来）。<br>状态可写：想玩/在看/在玩/玩过/看过（或 want/playing/done）；评分 1~10（Bangumi）或 1~5 星都行。</div>' +
+      '<div class="hint">每行一部：<b>标题</b>，或 <b>标题[TAB]状态[TAB]评分[TAB]备注</b>（和「导出标题文本」格式一致，可以粘回来）。<br>状态可写：想玩/在看/在玩/玩过/看过/全线通关（或 want/playing/done/allclear）；评分 1~10（Bangumi）或 1~5 星都行。</div>' +
       '<div style="margin:6px 0"><textarea id="gal-bgm-text" style="width:100%;min-height:120px;background:#0d141c;color:#e8f1ff;border:1px solid #2a3a4c;border-radius:8px;padding:8px"></textarea></div>' +
       '<div style="display:flex;gap:8px"><button class="btn primary" type="button" id="gal-bgm-go">导入</button><button class="btn ghost" type="button" id="gal-bgm-cancel">取消</button></div>' +
       '<div class="hint" id="gal-bgm-msg"></div></div></div>';
@@ -2997,7 +2997,8 @@
         if (title === '标题' && cols.length > 1) return;
         var stTxt = String(cols[1] || '').trim().toLowerCase();
         var st = 'want';
-        if (/玩过|看过|已完|done|finish|complete/.test(stTxt)) st = 'done';
+        if (/全线通关|全通|allclear/.test(stTxt)) st = 'allclear';
+        else if (/玩过|看过|已完|done|finish|complete/.test(stTxt)) st = 'done';
         else if (/在玩|在看|playing|play/.test(stTxt)) st = 'playing';
         var rating = Number(String(cols[2] || '').replace(/[^\d.]/g, '')) || 0;
         if (rating > 5) rating = Math.round(rating / 2);
@@ -3057,14 +3058,19 @@
       if (hasHead) { o = {}; for (var k = 0; k < head.length; k++) o[head[k]] = r[k]; } else { o = { id: r[0], title: r[1], zh: r[2], dev: r[3], status: r[4], rating: r[5], note: r[6], progress: r[7], rounds: r[8], hours: r[9], startedAt: r[10], finishedAt: r[11], addedAt: r[12] }; }
       var id = String(o.id || '').trim(); if (!id) continue;
       var old = all[id] || {};
-      var st = ['want', 'playing', 'done'].indexOf(String(o.status || '').trim()) >= 0 ? String(o.status).trim() : (old.status || 'want');
+      var stRaw = String(o.status || '').trim();
+    if (/全线通关|全通|allclear/i.test(stRaw)) stRaw = 'allclear';
+    else if (/玩过|看过|已完/.test(stRaw)) stRaw = 'done';
+    else if (/在玩|在看|进行/.test(stRaw)) stRaw = 'playing';
+    else if (/想玩|想看/.test(stRaw)) stRaw = 'want';
+    var st = ['want', 'playing', 'done', 'allclear'].indexOf(stRaw) >= 0 ? stRaw : (old.status || 'want');
       all[id] = {
         id: id, title: o.title || old.title || '', zh: o.zh || old.zh || o.title || '', cover: old.cover || '', dev: o.dev || old.dev || '',
         status: st, rating: Number(o.rating || 0) || 0, note: o.note || old.note || '',
         progress: Number(o.progress || 0) || 0, rounds: Number(o.rounds || 0) || 0, hours: Number(o.hours || 0) || 0,
         startedAt: o.startedAt ? galDateTs(String(o.startedAt).slice(0, 10)) : (old.startedAt || 0),
         finishedAt: o.finishedAt ? galDateTs(String(o.finishedAt).slice(0, 10)) : (old.finishedAt || 0),
-        addedAt: old.addedAt || old.at || (o.addedAt ? galDateTs(String(o.addedAt).slice(0, 10)) : Date.now()),
+        addedAt: old.addedAt || old.at || (o.addedAt ? galDateTs(String(o.addedAt).slice(0, 10)) : (Date.now() + i)),
         at: old.at || old.addedAt || Date.now(), updatedAt: Date.now()
       };
       n++;
@@ -3076,11 +3082,11 @@
   function galShowReport() {
     var all = galListAll(); var ids = Object.keys(all);
     var year = new Date().getFullYear();
-    var doneYear = 0, byMonth = {}, totalHours = 0, rated = 0, sumRating = 0, want = 0, playing = 0, done = 0;
+    var doneYear = 0, byMonth = {}, totalHours = 0, rated = 0, sumRating = 0, want = 0, playing = 0, done = 0, allclear = 0;
     ids.forEach(function (id) {
       var it = all[id] || {};
-      if (it.status === 'want') want++; else if (it.status === 'playing') playing++; else if (it.status === 'done') done++;
-      if (it.status === 'done' && it.finishedAt && new Date(it.finishedAt).getFullYear() === year) { doneYear++; var m = new Date(it.finishedAt).getMonth() + 1; byMonth[m] = (byMonth[m] || 0) + 1; }
+      if (it.status === 'want') want++; else if (it.status === 'playing') playing++; else if (it.status === 'done') done++; else if (it.status === 'allclear') { done++; allclear++; }
+      if ((it.status === 'done' || it.status === 'allclear') && it.finishedAt && new Date(it.finishedAt).getFullYear() === year) { doneYear++; var m = new Date(it.finishedAt).getMonth() + 1; byMonth[m] = (byMonth[m] || 0) + 1; }
       totalHours += Number(it.hours || 0) || 0;
       if (Number(it.rating || 0) > 0) { rated++; sumRating += Number(it.rating); }
     });
@@ -3091,7 +3097,7 @@
     var html = '<div id="gal-report-mask" style="position:fixed;top:0;left:0;right:0;bottom:0;background:rgba(0,0,0,.6);z-index:9999;display:flex;align-items:center;justify-content:center">' +
       '<div style="background:#111a24;color:#e8f1ff;border-radius:12px;padding:14px 16px;max-width:92vw;max-height:80vh;overflow:auto;min-width:300px">' +
       '<b>' + year + ' 年度报告</b>' +
-      '<div style="margin:8px 0">清单共 ' + ids.length + ' 部：想玩 ' + want + ' · 在玩 ' + playing + ' · 玩过 ' + done + '</div>' +
+      '<div style="margin:8px 0">清单共 ' + ids.length + ' 部：想玩 ' + want + ' · 在玩 ' + playing + ' · 玩过 ' + done + (allclear ? '（其中全线通关 ' + allclear + '）' : '') + '</div>' +
       '<div>' + year + ' 年玩了 ' + doneYear + ' 部 · 累计记录时长 ' + totalHours + ' 小时 · 平均评分 ' + (rated ? (sumRating / rated).toFixed(1) : '—') + '</div>' +
       '<div style="margin-top:10px;white-space:nowrap;overflow-x:auto">' + months + '</div>' +
       '<div style="white-space:nowrap;overflow-x:auto">' + monLabels + '</div>' +
@@ -3112,17 +3118,17 @@
       }
       return (x.addedAt || x.at || 0) - (y.addedAt || y.at || 0);
     });
-    var cnt = { want: 0, playing: 0, done: 0 };
+    var cnt = { want: 0, playing: 0, done: 0, allclear: 0 };
     allIds.forEach(function (id) { var s = all[id].status; if (cnt[s] != null) cnt[s]++; });
     var ids = myListFilter === 'all' ? allIds : allIds.filter(function (id) { return all[id] && all[id].status === myListFilter; });
     if (myListDev) ids = ids.filter(function (id) { return all[id] && String(all[id].dev || '').toLowerCase().indexOf(myListDev.toLowerCase()) >= 0; });
-    var tabs = [['all', '全部', allIds.length], ['want', '想玩', cnt.want], ['playing', '在玩', cnt.playing], ['done', '玩过', cnt.done]].map(function (x) {
+    var tabs = [['all', '全部', allIds.length], ['want', '想玩', cnt.want], ['playing', '在玩', cnt.playing], ['done', '玩过', cnt.done], ['allclear', '全线通关', cnt.allclear]].map(function (x) {
       return '<button class="btn ' + (myListFilter === x[0] ? 'primary' : 'ghost') + '" type="button" data-mylist-filter="' + x[0] + '">' + x[1] + ' ' + x[2] + '</button>';
     }).join(' ');
     var sortBar = '<div class="gal-mylist-tabs"><span class="hint">排序：</span>' +
       '<button class="btn ' + (myListSort === 'join' ? 'primary' : 'ghost') + '" type="button" data-mylist-sort="join">加入顺序（序号）</button>' +
       '<button class="btn ' + (myListSort === 'brand' ? 'primary' : 'ghost') + '" type="button" data-mylist-sort="brand">按会社</button></div>';
-    var html = '<div class="gal-brand-group"><b>我的清单 <small class="hint">' + allIds.length + ' 部（想玩 ' + cnt.want + ' · 在玩 ' + cnt.playing + ' · 玩过 ' + cnt.done + '）</small></b>' +
+    var html = '<div class="gal-brand-group"><b>我的清单 <small class="hint">' + allIds.length + ' 部（想玩 ' + cnt.want + ' · 在玩 ' + cnt.playing + ' · 玩过 ' + cnt.done + (cnt.allclear ? ' · 全线通关 ' + cnt.allclear : '') + '）</small></b>' +
       '<div class="gal-mylist-tabs"><button class="btn ghost" type="button" data-mylist-export="1">导出 CSV</button>' +
       '<button class="btn ghost" type="button" data-mylist-import="1">导入 CSV</button>' +
       '<button class="btn ghost" type="button" data-mylist-bgm="1">导入 Bangumi 清单</button>' +
@@ -3143,7 +3149,7 @@
         var meta = [];
         if (it.dev) meta.push(it.dev);
         if (label) meta.push(label);
-        if (it.status === 'done' && it.finishedAt) meta.push(galFmtDay(it.finishedAt) + ' 玩过');
+        if ((it.status === 'done' || it.status === 'allclear') && it.finishedAt) meta.push(galFmtDay(it.finishedAt) + ' ' + (it.status === 'allclear' ? '全线通关' : '玩过'));
         if (Number(it.progress || 0) > 0) meta.push('进度 ' + it.progress + '%');
         if (Number(it.rounds || 0) > 0) meta.push(it.rounds + ' 周目');
         if (Number(it.hours || 0) > 0) meta.push('时长 ' + it.hours + 'h');
