@@ -2699,6 +2699,7 @@
   function galReviewBoxHTML(vnId) {
     return '<div class="gal-review">' +
       '<div class="gal-review-head"><b>大家的评分</b><span class="hint" id="gal-review-avg"></span></div>' +
+      '<div class="hint" id="gal-review-dist" style="font-size:12px"></div>' +
       '<div class="gal-review-mine" id="gal-review-mine">' +
       '<div class="gal-stars" id="gal-review-stars">评分：' + [1,2,3,4,5].map(function (n) {
         return '<button class="gal-star" type="button" data-greview-rate="' + n + '" aria-label="' + n + '星">★</button>';
@@ -2759,6 +2760,14 @@
           var list = document.getElementById('gal-review-list');
           var avg = document.getElementById('gal-review-avg');
           if (avg) avg.textContent = (d.ratedCount ? '平均 ' + d.avg + ' 星 · ' + d.ratedCount + ' 人评分' : '还没有人评分') + (d.total ? ' · ' + d.total + ' 条感想' : '');
+          var distEl = document.getElementById('gal-review-dist');
+          if (distEl) {
+            var dd = d.dist || [];
+            distEl.innerHTML = d.ratedCount ? [5, 4, 3, 2, 1].map(function (s) {
+              var n = Number(dd[s - 1] || 0);
+              return '<span style="display:inline-block;min-width:56px">' + s + '★ ' + n + '</span>';
+            }).join('') : '';
+          }
           if (d.mine) {
             stateRv.rating = Number(d.mine.rating || 0);
             stateRv.anon = !!d.mine.anon;
@@ -2785,7 +2794,8 @@
               (x.anonymous ? '' : '<span class="fr-lv">#' + esc(x.serial) + ' · Lv.' + (x.level || 1) + ' ' + esc(x.levelName || '') + '</span>') +
               '<span class="gal-review-stars">' + stars + '</span>' +
               '<span class="hint">' + galFmtDay(x.at) + '</span></div>' +
-              (x.note ? '<p class="gal-review-note">' + esc(x.note) + '</p>' : '') + '</div>';
+              (x.note ? '<p class="gal-review-note">' + esc(x.note) + '</p>' : '') +
+              '<div class="gal-review-like" style="margin-top:4px"><button class="btn ghost" type="button" data-grlike="' + x.id + '">' + (x.liked ? '♥ 有用' : '♡ 有用') + ' ' + (x.likes || 0) + '</button></div></div>';
           }).join('');
           if (list) Array.prototype.forEach.call(list.querySelectorAll('img'), function (im) { im.onerror = function () { im.style.display = 'none'; }; });
         })
@@ -2810,6 +2820,21 @@
     if (btn) btn.addEventListener('click', function () { saveReview({}); });
     var wb = document.getElementById('gal-review-withdraw');
     if (wb) wb.addEventListener('click', function () { saveReview({ withdraw: true }); });
+    box.addEventListener('click', function (e) {
+      var b = e.target.closest ? e.target.closest('[data-grlike]') : null;
+      if (!b) return;
+      if (!acc()) { var m = document.getElementById('gal-review-msg'); if (m) { m.textContent = '请先登录后再点赞'; m.className = 'hint warn'; } return; }
+      var rid = Number(b.getAttribute('data-grlike'));
+      b.disabled = true;
+      fetch(RELAY_BASE + '/api/gal/review-like', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + acc().token }, body: JSON.stringify({ reviewId: rid }) })
+        .then(function (r) { return r.json(); })
+        .then(function (d) {
+          b.disabled = false;
+          if (d && d.error) { var m2 = document.getElementById('gal-review-msg'); if (m2) { m2.textContent = d.error; m2.className = 'hint warn'; } return; }
+          load();
+        })
+        .catch(function () { b.disabled = false; });
+    });
     load();
   }
   var myListFilter = 'all';
