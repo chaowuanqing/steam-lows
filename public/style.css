@@ -2686,6 +2686,11 @@ body.forum-viewer-open { overflow: hidden; }
 /* ---------- 作品库下载文件名完整显示 ---------- */
 .gal-file-name { white-space: normal; overflow: visible; text-overflow: clip; word-break: break-all; line-height: 1.45; }
 .gal-file-link { white-space: normal; overflow: visible; text-overflow: clip; word-break: break-all; line-height: 1.45; }
+/* 资源行：长标题 + 长元信息（大小/平台/版本）会把标题挤成一字一行的竖排；改成标题占满一行、元信息换到下一行 */
+.gal-file { flex-wrap: wrap; align-items: flex-start; row-gap: 2px; }
+.gal-file:not(.gal-file-sub) .gal-file-name { flex: 1 1 auto; min-width: 0; word-break: break-word; }
+.gal-file:not(.gal-file-sub) .gal-file-size { flex: 1 1 100%; margin-top: 2px; }
+.gal-file-sub .gal-file-btn { align-self: flex-start; }
 
 /* ---------- 论坛视频显示 ---------- */
 .forum-thumbs { align-items: flex-start; }
