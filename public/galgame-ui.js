@@ -1686,6 +1686,7 @@
 
   /** 走原生 DownloadManager（App 内下载，不打开浏览器）；网页版退化成新标签 */
   function nativeDownload(url, name) {
+    if (typeof window.szNativeDownload === 'function') return window.szNativeDownload(url, name);
     var C = window.Capacitor;
     if (C && C.Plugins && C.Plugins.ScreenLingo && C.Plugins.ScreenLingo.download) {
       // 不再强制弹「选择保存文件夹」：没选过文件夹就用系统 DownloadManager（后台也能下）；
