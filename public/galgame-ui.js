@@ -692,8 +692,10 @@
             var n = norm(items[k].name);
             var sc;
             if (n === target) sc = 1;
-            else if (n.indexOf(target) >= 0 || target.indexOf(n) >= 0) sc = 0.92;
-            else sc = dice(n, target);
+            else if (n.indexOf(target) >= 0 || target.indexOf(n) >= 0) {
+              var mn = Math.min(n.length, target.length), mx = Math.max(n.length, target.length);
+              sc = (mx > 0 && mn / mx >= 0.75) ? 0.92 : 0.5;
+            } else sc = dice(n, target);
             if (sc > bestScore) { bestScore = sc; best = items[k]; }
           }
           // 0.6 以上才认（同名前缀/翻译差一点都能过，完全不沾边的直接放掉）
@@ -1761,7 +1763,10 @@
   function siteQueries(list) {
     var out = [];
     (list || []).forEach(function (q) {
-      siteQueryVariants(q).forEach(function (v) {
+      if (q == null) return;
+      var s = String(q).trim();
+      if (!s || s === 'null' || s === 'undefined') return;
+      siteQueryVariants(s).forEach(function (v) {
         if (v && out.indexOf(v) < 0) out.push(v);
       });
     });
@@ -1804,7 +1809,10 @@
       push(x);
     }
     add(bare(q));
-    add(String(q).replace(/[（(【\[].*?[）)】\]]/g, ''));
+    var strippedQ = String(q).replace(/[（(【\[].*?[）)】\]]/g, '');
+    var plainLen = String(q).replace(/[＊*☆★×✕✖・･:：'"”“\s\u3000]/g, '').length;
+    var strippedLen = String(strippedQ).replace(/[＊*☆★×✕✖・･:：'"”“\s\u3000]/g, '').length;
+    if (strippedQ !== String(q) && strippedLen >= 4 && strippedLen >= Math.ceil(plainLen * 0.7)) add(strippedQ);
     add(String(q).split(/[／\/·・\-–—〜〜～]/)[0]);
     return out.slice(0, 6);
   }
