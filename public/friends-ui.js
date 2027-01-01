@@ -123,15 +123,53 @@
       '<span class="fr-lv">' + esc(levelLabel(u)) + '</span></div>' +
       '<div class="fr-item-sub">' + esc(sub) + '</div></div>' + acts + '</div>';
   }
+  var GPREF_KEY = 'sz_group_prefs_v1';
+  var gPrefs = {};
+  try { gPrefs = JSON.parse(localStorage.getItem(GPREF_KEY) || '{}') || {}; } catch (e) { gPrefs = {}; }
+  function gPref(gid) { return gPrefs[String(gid)] || {}; }
+  function gPrefSet(gid, k, v) {
+    var o = gPrefs[String(gid)] || (gPrefs[String(gid)] = {});
+    if (v) o[k] = 1; else delete o[k];
+    try { localStorage.setItem(GPREF_KEY, JSON.stringify(gPrefs)); } catch (e) {}
+  }
   function groupItemHTML(g) {
+    var pf = gPref(g.id);
     var un = Number(g.unread || 0);
+    if (pf.mute) un = 0;
     return '<div class="fr-item">' +
       '<span class="fr-item-ava"><span class="fr-group-ava">群</span>' + (un > 0 ? '<i class="fr-unread-dot">' + (un > 99 ? '99+' : un) + '</i>' : '') + '</span>' +
-      '<div class="fr-item-main"><div class="fr-item-name">' + esc(g.name || '群聊') + (g.owner ? '<span class="fr-lv">群主</span>' : '') + '</div>' +
-      '<div class="fr-item-sub">' + Number(g.memberCount || 0) + ' 人' + (g.lastSummary ? ' · ' + esc(g.lastSummary) : '') + '</div></div>' +
+      '<div class="fr-item-main"><div class="fr-item-name">' + (pf.pin ? '📌 ' : '') + esc(g.name || '群聊') + (g.owner ? '<span class="fr-lv">群主</span>' : '') + (pf.mute ? '<span class="fr-lv">免打扰</span>' : '') + '</div>' +
+      '<div class="fr-item-sub">' + Number(g.memberCount || 0) + ' 人 · 群号 ' + esc(g.id) + (g.lastSummary ? ' · ' + esc(g.lastSummary) : '') + '</div></div>' +
+      '<button class="btn ghost" type="button" data-fr-gpin="' + g.id + '">' + (pf.pin ? '取消置顶' : '置顶') + '</button>' +
+      '<button class="btn ghost" type="button" data-fr-gmute="' + g.id + '">' + (pf.mute ? '取消免打扰' : '免打扰') + '</button>' +
       '<button class="btn primary" type="button" data-fr-gopen="' + g.id + '">打开</button>' +
       '<button class="btn ghost" type="button" data-fr-gleave="' + g.id + '">退出</button>' +
       '</div>';
+  }
+  function openGroupMembers() {
+    var c = state.chat;
+    if (!c || !c.group) return;
+    var old = document.getElementById('fr-gmembers-mask'); if (old) old.remove();
+    var canManage = c.owner || c.myRole === 'admin';
+    var rows = (c.members || []).map(function (u) {
+      var tags = (u.owner ? '群主' : (u.admin ? '管理员' : '')) + (Number(u.mutedUntil || 0) > Date.now() ? ' · 禁言中' : '');
+      var acts = '';
+      if (c.owner && !u.owner) acts += '<button class="btn ghost" type="button" data-gm-admin="' + u.serial + '" data-gm-on="' + (u.admin ? '0' : '1') + '">' + (u.admin ? '取消管理' : '设为管理') + '</button>';
+      if (canManage && !u.owner) {
+        acts += '<button class="btn ghost" type="button" data-gm-mute="' + u.serial + '">' + (Number(u.mutedUntil || 0) > Date.now() ? '解除禁言' : '禁言10分钟') + '</button>';
+        acts += '<button class="btn ghost" type="button" data-gm-kick="' + u.serial + '">踢出</button>';
+      }
+      return '<div style="display:flex;gap:6px;align-items:center;padding:5px 0;border-bottom:1px solid rgba(255,255,255,.08)">' +
+        '<div style="flex:1;min-width:0"><b>' + esc(displayName(u)) + '</b> <span class="hint">#' + esc(u.serial) + (tags ? ' · ' + tags : '') + '</span></div>' + acts + '</div>';
+    }).join('');
+    var html = '<div id="fr-gmembers-mask" style="position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:9999;display:flex;align-items:center;justify-content:center">' +
+      '<div style="background:#111a24;color:#e8f1ff;border-radius:12px;padding:14px 16px;max-width:92vw;max-height:80vh;overflow:auto;min-width:280px">' +
+      '<b>群成员（' + (c.members || []).length + '）</b>' +
+      (c.muting ? '' : '') + rows +
+      '<div style="margin-top:10px"><button class="btn ghost" type="button" id="fr-gmembers-close">关闭</button></div>' +
+      '</div></div>';
+    document.body.insertAdjacentHTML('beforeend', html);
+    document.getElementById('fr-gmembers-close').addEventListener('click', function () { var m = document.getElementById('fr-gmembers-mask'); if (m) m.remove(); });
   }
   function groupCreateHTML() {
     var opts = state.friends.map(function (u) {
@@ -141,6 +179,8 @@
       '<b>新建群聊</b>' +
       '<div class="fr-group-new-row"><input id="fr-group-name" maxlength="30" placeholder="群名（1~30 字）"><button class="btn primary" type="button" id="fr-group-create">创建</button></div>' +
       (state.friends.length ? '<div class="fr-group-members">' + opts + '</div>' : '<p class="hint">先加好友，才能拉人进群。</p>') +
+      '<div class="fr-group-new-row"><input id="fr-group-find" maxlength="40" placeholder="按群号 / 群名搜群"><button class="btn ghost" type="button" id="fr-group-find-btn">搜索群</button></div>' +
+      '<div id="fr-group-find-result" class="hint"></div>' +
       '</div>';
   }
   function renderList() {
@@ -156,7 +196,8 @@
     if (state.tab === 'friends') {
       h += state.friends.length ? state.friends.map(function (u) { return itemHTML(u, 'friend'); }).join('') : '<p class="hint">还没有好友。在上面输入对方编号申请吧。</p>';
     } else if (state.tab === 'groups') {
-      h += groupCreateHTML() + (state.groups.length ? state.groups.map(groupItemHTML).join('') : '<p class="hint">还没有群聊。起个群名、勾选好友就能建群。</p>');
+      var gs2 = state.groups.slice().sort(function (a, b) { return (gPref(b.id).pin ? 1 : 0) - (gPref(a.id).pin ? 1 : 0); });
+      h += groupCreateHTML() + (gs2.length ? gs2.map(groupItemHTML).join('') : '<p class="hint">还没有群聊。起个群名、勾选好友就能建群。</p>');
     } else if (state.tab === 'incoming') {
       h += state.incoming.length ? state.incoming.map(function (u) { return itemHTML(u, 'incoming'); }).join('') : '<p class="hint">没有新的好友申请。</p>';
     } else {
@@ -219,10 +260,12 @@
     var av = m.mine ? myAv : otherAv;
     var avHtml = av ? '<img src="' + esc(av) + '" alt="">' : '<span class="fr-ava">' + esc(String(name).slice(0, 1).toUpperCase()) + '</span>';
     var avSerial = m.mine ? (acc && acc.user && acc.user.serial) : ((m.sender && m.sender.serial) || (state.chat && state.chat.serial) || '');
-    return '<div class="fr-msg-row' + (m.mine ? ' me' : '') + '">' +
+    var atMe = false;
+    try { if (!m.mine && m.content && (m.content.indexOf('@我') >= 0 || (myName && m.content.indexOf('@' + myName) >= 0))) atMe = true; } catch (e) {}
+    return '<div class="fr-msg-row' + (m.mine ? ' me' : '') + (atMe ? ' fr-msg-at' : '') + '">' +
       '<span class="fr-msg-ava"><span class="user-avatar-link" data-user-profile="' + esc(avSerial) + '">' + avHtml + '</span></span>' +
       '<div class="fr-msg-col"><div class="fr-msg-name">' + esc(name) + '</div>' +
-      '<div class="fr-bubble">' + (m.content ? esc(m.content).replace(/\n/g, '<br>') : '') + msgMediaHTML(m.media) +
+      '<div class="fr-bubble"' + (atMe ? ' style="box-shadow:0 0 0 2px #ffb347"' : '') + '>' + (m.content ? esc(m.content).replace(/\n/g, '<br>') : '') + msgMediaHTML(m.media) +
       '<div class="fr-msg-time">' + esc(timeAgo(m.at)) + '</div></div></div></div>';
   }
   function renderPreview() {
@@ -285,6 +328,15 @@
     var chatTitle = c.group
       ? ('<div class="fr-chat-title"><b>' + esc(c.name || '群聊') + '</b> <span class="fr-lv">群聊 · ' + Number((c.members || []).length || 1) + ' 人</span></div>')
       : ('<div class="fr-chat-title"><b>' + esc(displayName(c)) + '</b> <span class="fr-lv">' + esc(levelLabel(c)) + '</span></div>');
+    var noticeBar = '';
+    if (c.group) {
+      noticeBar = '<div class="fr-group-notice" style="padding:4px 8px;font-size:13px">' +
+        (c.notice ? '<b>群公告：</b>' + esc(c.notice) : '<span class="hint">还没有群公告</span>') +
+        ((c.owner || c.myRole === 'admin') ? ' <button class="btn ghost" type="button" data-fr-gnotice="1">' + (c.notice ? '改公告' : '写公告') + '</button>' : '') +
+        (c.owner ? ' <button class="btn ghost" type="button" data-fr-gopenjoin="' + (c.openJoin ? '0' : '1') + '">' + (c.openJoin ? '关闭群号加入' : '允许群号加入') + '</button>' : '') +
+        ' <button class="btn ghost" type="button" data-fr-gmembers="1">成员 ' + (c.members || []).length + '</button>' +
+        '</div>';
+    }
     var inviteHTML = '';
     if (c.group) {
       var outside = state.friends.filter(function (u) { return !(c.members || []).some(function (m) { return m.serial === u.serial; }); });
@@ -298,7 +350,7 @@
     var h = '<div class="fr-chat">' +
       '<div class="fr-chat-head"><span class="fr-chat-ava">' + (c.group ? '<span class="fr-group-ava">群</span>' : avatarHTML(c)) + '</span>' +
       chatTitle +
-      '<button class="btn ghost" type="button" data-fr-back="1">← 返回</button></div>' + inviteHTML +
+      '<button class="btn ghost" type="button" data-fr-back="1">← 返回</button></div>' + inviteHTML + noticeBar +
       '<div class="fr-chat-body" id="fr-chat-body">' + (c.messages.length ? c.messages.map(messageHTML).join('') : '<p class="hint">还没有消息，打个招呼吧～</p>') + '</div>' +
       '<div class="fr-chat-tools">' +
       '<label class="fr-pick-btn"><input type="file" id="fr-chat-img" accept="image/*" multiple>🖼 图片</label>' +
@@ -446,6 +498,10 @@
       if (!state.chat || !state.chat.group || state.chat.id !== groupId) return;
       state.chat.name = (d.group && d.group.name) || '群聊';
       state.chat.owner = !!(d.group && d.group.owner);
+      state.chat.notice = (d.group && d.group.notice) || '';
+      state.chat.openJoin = !!(d.group && d.group.openJoin);
+      state.chat.myRole = (d.group && d.group.myRole) || 'member';
+      state.chat.mutedUntil = (d.group && d.group.mutedUntil) || 0;
       state.chat.members = d.members || [];
       state.chat.messages = d.messages || [];
       state.chat.after = state.chat.messages.length ? state.chat.messages[state.chat.messages.length - 1].id : 0;
@@ -653,6 +709,62 @@
           await reload();
         } catch (ex) { setMsg(ex.message, true); }
         finally { t.disabled = false; }
+        return;
+      }
+      if (t.hasAttribute('data-fr-gpin')) { var gp = t.getAttribute('data-fr-gpin'); gPrefSet(gp, 'pin', !gPref(gp).pin); renderList(); return; }
+      if (t.hasAttribute('data-fr-gmute')) { var gm = t.getAttribute('data-fr-gmute'); gPrefSet(gm, 'mute', !gPref(gm).mute); renderList(); return; }
+      if (t.id === 'fr-group-find-btn') {
+        var fq = ($('#fr-group-find') || {}).value || '';
+        fq = String(fq).trim();
+        var fr = $('#fr-group-find-result');
+        if (!fq) { setMsg('输入群号或群名', true); return; }
+        if (fr) fr.innerHTML = '搜索中…';
+        try {
+          var fd = await api('/api/groups/find?q=' + encodeURIComponent(fq), 'GET');
+          var gl = fd.groups || [];
+          if (fr) fr.innerHTML = gl.length ? ('<div class="gal-tags">' + gl.map(function (x) {
+            return '<button class="gal-tag" type="button" data-fr-gjoin="' + x.id + '" title="' + (x.openJoin ? '可加入' : '未开群号加入') + '">#' + x.id + ' ' + esc(x.name) + '（' + x.memberCount + '人' + (x.openJoin ? '' : ' · 需群主开启') + '）' + (x.owner ? ' · 你创建的' : '') + '</button>';
+          }).join(' ') + '</div>') : '没搜到群。';
+        } catch (ex) { if (fr) fr.textContent = '搜索失败：' + ex.message; }
+        return;
+      }
+      if (t.hasAttribute('data-fr-gjoin')) {
+        try { var jr = await api('/api/groups/join', 'POST', { groupId: Number(t.getAttribute('data-fr-gjoin')) }); setMsg(jr.message || '已加入群聊'); await reload(); } catch (ex) { setMsg(ex.message, true); }
+        return;
+      }
+      if (t.hasAttribute('data-fr-gnotice')) {
+        if (!state.chat || !state.chat.group) return;
+        var nv = window.prompt('群公告（最多 300 字）', state.chat.notice || '');
+        if (nv == null) return;
+        try { var nr = await api('/api/groups/notice', 'POST', { groupId: state.chat.id, notice: nv }); setMsg(nr.message || '公告已更新'); await openGroup(state.chat.id); } catch (ex) { setMsg(ex.message, true); }
+        return;
+      }
+      if (t.hasAttribute('data-fr-gopenjoin')) {
+        if (!state.chat || !state.chat.group) return;
+        var op = t.getAttribute('data-fr-gopenjoin') === '1';
+        try { var ojr = await api('/api/groups/openjoin', 'POST', { groupId: state.chat.id, open: op }); setMsg(ojr.message || '已设置'); await openGroup(state.chat.id); } catch (ex) { setMsg(ex.message, true); }
+        return;
+      }
+      if (t.hasAttribute('data-fr-gmembers')) { openGroupMembers(); return; }
+      if (t.hasAttribute('data-gm-kick') || t.hasAttribute('data-gm-mute') || t.hasAttribute('data-gm-admin')) {
+        if (!state.chat || !state.chat.group) return;
+        var uid = Number(t.getAttribute('data-gm-kick') || t.getAttribute('data-gm-mute') || t.getAttribute('data-gm-admin') || 0);
+        try {
+          var mr;
+          if (t.hasAttribute('data-gm-kick')) { mr = await api('/api/groups/kick', 'POST', { groupId: state.chat.id, userId: uid }); }
+          else if (t.hasAttribute('data-gm-mute')) {
+            var tu = null; var mems = state.chat.members || [];
+            for (var mi = 0; mi < mems.length; mi++) if (mems[mi].serial === uid) { tu = mems[mi]; break; }
+            var mutedNow = tu && Number(tu.mutedUntil || 0) > Date.now();
+            mr = await api('/api/groups/mute', 'POST', { groupId: state.chat.id, userId: uid, minutes: mutedNow ? 0 : 10 });
+          } else {
+            mr = await api('/api/groups/admin', 'POST', { groupId: state.chat.id, userId: uid, admin: t.getAttribute('data-gm-on') === '1' });
+          }
+          setMsg(mr.message || '已操作');
+          var mk = document.getElementById('fr-gmembers-mask'); if (mk) mk.remove();
+          await openGroup(state.chat.id);
+          openGroupMembers();
+        } catch (ex) { setMsg(ex.message, true); }
         return;
       }
       if (t.hasAttribute('data-fr-gopen')) { openGroup(t.getAttribute('data-fr-gopen')); return; }
