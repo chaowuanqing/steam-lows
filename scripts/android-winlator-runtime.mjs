@@ -152,6 +152,14 @@ mergeDir(path.join(SRCROOT, 'assets'), path.join(MAIN, 'assets'));
     if (cs.includes(a)) { cs = cs.replace(a, b); fs.writeFileSync(contPath, cs); console.log('[winlator] DEFAULT_SCREEN_SIZE -> 640x480'); }
     else console.warn('[winlator] DEFAULT_SCREEN_SIZE patch not matched');
   }
+  const xsaPath = path.join(MAIN, 'java', 'com', 'winlator', 'XServerDisplayActivity.java');
+  if (fs.existsSync(xsaPath)) {
+    let xs = fs.readFileSync(xsaPath, 'utf8');
+    const oldTouch = 'getBoolean("move_cursor_to_touchpoint", false)';
+    const newTouch = 'getBoolean("move_cursor_to_touchpoint", true)';
+    if (xs.includes(oldTouch)) { xs = xs.replace(oldTouch, newTouch); fs.writeFileSync(xsaPath, xs); console.log('[winlator] move_cursor_to_touchpoint default true'); }
+    else console.warn('[winlator] move_cursor_to_touchpoint patch not matched');
+  }
   console.log('[gladio] PR#63 port applied');
 }
 
