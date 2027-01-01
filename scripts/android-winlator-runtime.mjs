@@ -144,6 +144,14 @@ mergeDir(path.join(SRCROOT, 'assets'), path.join(MAIN, 'assets'));
     if (ds.includes(oldForce)) { ds = ds.replace(oldForce, newForce); fs.writeFileSync(drawablePath, ds); }
     else console.warn('[gladio] Drawable.forceUpdate 片段没匹配');
   }
+  const contPath = path.join(MAIN, 'java', 'com', 'winlator', 'container', 'Container.java');
+  if (fs.existsSync(contPath)) {
+    let cs = fs.readFileSync(contPath, 'utf8');
+    const a = 'DEFAULT_SCREEN_SIZE = \"1280x720\"';
+    const b = 'DEFAULT_SCREEN_SIZE = \"640x480\"';
+    if (cs.includes(a)) { cs = cs.replace(a, b); fs.writeFileSync(contPath, cs); console.log('[winlator] DEFAULT_SCREEN_SIZE -> 640x480'); }
+    else console.warn('[winlator] DEFAULT_SCREEN_SIZE patch not matched');
+  }
   console.log('[gladio] PR#63 port applied');
 }
 
