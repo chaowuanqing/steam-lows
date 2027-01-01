@@ -3338,7 +3338,8 @@
         '<button class="btn" type="button" id="gal-jump-radar" data-name="' + esc(hit.name) + '">雷达里看史低</button>' +
         '<button class="btn primary" type="button" id="gal-jump-dl">⬇ 下载游戏文件</button>' +
         '</div>' +
-        '<div class="hint" style="margin-top:6px">同价位在售：</div><div class="gal-tags" id="gal-same-price"></div>';
+        '<div class="hint" style="margin-top:6px">同价位在售：</div><div class="gal-tags" id="gal-same-price"></div>' +
+        '<div class="hint" style="margin-top:6px">价格历史：</div><div id="gal-price-hist"><span class="hint">读取中…</span></div>';
       var jump = document.getElementById('gal-jump-radar');
       if (jump) {
         jump.addEventListener('click', function () {
@@ -3356,6 +3357,28 @@
           setStatus('往下就是可下载的游戏文件');
         });
       }
+
+      fetch('/api/game/' + hit.appid).then(function (r) { return r.json(); }).then(function (j) {
+        var el = document.getElementById('gal-price-hist');
+        if (!el) return;
+        var pts = ((j && j.history) || []).filter(function (x) { return x && x.length >= 3; });
+        if (pts.length < 2) { el.innerHTML = '<span class="hint">价格历史点还不多（每天记一个点，跑几天就有曲线了）</span>'; return; }
+        var prices = pts.map(function (x) { return Number(x[1]) || 0; });
+        var min = Math.min.apply(null, prices), max = Math.max.apply(null, prices);
+        var span = Math.max(1, max - min);
+        var w = 280, h = 70, pad = 6;
+        var step = (w - pad * 2) / Math.max(1, pts.length - 1);
+        var d = pts.map(function (x, i) {
+          var px = pad + i * step, py = h - pad - (Number(x[1]) - min) / span * (h - pad * 2);
+          return (i ? 'L' : 'M') + px.toFixed(1) + ' ' + py.toFixed(1);
+        }).join(' ');
+        var last = pts[pts.length - 1];
+        el.innerHTML = '<svg viewBox="0 0 ' + w + ' ' + h + '" style="width:' + w + 'px;max-width:100%;height:' + h + 'px;background:rgba(255,255,255,.05);border-radius:6px">' +
+          '<path d="' + d + '" fill="none" stroke="#7fd3ff" stroke-width="2"/>' +
+          '<text x="' + pad + '" y="13" font-size="10" fill="#9bc">高 ' + esc(money(max)) + '</text>' +
+          '<text x="' + pad + '" y="' + (h - 3) + '" font-size="10" fill="#9bc">低 ' + esc(money(min)) + '</text>' +
+          '</svg><div class="hint" style="font-size:11px">共 ' + pts.length + ' 个价格点 · 最近 ' + esc(String(last[0]).slice(0, 10)) + ' ' + esc(money(last[1])) + ' -' + (last[2] || 0) + '%</div>';
+      }).catch(function () { var el2 = document.getElementById('gal-price-hist'); if (el2) el2.innerHTML = '<span class="hint">价格历史读取失败</span>'; });
 
       var cmpPrice = Number(hit.finalPrice);
       if (cmpPrice > 0) {
