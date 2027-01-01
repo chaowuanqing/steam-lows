@@ -2933,7 +2933,7 @@
     var html = '<div id="gal-vndb-mask" style="position:fixed;top:0;left:0;right:0;bottom:0;background:rgba(0,0,0,.6);z-index:9999;display:flex;align-items:center;justify-content:center">' +
       '<div style="background:#111a24;color:#e8f1ff;border-radius:12px;padding:14px 16px;max-width:92vw;min-width:300px">' +
       '<b>导入 VNDB 链接</b><div class="hint">粘贴 VNDB 链接或 id（每行一个，如 https://vndb.org/v83 或 v83）</div>' +
-      '<div style="margin:6px 0"><textarea id="gal-vndb-text" style="width:100%;min-height:120px"></textarea></div>' +
+      '<div style="margin:6px 0"><textarea id="gal-vndb-text" style="width:100%;min-height:120px;background:#0d141c;color:#e8f1ff;border:1px solid #2a3a4c;border-radius:8px;padding:8px"></textarea></div>' +
       '<div style="display:flex;gap:8px"><button class="btn primary" type="button" id="gal-vndb-go">导入</button><button class="btn ghost" type="button" id="gal-vndb-cancel">取消</button></div>' +
       '<div class="hint" id="gal-vndb-msg"></div></div></div>';
     document.body.insertAdjacentHTML('beforeend', html);
@@ -2968,7 +2968,7 @@
       '<div style="background:#111a24;color:#e8f1ff;border-radius:12px;padding:14px 16px;max-width:92vw;min-width:300px">' +
       '<b>导入 Bangumi 清单</b>' +
       '<div class="hint">每行一部：<b>标题</b>，或 <b>标题[TAB]状态[TAB]评分[TAB]备注</b>（和「导出标题文本」格式一致，可以粘回来）。<br>状态可写：想玩/在看/在玩/玩过/看过（或 want/playing/done）；评分 1~10（Bangumi）或 1~5 星都行。</div>' +
-      '<div style="margin:6px 0"><textarea id="gal-bgm-text" style="width:100%;min-height:120px"></textarea></div>' +
+      '<div style="margin:6px 0"><textarea id="gal-bgm-text" style="width:100%;min-height:120px;background:#0d141c;color:#e8f1ff;border:1px solid #2a3a4c;border-radius:8px;padding:8px"></textarea></div>' +
       '<div style="display:flex;gap:8px"><button class="btn primary" type="button" id="gal-bgm-go">导入</button><button class="btn ghost" type="button" id="gal-bgm-cancel">取消</button></div>' +
       '<div class="hint" id="gal-bgm-msg"></div></div></div>';
     document.body.insertAdjacentHTML('beforeend', html);
@@ -3119,7 +3119,7 @@
       '<button class="btn ghost" type="button" data-mylist-txtout="1">导出标题文本</button>' +
       '<button class="btn ghost" type="button" data-mylist-vndbin="1">导入 VNDB</button>' +
       '<button class="btn ghost" type="button" data-mylist-report="1">年度报告</button>' +
-      '<input type="search" data-mylist-dev="1" placeholder="按会社筛选" value="' + esc(myListDev) + '" style="max-width:120px"></div>' +
+      '<input type="search" data-mylist-dev="1" placeholder="按会社筛选" value="' + esc(myListDev) + '" style="max-width:130px;background:#0d141c;color:#e8f1ff;border:1px solid #2a3a4c;border-radius:8px;padding:6px 8px"></div>' +
       '<div class="gal-mylist-tabs">' + tabs + '</div>' + sortBar;
     if (!ids.length) {
       html += '<p class="hint">这个分类下还没有作品（空清单也能用上面的导入按钮）。</p>';
