@@ -79,7 +79,7 @@ html, body {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  max-width: 46vw;
+  max-width: none;
 }
 .top-actions { display: flex; gap: 8px; flex: 0 0 auto; }
 
