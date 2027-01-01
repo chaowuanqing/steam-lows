@@ -144,7 +144,7 @@
         '<div style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap">' +
         '<button class="btn primary" type="button" id="pm-install">安装新补丁…</button>' +
         '<button class="btn ghost" type="button" id="pm-close">关闭</button></div>' +
-        '<div style="margin-top:8px;font-size:12px;opacity:.55">' + (native ? '安装时自动备份被覆盖的原文件；停用/卸载会还原原文件；启用会重新覆盖；与已启用补丁有相同文件会标出冲突。' : '支持 zip / rar / 7z，直接解压覆盖到游戏目录；「移除记录」只是清掉记录（不会还原被覆盖的文件）。重复装同名补丁会提示冲突。') + '</div>' +
+        '<div style="margin-top:8px;font-size:12px;opacity:.55">' + (native ? '安装时自动备份被覆盖的原文件；停用/卸载会还原原文件；启用会重新覆盖；与已启用补丁有相同文件、且内容不同才标出冲突（内容一样的重复覆盖不算）。' : '支持 zip / rar / 7z，直接解压覆盖到游戏目录；「移除记录」只是清掉记录（不会还原被覆盖的文件）。重复装同名补丁会提示冲突。') + '</div>' +
         '</div></div>';
       closePatchMgr();
       document.body.insertAdjacentHTML('beforeend', html);
