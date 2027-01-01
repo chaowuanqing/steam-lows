@@ -1764,7 +1764,7 @@
         if (v && out.indexOf(v) < 0) out.push(v);
       });
     });
-    return out.slice(0, 10);
+    return out.slice(0, 14);
   }
 
   /** 站点搜索用的标题变体：千恋＊万花 → 千恋万花；ExE → E×E（真红小站里叫 E×E（エグゼ）） */
@@ -1792,6 +1792,8 @@
     var s = String(q || '').trim();
     push(q);
     add(q);
+    if (/\s/.test(String(q || ''))) { add(String(q).replace(/\s+/g, '')); }
+    add(String(q).replace(/[\uFF01-\uFF5E]/g, function (ch) { return String.fromCharCode(ch.charCodeAt(0) - 0xFEE0); }));
     // 短英文标题补「E×E」写法：VNDB 标题写 ExE，站点里收录的是 E×E（エグゼ）
     var mx = s.match(/^(.+?)[xX](.+)$/);
     if (mx && /^[A-Za-z0-9]+$/.test(mx[1] + mx[2]) && (mx[1] + mx[2]).length <= 6) push(mx[1] + '×' + mx[2]);
@@ -1806,6 +1808,49 @@
     return out.slice(0, 6);
   }
 
+  // ---------- 资源结果缓存（6 小时内同一站点+关键词不重复请求）+ 带超时重试的 fetch ----------
+  var RES_CACHE_TTL = 6 * 3600 * 1000;
+  function resCacheKey(site, q) { return 'sz.res.' + site + ':' + q; }
+  function resCacheGet(site, q) {
+    try {
+      var o = JSON.parse(localStorage.getItem(resCacheKey(site, q)) || 'null');
+      if (o && Date.now() - o.t < RES_CACHE_TTL) return o.v;
+    } catch (e) {}
+    return null;
+  }
+  function resCachePut(site, q, v) {
+    try { localStorage.setItem(resCacheKey(site, q), JSON.stringify({ t: Date.now(), v: v })); } catch (e) {}
+  }
+  function resCacheClear() {
+    try {
+      var keys = [];
+      for (var i = 0; i < localStorage.length; i++) {
+        var k = localStorage.key(i);
+        if (k && k.indexOf('sz.res.') === 0) keys.push(k);
+      }
+      keys.forEach(function (k) { localStorage.removeItem(k); });
+    } catch (e) {}
+  }
+  function fetchJsonRetry(url, opts) {
+    function once() {
+      return new Promise(function (resolve, reject) {
+        var done = false;
+        var timer = setTimeout(function () { if (!done) { done = true; reject(new Error('请求超时')); } }, 15000);
+        fetch(url, opts || {}).then(function (r) {
+          if (!r.ok) throw new Error('HTTP ' + r.status);
+          return r.json();
+        }).then(function (j) {
+          if (done) return;
+          done = true; clearTimeout(timer); resolve(j);
+        }, function (e) {
+          if (done) return;
+          done = true; clearTimeout(timer); reject(e);
+        });
+      });
+    }
+    return once().catch(function () { return once(); });
+  }
+
   function renderShinnku(list, box, idx) {
     if (!box) return;
     // list 可以是「已经展开好的关键词数组」，也可以是单个标题
@@ -1814,8 +1859,8 @@
     var q = queries[use] || '';
     if (!q) return;
     box.innerHTML = '<p class="hint">正在查真红小站…</p>';
-    fetch(RELAY_BASE + '/api/shinnku?q=' + encodeURIComponent(q))
-      .then(function (r) { return r.json(); })
+    var ck = resCacheGet('shinnku', q);
+    (ck ? Promise.resolve(ck) : fetchJsonRetry(RELAY_BASE + '/api/shinnku?q=' + encodeURIComponent(q)).then(function (jj) { resCachePut('shinnku', q, jj); return jj; }))
       .then(function (j) {
         if (j && j.error) throw new Error(j.error);
         var raw = (j && j.items) || [];
@@ -2008,8 +2053,8 @@
     if (!q) return;
     box.innerHTML = '<p class="hint">正在查稻荷GAL…</p>';
     var url = RELAY_BASE + '/api/inari?q=' + encodeURIComponent(q);
-    fetch(url)
-      .then(function (r) { return r.json(); })
+    var ck = resCacheGet('inari', q);
+    (ck ? Promise.resolve(ck) : fetchJsonRetry(url).then(function (jj) { resCachePut('inari', q, jj); return jj; }))
       .then(function (j) {
         if (j && j.error) throw new Error(j.error);
         if (!j || !j.results || !j.results.length) {
@@ -2045,8 +2090,8 @@
             var itemsBox = box.querySelector('#gal-inari-items');
             if (!id || !itemsBox) return;
             itemsBox.innerHTML = '<p class="hint">读取资源…</p>';
-            fetch(RELAY_BASE + '/api/inari?id=' + encodeURIComponent(id))
-              .then(function (r) { return r.json(); })
+            var dck = resCacheGet('inari', 'id:' + id);
+            (dck ? Promise.resolve(dck) : fetchJsonRetry(RELAY_BASE + '/api/inari?id=' + encodeURIComponent(id)).then(function (dd) { resCachePut('inari', 'id:' + id, dd); return dd; }))
               .then(function (d) {
                 itemsBox.innerHTML = inariItemsHtml(d, queries);
                 bindInariDownloads(itemsBox);
@@ -2101,7 +2146,8 @@
     var q = queries[use] || '';
     if (!q) return;
     box.innerHTML = '<p class="hint">正在查一起萌 LetMoe…</p>';
-    nativeGetJson(LETMOE + '/api/v1/search?type=game&q=' + encodeURIComponent(q) + '&content_limit=all')
+    var lck = resCacheGet('letmoe', q);
+    (lck ? Promise.resolve(lck) : nativeGetJson(LETMOE + '/api/v1/search?type=game&q=' + encodeURIComponent(q) + '&content_limit=all').then(function (jj) { resCachePut('letmoe', q, jj); return jj; }))
       .then(function (j) {
         var items = (j && j.data && j.data.items) || [];
         var rel = items.filter(function (it) { return it && titleRelevant(it.name, queries); });
@@ -2206,7 +2252,8 @@
     var q = queries[use] || '';
     if (!q) return;
     box.innerHTML = '<p class="hint">正在查鲲 Galgame 补丁…</p>';
-    nativeGetJson(MOYU + '/api/v1/search?keywords=' + encodeURIComponent(q) + '&type=resource&page=1&limit=12')
+    var mck = resCacheGet('moyu', q);
+    (mck ? Promise.resolve(mck) : nativeGetJson(MOYU + '/api/v1/search?keywords=' + encodeURIComponent(q) + '&type=resource&page=1&limit=12').then(function (jj) { resCachePut('moyu', q, jj); return jj; }))
       .then(function (j) {
         var items = (j && j.data && j.data.items) || [];
         var rel = items.filter(function (it) { return it && titleRelevant(it.name, queries); }).slice(0, 6);
@@ -3038,6 +3085,7 @@
     var q = mainTitle || vn.title || '';
     var dl = '';
     dl += '<p class="hint" id="gal-dl-hint">只显示直链资源（网盘链接不显示）；没列出来就是暂时没搜到。</p>';
+    dl += '<div class="gal-dl-actions"><button class="btn ghost" type="button" id="gal-dl-refresh">重新抓取</button> <button class="btn ghost" type="button" id="gal-dl-feedback">缺资源 / 报错反馈</button></div>';
     dl += '<div class="gal-site-sec" id="gal-files-sec" hidden><h4 class="gal-sub">喵喵盘</h4><div id="gal-files" class="gal-files"><p class="hint">正在查喵喵盘里的文件…</p></div></div>';
     dl += '<div class="gal-site-sec" id="gal-shinnku-sec" hidden><h4 class="gal-sub">真红小站</h4><div id="gal-shinnku" class="gal-files"><p class="hint">正在查真红小站…</p></div></div>';
     dl += '<div class="gal-site-sec" id="gal-inari-sec" hidden><h4 class="gal-sub">稻荷GAL</h4><div id="gal-inari" class="gal-files"><p class="hint">正在查稻荷GAL…</p></div></div>';
@@ -3046,6 +3094,33 @@
     dlBox.innerHTML = dl;
     // 中文名 / 日文名 / 英文名 / 别名 都拿去试：像「变态监狱」这种只在日文名收录的站才搜得到
     var queries = siteQueries([mainTitle, ja, vn.title, zh, vn.alttitle]);
+    var dlRefreshBtn = document.getElementById('gal-dl-refresh');
+    if (dlRefreshBtn) dlRefreshBtn.addEventListener('click', function () {
+      resCacheClear();
+      renderShinnku(queries, document.getElementById('gal-shinnku'));
+      renderInari(queries, document.getElementById('gal-inari'));
+      renderLetmoe(queries, document.getElementById('gal-letmoe'));
+      renderMoyu(queries, document.getElementById('gal-moyu'));
+      setStatus('已清空缓存，正在重新抓取…');
+    });
+    var dlFeedbackBtn = document.getElementById('gal-dl-feedback');
+    if (dlFeedbackBtn) dlFeedbackBtn.addEventListener('click', function () {
+      var note = window.prompt('缺什么资源 / 哪一项不对？写一句就行（会发给管理员）', '');
+      if (note == null) return;
+      var payload = JSON.stringify({
+        vn: vn.id || '', title: mainTitle || vn.title || '', zh: zh || '', ja: ja || '',
+        queries: queries, note: String(note || '').slice(0, 300), url: location.href
+      });
+      dlFeedbackBtn.disabled = true;
+      fetch(RELAY_BASE + '/api/resource-feedback', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: payload })
+        .then(function (r) { return r.json(); })
+        .then(function (jj) {
+          dlFeedbackBtn.disabled = false;
+          if (jj && jj.error) { setStatus('反馈失败：' + jj.error, true); return; }
+          setStatus('已反馈，谢谢！管理员会补规则');
+        })
+        .catch(function (e) { dlFeedbackBtn.disabled = false; setStatus('反馈失败：' + (e.message || e), true); });
+    });
     renderShinnku(queries, document.getElementById('gal-shinnku'));
     renderInari(queries, document.getElementById('gal-inari'));
     renderLetmoe(queries, document.getElementById('gal-letmoe'));
