@@ -383,6 +383,7 @@
         else if (pickerState.mode === 'winarchive') winImportArchive(f.getAttribute('data-kr-pfile'), f.getAttribute('data-kr-pname') || '');
         else if (pickerState.mode === 'patch') { if (pickerState.autoPatch) autoPatchVisit(f.getAttribute('data-kr-pfile'), f.getAttribute('data-kr-pname') || ''); else applyPatch(f.getAttribute('data-kr-pfile'), f.getAttribute('data-kr-pname') || ''); }
         else if (pickerState.mode === 'saverestore') restoreSaveZip(f.getAttribute('data-kr-pfile'), f.getAttribute('data-kr-pname') || '');
+        else if (pickerState.mode === 'krentry') manualEntryImport(f.getAttribute('data-kr-pfile') || '');
         else chooseArchive(f.getAttribute('data-kr-pfile'), f.getAttribute('data-kr-pname') || '');
       }
     });
@@ -419,6 +420,9 @@
         } else if ((pickerState.mode === 'file' || pickerState.mode === 'winarchive' || pickerState.mode === 'patch' || pickerState.mode === 'saverestore') && (it.archive || /\.(zip|rar|7z|tar|gz|bz2|xz|tgz)$/i.test(it.name || ''))) {
           html += '<button class="kr-pick-row" type="button" data-kr-pfile="' + esc(it.path) + '" data-kr-pname="' + esc(it.name) + '">' +
             '<span class="kr-pick-ico">📦</span><span>' + esc(it.name) + '</span><span class="kr-pick-size">' + esc(fmtSize(it.size)) + '</span></button>';
+        } else if (pickerState.mode === 'krentry' && !it.dir) {
+          html += '<button class="kr-pick-row" type="button" data-kr-pfile="' + esc(it.path) + '" data-kr-pname="' + esc(it.name) + '">' +
+            '<span class="kr-pick-ico">📄</span><span>' + esc(it.name) + '</span><span class="kr-pick-size">' + esc(fmtSize(it.size)) + '</span></button>';
         } else if (pickerState.mode === 'exe' && /\.(exe|bat)$/i.test(it.name || '')) {
           html += '<button class="kr-pick-row" type="button" data-kr-pfile="' + esc(it.path) + '" data-kr-pname="' + esc(it.name) + '">' +
             '<span class="kr-pick-ico">🪟</span><span>' + esc(it.name) + '</span><span class="kr-pick-size">' + esc(fmtSize(it.size)) + '</span></button>';
@@ -430,7 +434,7 @@
       list.innerHTML = '<p class="hint warn">读取失败：' + esc((e && e.message) || e) + '</p>';
     }
   }
-  async function openPicker(mode) {
+  async function openPicker(mode, startPath) {
     var p = getPlugin();
     if (!p || !p.fsList) { setStatus('仅手机版支持导入', true); return; }
     try {
@@ -444,7 +448,7 @@
       }
       pickerState.mode = mode;
       var m = ensurePicker();
-      byId('kr-picker-title').textContent = mode === 'dir' ? '选择游戏文件夹（KR / ONS / Windows）' : (mode === 'exe' ? '选择 Windows 游戏 exe' : (mode === 'patch' ? '选择补丁压缩包（zip / rar / 7z）' : (mode === 'saverestore' ? '选择存档备份 zip' : (mode === 'winarchive' ? '选择 Windows 游戏压缩包' : '选择 galgame 压缩包'))));
+      byId('kr-picker-title').textContent = mode === 'dir' ? '选择游戏文件夹（KR / ONS / Windows）' : (mode === 'exe' ? '选择 Windows 游戏 exe' : (mode === 'patch' ? '选择补丁压缩包（zip / rar / 7z）' : (mode === 'saverestore' ? '选择存档备份 zip' : (mode === 'krentry' ? '手动选择启动文件（.xp3 / .exe / nscript.dat 等）' : (mode === 'winarchive' ? '选择 Windows 游戏压缩包' : '选择 galgame 压缩包')))));
       byId('kr-picker-here').hidden = mode !== 'dir';
       var pwWrap = byId('kr-picker-pass-wrap');
       if (pwWrap) pwWrap.hidden = !(mode === 'file' || mode === 'winarchive' || mode === 'patch');
@@ -455,7 +459,8 @@
       var roots = await p.fsRoots();
       renderPickerRoots((roots && roots.roots) || []);
       var list = (roots && roots.roots) || [];
-      if (list.length) await loadPickerPath(list[0].path);
+      if (startPath) await loadPickerPath(startPath);
+      else if (list.length) await loadPickerPath(list[0].path);
     } catch (e) {
       setStatus('打开文件浏览器失败：' + ((e && e.message) || e), true);
     }
@@ -752,7 +757,27 @@
     setStatus('正在导入文件夹…');
     try {
       var g = await p.krImportFolderPath({ path: path });
-      setStatus('导入完成：' + ((g && g.name) || 'KR 游戏') + '，正在刷新…');
+      setStatus((g && g.message) ? (g.message + '，正在刷新…') : ('导入完成：' + ((g && g.name) || 'KR 游戏') + '，正在刷新…'));
+      await refresh();
+    } catch (e) {
+      var msg = String((e && e.message) || e);
+      if (/没找到|手动选择|没识别/.test(msg)) {
+        setStatus('没识别到启动文件：请在下面的文件列表里手动点选要启动的文件（.xp3 / .exe / nscript.dat 等）', true);
+        openPicker('krentry', path);
+      } else {
+        setStatus('导入失败：' + msg, true);
+      }
+    }
+  }
+  async function manualEntryImport(fp) {
+    var p = getPlugin();
+    if (!p || !p.krImportFolderPath) { setStatus('当前版本不支持手动选择启动文件', true); return; }
+    var dir = pickerState.path || '';
+    var m = byId('kr-picker'); if (m) m.hidden = true;
+    setStatus('正在用选中的启动文件导入…');
+    try {
+      var g = await p.krImportFolderPath({ path: dir, entry: fp });
+      setStatus((g && g.message) ? (g.message + '，正在刷新…') : ('导入完成：' + ((g && g.name) || '游戏') + '，正在刷新…'));
       await refresh();
     } catch (e) {
       setStatus('导入失败：' + ((e && e.message) || e), true);
