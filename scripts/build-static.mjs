@@ -130,15 +130,27 @@ if (!NO_DATA) {
   fs.writeFileSync(dataFile, JSON.stringify(outData));
 
   // 价格历史点（archive.points，每天最多一个点）：给详情页「价格历史曲线」用
+  // 按 appid % 4 分片（hist-0..3.json），每片约 11MB；整份 hist.json 44MB 超过 Cloudflare Pages 单文件 25MiB 上限，
+  // 会让 wrangler pages deploy 整个失败（suizhi-web 数据停在旧版）。客户端 api-shim 按同样规则取片。
   try {
-    const hist = {};
+    const SHARDS = 4;
+    const buckets = [];
+    for (let n = 0; n < SHARDS; n++) buckets.push({});
+    let histGames = 0;
     for (const [id, g] of Object.entries(archive.games || {})) {
-      if (g && Array.isArray(g.points) && g.points.length > 1) hist[id] = g.points;
+      if (!g || !Array.isArray(g.points) || g.points.length <= 1) continue;
+      const pts = g.points.length > 240 ? g.points.slice(-240) : g.points;
+      buckets[Math.abs(Number(id) || 0) % SHARDS][id] = pts;
+      histGames++;
     }
-    if (Object.keys(hist).length) {
-      fs.writeFileSync(path.join(DIST, 'data', 'hist.json'), JSON.stringify({ updatedAt: latest.updatedAt, points: hist }));
-      console.log('[hist] 价格历史点：' + Object.keys(hist).length + ' 个游戏');
+    for (let n = 0; n < SHARDS; n++) {
+      if (!Object.keys(buckets[n]).length) continue;
+      fs.writeFileSync(path.join(DIST, 'data', 'hist-' + n + '.json'), JSON.stringify({ updatedAt: latest.updatedAt, points: buckets[n] }));
     }
+    // 清理旧的大文件，避免它跟着 dist 一起上传把 Cloudflare Pages 部署顶掉
+    const oldHist = path.join(DIST, 'data', 'hist.json');
+    if (fs.existsSync(oldHist)) fs.rmSync(oldHist);
+    if (histGames) console.log('[hist] 价格历史点：' + histGames + ' 个游戏（分 ' + SHARDS + ' 片）');
   } catch (e) { console.warn('[hist] 生成失败：' + e.message); }
 
   // galgame 全库（含没打折的）：给「Galgame」页签补充未在特惠中的作品
