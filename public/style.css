@@ -75,10 +75,12 @@ html, body {
 .brand p {
   margin: 2px 0 0;
   font-size: 12px;
+  line-height: 1.25;
   color: var(--muted);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
+  word-break: break-word;
   max-width: none;
 }
 .top-actions { display: flex; gap: 8px; flex: 0 0 auto; }
