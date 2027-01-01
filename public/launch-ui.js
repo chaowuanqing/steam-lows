@@ -381,7 +381,7 @@
       if (f) {
         if (pickerState.mode === 'exe') winImport(f.getAttribute('data-kr-pfile'), f.getAttribute('data-kr-pname') || '');
         else if (pickerState.mode === 'winarchive') winImportArchive(f.getAttribute('data-kr-pfile'), f.getAttribute('data-kr-pname') || '');
-        else if (pickerState.mode === 'patch') applyPatch(f.getAttribute('data-kr-pfile'), f.getAttribute('data-kr-pname') || '');
+        else if (pickerState.mode === 'patch') { if (pickerState.autoPatch) autoPatchVisit(f.getAttribute('data-kr-pfile'), f.getAttribute('data-kr-pname') || ''); else applyPatch(f.getAttribute('data-kr-pfile'), f.getAttribute('data-kr-pname') || ''); }
         else if (pickerState.mode === 'saverestore') restoreSaveZip(f.getAttribute('data-kr-pfile'), f.getAttribute('data-kr-pname') || '');
         else chooseArchive(f.getAttribute('data-kr-pfile'), f.getAttribute('data-kr-pname') || '');
       }
@@ -460,9 +460,42 @@
       setStatus('打开文件浏览器失败：' + ((e && e.message) || e), true);
     }
   }
+  function guessGameForPatch(patchName) {
+    var pn = String(patchName || '').replace(/\.[A-Za-z0-9]{2,5}$/, '');
+    function simp(s) { return String(s || '').toLowerCase().replace(/[\s\u3000·・:：\-–—_'"“”‘’()（）\[\]【】!！?？,，.。~～＊*×✕★☆]/g, ''); }
+    var pnS = simp(pn); if (!pnS) return null;
+    var best = null, bs = 0;
+    for (var i = 0; i < lastGames.length; i++) {
+      var g = lastGames[i]; var gn = simp(g.name || ''); if (!gn) continue;
+      var sc = 0;
+      if (pnS.indexOf(gn) >= 0) sc = Math.min(1, gn.length / Math.max(4, pnS.length) + 0.4);
+      else if (gn.indexOf(pnS) >= 0) sc = 0.7;
+      else {
+        var hit = 0; for (var k = 0; k < gn.length - 1; k++) { if (pnS.indexOf(gn.substr(k, 2)) >= 0) hit++; }
+        sc = (2 * hit) / Math.max(1, (gn.length - 1) + (pnS.length - 1)) * 0.8;
+      }
+      if (sc > bs) { bs = sc; best = g; }
+    }
+    return bs >= 0.35 ? best : null;
+  }
+  async function autoPatchVisit(path, name) {
+    var g = guessGameForPatch(name || path);
+    if (!g) { setStatus('没能从文件名识别出是哪个游戏：请到该游戏卡片点「补丁」再选这个压缩包', true); return; }
+    pickerState.patchTarget = g.path || '';
+    pickerState.patchKey = patchKey(g.id, g.path || '');
+    setStatus('识别为：' + (g.name || '') + '，正在安装补丁…');
+    await applyPatch(path, name);
+  }
   async function pickPatch(target, gameId) {
+    pickerState.autoPatch = false;
     pickerState.patchTarget = target || '';
     pickerState.patchKey = patchKey(gameId || '', target || '');
+    openPicker('patch');
+  }
+  function pickPatchAuto() {
+    pickerState.autoPatch = true;
+    pickerState.patchTarget = '';
+    pickerState.patchKey = '';
     openPicker('patch');
   }
   async function applyPatch(path, name) {
@@ -912,6 +945,8 @@
     }
     var archiveBtn = byId('kr-archive-btn');
     if (archiveBtn) archiveBtn.addEventListener('click', pickArchive);
+    var patchAutoBtn = byId('kr-patch-auto-btn');
+    if (patchAutoBtn) patchAutoBtn.addEventListener('click', pickPatchAuto);
     var pickBtn = byId('kr-pick-btn');
     if (pickBtn) pickBtn.addEventListener('click', pick);
     var refreshBtn = byId('kr-refresh-btn');
