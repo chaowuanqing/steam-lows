@@ -1687,7 +1687,18 @@
   var SHINNKU_LABEL = { pc: 'PC', krkr: '模拟器', apk: '直装', patch: '补丁', other: '其他' };
 
   /** 走原生 DownloadManager（App 内下载，不打开浏览器）；网页版退化成新标签 */
+  /** 下载文件名没有扩展名时，从 URL 补上（站点给的名字往往只有标题，保存下来打不开/无法识别） */
+  function ensureDlExt(name, url) {
+    name = String(name || '').trim();
+    if (!name) return '';
+    if (/\.(zip|rar|7z|apk|iso|tar\.gz|tgz|exe|bin|img|pdf|mp4|mkv|wav|mp3|flac)$/i.test(name)) return name;
+    var u = String(url || '').split('?')[0].split('#')[0];
+    var m = /\.(zip|rar|7z|apk|iso|tar\.gz|tgz|exe|bin|img|pdf|mp4|mkv|wav|mp3|flac)$/i.exec(u);
+    if (m) return name + m[0].toLowerCase();
+    return name;
+  }
   function nativeDownload(url, name) {
+    name = ensureDlExt(name, url);
     if (typeof window.szNativeDownload === 'function') return window.szNativeDownload(url, name);
     var C = window.Capacitor;
     if (C && C.Plugins && C.Plugins.ScreenLingo && C.Plugins.ScreenLingo.download) {
