@@ -28,7 +28,7 @@
   var DETAIL_FIELDS =
     'id,title,alttitle,titles{lang,title,latin,official,main},description,image.url,screenshots{url},' +
     'released,rating,votecount,length_minutes,platforms,developers{id,name},' +
-    'tags{id,name,rating,spoiler,category},extlinks{url,label}';
+    'tags{id,name,rating,spoiler,category},extlinks{url,label},relations{id,relation,title}';
 
   var busy = false;
   var lastQuery = '';
@@ -3001,6 +3001,34 @@
     });
   }
 
+  function renderRelated(vn) {
+    var box = document.getElementById('gal-related');
+    if (!box) return;
+    var rel = (vn.relations || []).filter(function (x) { return x && x.id; });
+    var relHtml = rel.map(function (x) {
+      return '<button class="gal-tag" type="button" data-related-id="' + esc(x.id) + '" title="' + esc(x.relation || '') + '">' +
+        esc(x.title || x.id) + (x.relation ? ' <small>' + esc(x.relation) + '</small>' : '') + '</button>';
+    }).join(' ');
+    var devs = vn.developers || [];
+    box.innerHTML = (rel.length ? '<div class="hint">系列 / 相关：</div><div class="gal-tags" id="gal-related-list">' + relHtml + '</div>' : '') +
+      '<div class="hint" style="margin-top:6px">同会社作品：</div><div class="gal-tags" id="gal-same-dev"><span class="hint">读取中…</span></div>';
+    Array.prototype.forEach.call(box.querySelectorAll('[data-related-id]'), function (b) {
+      b.addEventListener('click', function () { openDetail(b.getAttribute('data-related-id')); });
+    });
+    if (!devs.length) { var sd0 = document.getElementById('gal-same-dev'); if (sd0) sd0.innerHTML = '<span class="hint">这个作品没标会社</span>'; return; }
+    vndbByDeveloper(devs[0].id, 12).then(function (list) {
+      var same = (list || []).filter(function (x) { return x && x.id !== vn.id; }).slice(0, 6);
+      var el = document.getElementById('gal-same-dev');
+      if (!el) return;
+      el.innerHTML = same.length ? same.map(function (x) {
+        return '<button class="gal-tag" type="button" data-related-id="' + esc(x.id) + '">' + esc(x.title || x.id) + (x.rating ? ' ★' + Number(x.rating).toFixed(1) : '') + '</button>';
+      }).join(' ') : '<span class="hint">没找到同会社的其他作品</span>';
+      Array.prototype.forEach.call(el.querySelectorAll('[data-related-id]'), function (b) {
+        b.addEventListener('click', function () { openDetail(b.getAttribute('data-related-id')); });
+      });
+    }).catch(function () { var el2 = document.getElementById('gal-same-dev'); if (el2) el2.innerHTML = '<span class="hint">同会社作品读取失败</span>'; });
+  }
+
   function renderDetail(vn) {
     var titles = vn.titles || [];
     var zh = '';
@@ -3123,8 +3151,10 @@
     });
     html += '<div class="gal-section"><h4>链接</h4><div class="tr-actions">' + links + '</div></div>';
 
+    html += '<div class="gal-section"><h4>相关作品</h4><div id="gal-related"><p class="hint">读取中…</p></div></div>';
     detailEl.innerHTML = detailBarHTML() + html;
     renderMyListBtns(vn, mainTitle);
+    try { renderRelated(vn); } catch (e) {}
     bindGalReview(vn);
 
     // 类型标签：点一下按这个类型列作品（走「类型一览」那套标签 id）
