@@ -3109,7 +3109,8 @@ public class ScreenLingoPlugin extends Plugin {
                 if (o != null && id.equals(o.optString("id", ""))) { found = o; break; }
             }
             if (found == null) throw new Exception("找不到这个 Windows 游戏");
-            java.io.File exe = new java.io.File(found.optString("path", ""));
+            String override = call.getString("exe", "");
+            java.io.File exe = new java.io.File(override != null && !override.isEmpty() ? override : found.optString("path", ""));
             if (!exe.isFile()) throw new Exception("exe 文件不存在，可能被移动或删除了");
             String dir = found.optString("dir", exe.getParentFile() == null ? "" : exe.getParentFile().getAbsolutePath());
             // 首次启动自动解压 rootfs + 创建默认容器，然后直接拉起内置 XServer；不需要先点 Windows 管理器
@@ -3136,6 +3137,100 @@ public class ScreenLingoPlugin extends Plugin {
             return;
         } catch (Throwable e) {
             call.reject("启动 Windows 游戏失败：" + (e.getMessage() == null ? "未知错误" : e.getMessage()));
+        }
+    }
+
+    @PluginMethod
+    public void winExes(PluginCall call) {
+        String id = call.getString("id", "");
+        if (id == null || id.isEmpty()) { call.reject("缺少 Windows 游戏 id"); return; }
+        try {
+            org.json.JSONArray store = winLoad();
+            org.json.JSONObject found = null;
+            for (int i = 0; i < store.length(); i++) {
+                org.json.JSONObject o = store.optJSONObject(i);
+                if (o != null && id.equals(o.optString("id", ""))) { found = o; break; }
+            }
+            if (found == null) throw new Exception("找不到这个 Windows 游戏");
+            String dir = found.optString("dir", "");
+            if (dir.isEmpty()) {
+                java.io.File exe0 = new java.io.File(found.optString("path", ""));
+                dir = exe0.getParentFile() == null ? "" : exe0.getParentFile().getAbsolutePath();
+            }
+            java.io.File base = new java.io.File(dir);
+            if (!base.isDirectory()) throw new Exception("游戏目录不存在：" + dir);
+            java.util.List<java.io.File> out = new java.util.ArrayList<>();
+            winScanExes(base, 4, out);
+            java.util.Collections.sort(out, new java.util.Comparator<java.io.File>() {
+                public int compare(java.io.File a, java.io.File b) { return Long.compare(b.length(), a.length()); }
+            });
+            com.getcapacitor.JSArray arr = new com.getcapacitor.JSArray();
+            int n = 0;
+            String curPath = found.optString("path", "");
+            for (java.io.File f : out) {
+                JSObject o = new JSObject();
+                o.put("path", f.getAbsolutePath());
+                o.put("name", f.getName());
+                o.put("size", f.length());
+                o.put("current", f.getAbsolutePath().equals(curPath));
+                arr.put(o);
+                if (++n >= 80) break;
+            }
+            JSObject ret = new JSObject();
+            ret.put("ok", true);
+            ret.put("dir", dir);
+            ret.put("items", arr);
+            call.resolve(ret);
+        } catch (Throwable e) {
+            call.reject("查找 exe 失败：" + (e.getMessage() == null ? "未知错误" : e.getMessage()));
+        }
+    }
+
+    private void winScanExes(java.io.File dir, int depth, java.util.List<java.io.File> out) {
+        if (dir == null || !dir.isDirectory() || depth < 0 || out.size() >= 200) return;
+        java.io.File[] ks = dir.listFiles();
+        if (ks == null) return;
+        for (java.io.File f : ks) {
+            if (f == null || f.getName().startsWith(".")) continue;
+            if (f.isDirectory()) winScanExes(f, depth - 1, out);
+            else {
+                String n = f.getName().toLowerCase(java.util.Locale.ROOT);
+                if (n.endsWith(".exe") || n.endsWith(".bat")) out.add(f);
+            }
+        }
+    }
+
+    @PluginMethod
+    public void winSetExe(PluginCall call) {
+        String id = call.getString("id", "");
+        String path = call.getString("path", "");
+        if (id == null || id.isEmpty() || path == null || path.isEmpty()) { call.reject("缺少 id 或 exe 路径"); return; }
+        try {
+            java.io.File exe = new java.io.File(path);
+            if (!exe.isFile()) throw new Exception("exe 文件不存在：" + path);
+            String lower = exe.getName().toLowerCase(java.util.Locale.ROOT);
+            if (!lower.endsWith(".exe") && !lower.endsWith(".bat")) throw new Exception("要选 .exe 或 .bat 文件");
+            org.json.JSONArray arr = winLoad();
+            boolean found = false;
+            for (int i = 0; i < arr.length(); i++) {
+                org.json.JSONObject o = arr.optJSONObject(i);
+                if (o != null && id.equals(o.optString("id", ""))) {
+                    o.put("path", exe.getAbsolutePath());
+                    o.put("exe", exe.getName());
+                    String d = exe.getParentFile() == null ? o.optString("dir", "") : exe.getParentFile().getAbsolutePath();
+                    o.put("dir", d);
+                    found = true;
+                }
+            }
+            if (!found) throw new Exception("找不到这个 Windows 游戏");
+            winSave(arr);
+            JSObject ret = new JSObject();
+            ret.put("ok", true);
+            ret.put("path", exe.getAbsolutePath());
+            ret.put("name", exe.getName());
+            call.resolve(ret);
+        } catch (Throwable e) {
+            call.reject("设置 exe 失败：" + (e.getMessage() == null ? "未知错误" : e.getMessage()));
         }
     }
 
