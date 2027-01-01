@@ -133,12 +133,16 @@
     if (v) o[k] = 1; else delete o[k];
     try { localStorage.setItem(GPREF_KEY, JSON.stringify(gPrefs)); } catch (e) {}
   }
+  function groupAvaHTML(c) {
+    if (c && c.hasAvatar) return '<img class="fr-group-ava-img" src="' + esc(API + '/api/groups/avatar?id=' + c.id + '&v=' + encodeURIComponent(c.avatarV || '')) + '" alt="">';
+    return '<span class="fr-group-ava">群</span>';
+  }
   function groupItemHTML(g) {
     var pf = gPref(g.id);
     var un = Number(g.unread || 0);
     if (pf.mute) un = 0;
     return '<div class="fr-item fr-item-group">' +
-      '<span class="fr-item-ava"><span class="fr-group-ava">群</span>' + (un > 0 ? '<i class="fr-unread-dot">' + (un > 99 ? '99+' : un) + '</i>' : '') + '</span>' +
+      '<span class="fr-item-ava">' + groupAvaHTML(g) + (un > 0 ? '<i class="fr-unread-dot">' + (un > 99 ? '99+' : un) + '</i>' : '') + '</span>' +
       '<div class="fr-item-main"><div class="fr-item-name">' + (pf.pin ? '📌 ' : '') + esc(g.name || '群聊') + (g.owner ? '<span class="fr-lv">群主</span>' : '') + (pf.mute ? '<span class="fr-lv">免打扰</span>' : '') + '</div>' +
       '<div class="fr-item-sub">' + Number(g.memberCount || 0) + ' 人 · 群号 ' + esc(g.id) + (g.lastSummary ? ' · ' + esc(g.lastSummary) : '') + '</div></div>' +
       '<button class="btn ghost" type="button" data-fr-gpin="' + g.id + '">' + (pf.pin ? '取消置顶' : '置顶') + '</button>' +
@@ -421,6 +425,7 @@
         (c.notice ? '<b>群公告：</b>' + esc(c.notice) : '<span class="hint">还没有群公告</span>') +
         ((c.owner || c.myRole === 'admin') ? ' <button class="btn ghost" type="button" data-fr-gnotice="1">' + (c.notice ? '改公告' : '写公告') + '</button>' : '') +
         (c.owner ? ' <button class="btn ghost" type="button" data-fr-gopenjoin="' + (c.openJoin ? '0' : '1') + '">' + (c.openJoin ? '关闭群号加入' : '允许群号加入') + '</button>' : '') +
+      (c.owner ? ' <label class="btn ghost" style="display:inline-flex;align-items:center;font-size:12px;padding:4px 10px">换群头像<input type="file" id="fr-group-avatar-file" accept="image/*" hidden></label>' : '') +
         ' <button class="btn ghost" type="button" data-fr-gmembers="1">成员 ' + (c.members || []).length + '</button>' +
         '</div>';
     }
@@ -435,7 +440,7 @@
         '</div>';
     }
     var h = '<div class="fr-chat">' +
-      '<div class="fr-chat-head"><span class="fr-chat-ava">' + (c.group ? '<span class="fr-group-ava">群</span>' : avatarHTML(c)) + '</span>' +
+      '<div class="fr-chat-head"><span class="fr-chat-ava">' + (c.group ? groupAvaHTML(c) : avatarHTML(c)) + '</span>' +
       chatTitle +
       (!c.group ? '<button class="btn ghost" type="button" id="fr-chat-search-btn">搜记录</button>' : '') +
       '<button class="btn ghost" type="button" data-fr-back="1">← 返回</button></div>' + inviteHTML + noticeBar +
@@ -591,6 +596,8 @@
       var d = await api('/api/groups/messages?groupId=' + groupId + '&_=' + Date.now(), 'GET');
       if (!state.chat || !state.chat.group || state.chat.id !== groupId) return;
       state.chat.name = (d.group && d.group.name) || '群聊';
+      state.chat.hasAvatar = !!(d.group && d.group.hasAvatar);
+      state.chat.avatarV = (d.group && d.group.avatarV) || '';
       state.chat.firstUnread = d.firstUnread || 0;
       state.chat.owner = !!(d.group && d.group.owner);
       state.chat.notice = (d.group && d.group.notice) || '';
@@ -607,6 +614,45 @@
       state.chat = null;
       renderList();
     }
+  }
+  async function uploadGroupAvatar(file) {
+    if (!file || !state.chat || !state.chat.group) return;
+    try {
+      setMsg('正在处理群头像…');
+      var blob = await new Promise(function (resolve, reject) {
+        var fr = new FileReader();
+        fr.onerror = function () { reject(new Error('读取图片失败')); };
+        fr.onload = function () {
+          var img = new Image();
+          img.onerror = function () { reject(new Error('图片打不开')); };
+          img.onload = function () {
+            try {
+              var size = 200, w = img.width, h = img.height;
+              var s = Math.min(size / w, size / h);
+              w = Math.max(1, Math.round(w * s)); h = Math.max(1, Math.round(h * s));
+              var c = document.createElement('canvas'); c.width = w; c.height = h;
+              c.getContext('2d').drawImage(img, 0, 0, w, h);
+              c.toBlob(function (b) { resolve(b); }, 'image/jpeg', 0.82);
+            } catch (e) { reject(e); }
+          };
+          img.src = fr.result;
+        };
+        fr.readAsDataURL(file);
+      });
+      if (!blob) throw new Error('处理图片失败');
+      var dataUrl = await new Promise(function (resolve, reject) {
+        var fr2 = new FileReader();
+        fr2.onerror = function () { reject(new Error('读取图片失败')); };
+        fr2.onload = function () { resolve(fr2.result); };
+        fr2.readAsDataURL(blob);
+      });
+      if (String(dataUrl).length > 600000) throw new Error('图片太大了，换一张小一点的');
+      await api('/api/groups/avatar', 'POST', { groupId: state.chat.id, data: dataUrl });
+      state.chat.hasAvatar = true;
+      state.chat.avatarV = String(Date.now());
+      setMsg('群头像已更新');
+      renderChat();
+    } catch (e) { setMsg('换群头像失败：' + ((e && e.message) || e), true); }
   }
   async function sendMessage() {
     if (!state.chat) return;
@@ -956,6 +1002,7 @@
       if (el.id === 'fr-chat-img') { if (el.files.length) pickChatFiles([].slice.call(el.files), false); el.value = ''; }
       else if (el.id === 'fr-chat-vid') { if (el.files.length) pickChatFiles([].slice.call(el.files), false); el.value = ''; }
       else if (el.id === 'fr-chat-any') { if (el.files.length) pickChatFiles([].slice.call(el.files), true); el.value = ''; }
+      else if (el.id === 'fr-group-avatar-file') { if (el.files.length) uploadGroupAvatar(el.files[0]); el.value = ''; }
     });
     // 聊天图片如果第一次加载失败（媒体刚上传还在传播），自动等一下重试，避免一直破图
     card.addEventListener('error', function (e) {
