@@ -382,21 +382,25 @@
     return FIRST_PAGES[key];
   }
 
-  var HIST = null, histPromise = null;
-  function loadHist() {
-    if (HIST) return Promise.resolve(HIST);
-    if (histPromise) return histPromise;
-    histPromise = fetchTimeout(DATA_BASE + 'data/hist.json', { cache: 'default' }, 9000)
+  // 价格历史按 appid % 4 分片（单文件约 11MB）；Cloudflare Pages 单文件上限 25MiB，整份 44MB 传不上去
+  var HIST_SHARDS = null, HIST_SHARD_PROMISES = null;
+  function loadHistShard(appid) {
+    if (!HIST_SHARDS) HIST_SHARDS = {};
+    if (!HIST_SHARD_PROMISES) HIST_SHARD_PROMISES = {};
+    var n = Math.abs(Number(appid) || 0) % 4;
+    if (HIST_SHARDS[n]) return Promise.resolve(HIST_SHARDS[n]);
+    if (HIST_SHARD_PROMISES[n]) return HIST_SHARD_PROMISES[n];
+    HIST_SHARD_PROMISES[n] = fetchTimeout(DATA_BASE + 'data/hist-' + n + '.json', { cache: 'default' }, 15000)
       .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
-      .then(function (j) { HIST = (j && j.points) || {}; return HIST; })
-      .catch(function () { HIST = {}; return HIST; });
-    return histPromise;
+      .then(function (j) { var o = (j && j.points) || {}; HIST_SHARDS[n] = o; return o; })
+      .catch(function () { HIST_SHARDS[n] = {}; return HIST_SHARDS[n]; });
+    return HIST_SHARD_PROMISES[n];
   }
   function buildGame(appid, histPoints) {
     var it = null;
     for (var i = 0; i < DATA.items.length; i++) if (DATA.items[i].appid === appid) { it = DATA.items[i]; break; }
     if (!it) return null;
-    var pts = histPoints && histPoints[appid];
+    var pts = histPoints;
     return {
       item: it,
       history: (pts && pts.length > 1) ? pts : (it.low ? [[new Date(it.firstSeen || DATA.updatedAt).toISOString(), it.finalPrice, it.discount]] : []),
@@ -461,8 +465,8 @@
     }
     if (path.indexOf('/api/game/') === 0) {
       var gid = Number(path.split('/')[3]);
-      return loadHist().then(function (hp) {
-        var g = buildGame(gid, hp);
+      return loadHistShard(gid).then(function (hp) {
+        var g = buildGame(gid, hp && hp[gid]);
         return g ? json(g) : json({ error: '没有这个游戏的数据' });
       });
     }
