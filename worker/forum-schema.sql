@@ -82,3 +82,7 @@ CREATE TABLE IF NOT EXISTS forum_media (
 CREATE INDEX IF NOT EXISTS idx_forum_posts_status ON forum_posts(status, created_at);
 CREATE INDEX IF NOT EXISTS idx_forum_replies_post ON forum_replies(post_id, status, created_at);
 CREATE INDEX IF NOT EXISTS idx_forum_reports_target ON forum_reports(target_type, target_id, status);
+
+-- 2027-01 论坛增强（已在线执行）：
+CREATE TABLE IF NOT EXISTS forum_post_favs (post_id INTEGER NOT NULL, user_id INTEGER NOT NULL, created_at INTEGER NOT NULL, PRIMARY KEY (post_id, user_id));
+CREATE TABLE IF NOT EXISTS forum_post_follows (post_id INTEGER NOT NULL, user_id INTEGER NOT NULL, created_at INTEGER NOT NULL, PRIMARY KEY (post_id, user_id));
