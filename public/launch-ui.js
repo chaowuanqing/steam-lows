@@ -80,7 +80,7 @@
     var rank = list.slice().sort(function (a, b) { return (b.totalMs || 0) - (a.totalMs || 0); }).slice(0, 8);
     var m = document.getElementById('play-stats-mask');
     if (m) m.remove();
-    var html = '<div id="play-stats-mask" style="position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:9999;display:flex;align-items:center;justify-content:center">' +
+    var html = '<div id="play-stats-mask" style="position:fixed;top:0;left:0;right:0;bottom:0;background:rgba(0,0,0,.6);z-index:9999;display:flex;align-items:center;justify-content:center">' +
       '<div style="background:#111a24;color:#e8f1ff;border-radius:12px;padding:14px 16px;max-width:92vw;max-height:80vh;overflow:auto;min-width:260px">' +
       '<b>游玩统计</b>' +
       '<div style="margin:8px 0 4px;opacity:.8">累计时长排行</div>' +
@@ -136,7 +136,7 @@
           '<div style="font-size:12px;opacity:.6">' + (r.time ? tsOf(r.time) : tsOf(r.at || 0)) + ' 安装' + ((r.conflicts && r.conflicts.length) ? ' · 与 ' + esc((r.conflicts || []).join('、')) + ' 有重叠文件' : '') + '</div></div>' +
           acts + '</div>';
       }).join('');
-      var html = '<div id="patch-mgr-mask" style="position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:9999;display:flex;align-items:center;justify-content:center">' +
+      var html = '<div id="patch-mgr-mask" style="position:fixed;top:0;left:0;right:0;bottom:0;background:rgba(0,0,0,.6);z-index:9999;display:flex;align-items:center;justify-content:center">' +
         '<div style="background:#111a24;color:#e8f1ff;border-radius:12px;padding:14px 16px;max-width:92vw;max-height:80vh;overflow:auto;min-width:280px">' +
         '<b>补丁管理 · ' + esc(gname || '') + '</b>' +
         '<div style="margin:8px 0;opacity:.8">已装补丁（' + arr.length + ' 条）</div>' +
@@ -554,7 +554,7 @@
         '<button class="btn ghost" type="button" data-wsave-res="' + i + '">恢复到此处…</button> ' +
         '<span class="hint" data-wsave-size="' + i + '"></span></div></div>';
     }).join('');
-    var html = '<div id="save-mgr-mask" style="position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:9999;display:flex;align-items:center;justify-content:center">' +
+    var html = '<div id="save-mgr-mask" style="position:fixed;top:0;left:0;right:0;bottom:0;background:rgba(0,0,0,.6);z-index:9999;display:flex;align-items:center;justify-content:center">' +
       '<div style="background:#111a24;color:#e8f1ff;border-radius:12px;padding:14px 16px;max-width:92vw;max-height:80vh;overflow:auto;min-width:300px">' +
       '<b>Windows 存档 · ' + esc(g.name || '') + '</b>' +
       '<div class="hint" style="font-size:11px;word-break:break-all">容器 rootfs：' + esc((info && info.root) || '') + '</div>' +
@@ -618,7 +618,7 @@
       }).join('');
       listHtml += '<p class="hint">共 ' + files.length + ' 项，合计 ' + fmtSize(total) + '</p>';
     }
-    var html = '<div id="save-mgr-mask" style="position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:9999;display:flex;align-items:center;justify-content:center">' +
+    var html = '<div id="save-mgr-mask" style="position:fixed;top:0;left:0;right:0;bottom:0;background:rgba(0,0,0,.6);z-index:9999;display:flex;align-items:center;justify-content:center">' +
       '<div style="background:#111a24;color:#e8f1ff;border-radius:12px;padding:14px 16px;max-width:92vw;max-height:80vh;overflow:auto;min-width:280px">' +
       '<b>存档管理 · ' + esc(g.name || '') + '</b>' +
       '<div class="hint" style="font-size:12px;word-break:break-all">存档目录：' + esc(dir) + '</div>' +
@@ -694,7 +694,7 @@
             '<button class="btn ghost" type="button" data-save-cloud-get="' + x.id + '" data-save-cloud-name="' + esc(x.name) + '">恢复</button>' +
             '<button class="btn ghost" type="button" data-save-cloud-del="' + x.id + '">删除</button></div>';
         }).join('');
-        var html = '<div id="save-cloud-mask" style="position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:9999;display:flex;align-items:center;justify-content:center">' +
+        var html = '<div id="save-cloud-mask" style="position:fixed;top:0;left:0;right:0;bottom:0;background:rgba(0,0,0,.6);z-index:9999;display:flex;align-items:center;justify-content:center">' +
           '<div style="background:#111a24;color:#e8f1ff;border-radius:12px;padding:14px 16px;max-width:92vw;max-height:80vh;overflow:auto;min-width:280px">' +
           '<b>云端存档 · ' + esc(g.name || '') + '</b>' +
           (rows || '<p class="hint">云端还没有这个游戏的存档</p>') +
@@ -851,7 +851,7 @@
     var dir = g.win ? (g.dir || '') : (g.path || '');
     if (!dir) { setStatus('这个游戏没有目录信息', true); return; }
     var old = document.getElementById('space-mgr-mask'); if (old) old.remove();
-    var html = '<div id="space-mgr-mask" style="position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:9999;display:flex;align-items:center;justify-content:center">' +
+    var html = '<div id="space-mgr-mask" style="position:fixed;top:0;left:0;right:0;bottom:0;background:rgba(0,0,0,.6);z-index:9999;display:flex;align-items:center;justify-content:center">' +
       '<div style="background:#111a24;color:#e8f1ff;border-radius:12px;padding:14px 16px;max-width:92vw;max-height:80vh;overflow:auto;min-width:300px">' +
       '<b>占用空间 · ' + esc(g.name || '') + '</b>' +
       '<div class="hint" style="font-size:12px;word-break:break-all">目录：' + esc(dir) + '</div>' +
@@ -902,7 +902,7 @@
           '<div class="hint" style="font-size:12px">' + esc(x.path) + ' · ' + fmtSize(Number(x.size || 0)) + '</div></div>' +
           '<button class="btn ghost" type="button" data-win-choose-exe="' + esc(x.path) + '">用这个</button></div>';
       }).join('');
-      var html = '<div id="win-exe-mask" style="position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:9999;display:flex;align-items:center;justify-content:center">' +
+      var html = '<div id="win-exe-mask" style="position:fixed;top:0;left:0;right:0;bottom:0;background:rgba(0,0,0,.6);z-index:9999;display:flex;align-items:center;justify-content:center">' +
         '<div style="background:#111a24;color:#e8f1ff;border-radius:12px;padding:14px 16px;max-width:92vw;max-height:80vh;overflow:auto;min-width:300px">' +
         '<b>选择启动 exe · ' + esc((g && g.name) || '') + '</b>' +
         '<div class="hint">目录：' + esc((r && r.dir) || '') + '</div>' +
