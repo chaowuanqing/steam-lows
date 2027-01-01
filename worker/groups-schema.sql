@@ -35,3 +35,5 @@ CREATE TABLE IF NOT EXISTS chat_group_messages (
 
 CREATE INDEX IF NOT EXISTS idx_chat_group_members_user ON chat_group_members(user_id, group_id);
 CREATE INDEX IF NOT EXISTS idx_chat_group_messages_group ON chat_group_messages(group_id, id);
+
+ALTER TABLE chat_groups ADD COLUMN avatar TEXT;
