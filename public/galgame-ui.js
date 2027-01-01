@@ -699,7 +699,7 @@
             if (sc > bestScore) { bestScore = sc; best = items[k]; }
           }
           // 0.75 以上才认（0.6 会把 a(t)rium 匹配成 Notrium / Atrium Mortis 这类不相干游戏，价格全错）
-          if (best && best.appid && bestScore >= 0.75) {
+          if (best && best.appid && bestScore >= 0.8) {
             best._query = q;
             best._match = Math.round(bestScore * 100);
             return best;
