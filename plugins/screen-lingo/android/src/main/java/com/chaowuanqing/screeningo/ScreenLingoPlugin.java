@@ -3590,6 +3590,48 @@ public class ScreenLingoPlugin extends Plugin {
     }
 
     @PluginMethod
+    public void winSaveInfo(PluginCall call) {
+        try {
+            java.io.File root = null;
+            try {
+                Class<?> rfsCls = Class.forName("com.winlator.xenvironment.RootFS");
+                Object rfs = rfsCls.getMethod("find", Context.class).invoke(null, getContext());
+                if (rfs != null) root = (java.io.File) rfsCls.getMethod("getRootDir").invoke(rfs);
+            } catch (Throwable ignored) {}
+            if (root == null) root = new java.io.File(getContext().getFilesDir(), "rootfs");
+            com.getcapacitor.JSArray arr = new com.getcapacitor.JSArray();
+            java.io.File home = new java.io.File(root, "home");
+            java.io.File[] hs = home.listFiles();
+            if (hs != null) for (java.io.File h : hs) {
+                if (h == null || !h.isDirectory() || !h.getName().startsWith("xuser-")) continue;
+                java.io.File users = new java.io.File(h, ".wine/drive_c/users");
+                java.io.File[] us = users.listFiles();
+                if (us == null) continue;
+                for (java.io.File u : us) {
+                    if (u == null || !u.isDirectory() || "Public".equalsIgnoreCase(u.getName()) || "Public Documents".equalsIgnoreCase(u.getName())) continue;
+                    String[] rels = { "AppData/Roaming", "AppData/Local", "AppData/LocalLow", "Documents", "Saved Games", "Desktop" };
+                    for (String rel : rels) {
+                        java.io.File d = new java.io.File(u, rel);
+                        if (!d.isDirectory()) continue;
+                        JSObject o = new JSObject();
+                        o.put("path", d.getAbsolutePath());
+                        o.put("label", h.getName() + " / " + u.getName() + " / " + rel.replace("AppData/", ""));
+                        o.put("container", h.getName());
+                        arr.put(o);
+                    }
+                }
+            }
+            JSObject ret = new JSObject();
+            ret.put("ok", true);
+            ret.put("root", root.getAbsolutePath());
+            ret.put("dirs", arr);
+            call.resolve(ret);
+        } catch (Throwable e) {
+            call.reject("查找 Windows 存档目录失败：" + (e.getMessage() == null ? "未知错误" : e.getMessage()));
+        }
+    }
+
+    @PluginMethod
     public void winInstallEngine(PluginCall call) {
         try {
             winOpenManager();
