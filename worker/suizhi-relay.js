@@ -1339,6 +1339,57 @@ async function forumUploadFile(env, file, userId, allowAny) {
   }
 }
 
+// ================= 云同步存档（/api/saves/*） =================
+async function handleSaves(request, env, p) {
+  if (p.indexOf('/api/saves/') !== 0) return null;
+  if (!env.DB) return authJson({ error: '数据库还没绑定' }, 503);
+  const method = request.method.toUpperCase();
+  try {
+    const me = await authUser(request, env);
+    if (!me) return authJson({ error: '请先登录' }, 401);
+    if (p === '/api/saves/list' && method === 'GET') {
+      const vu = new URL(request.url);
+      const gk = String(vu.searchParams.get('gameKey') || '').slice(0, 80);
+      let rows;
+      if (gk) rows = await env.DB.prepare('SELECT id,game_key,name,size,created_at FROM save_sync WHERE user_id=? AND game_key=? ORDER BY created_at DESC LIMIT 20').bind(me.id, gk).all();
+      else rows = await env.DB.prepare('SELECT id,game_key,name,size,created_at FROM save_sync WHERE user_id=? ORDER BY created_at DESC LIMIT 50').bind(me.id).all();
+      return authJson({ ok: true, items: (rows.results || []).map((x) => ({ id: x.id, gameKey: x.game_key, name: x.name, size: x.size, at: x.created_at })) });
+    }
+    if (p === '/api/saves/upload' && method === 'POST') {
+      const b = await readJsonBody(request) || {};
+      const gameKey = String(b.gameKey || '').slice(0, 80);
+      const name = String(b.name || 'save.zip').replace(/[\\/:*?"<>|]/g, '_').slice(0, 120);
+      const data = String(b.data || '');
+      if (!gameKey || !data) return authJson({ error: '缺少 gameKey 或数据' }, 400);
+      if (data.length > 1500000) return authJson({ error: '存档压缩包太大了（上限约 1.1MB）' }, 400);
+      const now = Date.now();
+      await env.DB.prepare('INSERT INTO save_sync (user_id,game_key,name,size,data,created_at) VALUES (?,?,?,?,?,?)').bind(me.id, gameKey, name, data.length, data, now).run();
+      const old = await env.DB.prepare('SELECT id FROM save_sync WHERE user_id=? AND game_key=? ORDER BY id DESC LIMIT 3').bind(me.id, gameKey).all();
+      const keep = (old.results || []).map((x) => x.id);
+      if (keep.length === 3) await env.DB.prepare('DELETE FROM save_sync WHERE user_id=? AND game_key=? AND id NOT IN (' + keep.map(() => '?').join(',') + ')').bind(me.id, gameKey, ...keep).run();
+      return authJson({ ok: true, message: '已上传到云端（保留最近 3 份）', name, size: data.length });
+    }
+    if (p === '/api/saves/download' && method === 'GET') {
+      const vu = new URL(request.url);
+      const id = parseInt(vu.searchParams.get('id') || '0', 10) || 0;
+      if (!id) return authJson({ error: '缺少存档 id' }, 400);
+      const row = await env.DB.prepare('SELECT id,game_key,name,size,data,created_at FROM save_sync WHERE id=? AND user_id=?').bind(id, me.id).first();
+      if (!row) return authJson({ error: '存档不存在或不是你的' }, 404);
+      return authJson({ ok: true, id: row.id, gameKey: row.game_key, name: row.name, size: row.size, at: row.created_at, data: row.data });
+    }
+    if (p === '/api/saves/delete' && method === 'POST') {
+      const b = await readJsonBody(request) || {};
+      const id = parseInt(b.id || 0, 10) || 0;
+      if (!id) return authJson({ error: '缺少 id' }, 400);
+      await env.DB.prepare('DELETE FROM save_sync WHERE id=? AND user_id=?').bind(id, me.id).run();
+      return authJson({ ok: true, message: '已删除云端存档' });
+    }
+  } catch (e) {
+    return authJson({ error: '服务器出错：' + String(e && e.message || e) }, 500);
+  }
+  return authJson({ error: '接口不存在' }, 404);
+}
+
 async function handleForum(request, env, p) {
   if (p.indexOf('/api/forum/') !== 0) return null;
   if (!env.DB) return authJson({ error: '数据库还没绑定' }, 503);
@@ -3057,7 +3108,9 @@ export default {
     if (galRes) return galRes;
     const notifyRes = await handleNotifications(request, env, p);
     if (notifyRes) return notifyRes;
-    const friendsRes = await handleFriends(request, env, p);
+    const savesRes = await handleSaves(request, env, p);
+  if (savesRes) return savesRes;
+  const friendsRes = await handleFriends(request, env, p);
     if (friendsRes) return friendsRes;
     const groupsRes = await handleGroups(request, env, p);
     if (groupsRes) return groupsRes;
