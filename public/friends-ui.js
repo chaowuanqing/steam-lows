@@ -137,7 +137,7 @@
     var pf = gPref(g.id);
     var un = Number(g.unread || 0);
     if (pf.mute) un = 0;
-    return '<div class="fr-item">' +
+    return '<div class="fr-item fr-item-group">' +
       '<span class="fr-item-ava"><span class="fr-group-ava">群</span>' + (un > 0 ? '<i class="fr-unread-dot">' + (un > 99 ? '99+' : un) + '</i>' : '') + '</span>' +
       '<div class="fr-item-main"><div class="fr-item-name">' + (pf.pin ? '📌 ' : '') + esc(g.name || '群聊') + (g.owner ? '<span class="fr-lv">群主</span>' : '') + (pf.mute ? '<span class="fr-lv">免打扰</span>' : '') + '</div>' +
       '<div class="fr-item-sub">' + Number(g.memberCount || 0) + ' 人 · 群号 ' + esc(g.id) + (g.lastSummary ? ' · ' + esc(g.lastSummary) : '') + '</div></div>' +
