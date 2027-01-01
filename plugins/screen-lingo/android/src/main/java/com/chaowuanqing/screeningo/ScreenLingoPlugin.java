@@ -3115,6 +3115,8 @@ public class ScreenLingoPlugin extends Plugin {
             String dir = found.optString("dir", exe.getParentFile() == null ? "" : exe.getParentFile().getAbsolutePath());
             // 首次启动自动解压 rootfs + 创建默认容器，然后直接拉起内置 XServer；不需要先点 Windows 管理器
             final String exePath = exe.getAbsolutePath();
+            final String xargs0 = call.getString("args", "");
+            final String xargs = xargs0 == null ? "" : xargs0.trim();
             new Thread(() -> {
                 try {
                     int cid = winEnsureRuntime();
@@ -3124,6 +3126,7 @@ public class ScreenLingoPlugin extends Plugin {
                     wi.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
                     wi.putExtra("container_id", cid);
                     wi.putExtra("exec_path", exePath);
+                    if (!xargs.isEmpty()) wi.putExtra("exec_args", xargs);
                     getContext().startActivity(wi);
                     JSObject ret = new JSObject();
                     ret.put("ok", true);
