@@ -116,40 +116,70 @@
   function closePatchMgr() { var m = document.getElementById('patch-mgr-mask'); if (m) m.remove(); }
   function openPatchManager(gid, target, gname) {
     closePatchMgr();
+    var p = getPlugin();
     var key = patchKey(gid, target);
-    var arr = patchListOf(key);
-    var rows = arr.map(function (r, i) {
-      var d = new Date(r.time);
-      var ts = d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2) + ' ' + ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2);
-      return '<div style="display:flex;gap:6px;align-items:center;padding:6px 0;border-bottom:1px solid rgba(255,255,255,.08)">' +
-        '<div style="flex:1;min-width:0"><div style="word-break:break-all">' + (i + 1) + '. ' + esc(r.name || '补丁') + (r.version ? '（v' + esc(r.version) + '）' : '') + '</div>' +
-        '<div style="font-size:12px;opacity:.6">' + ts + ' 安装</div></div>' +
-        '<button class="btn ghost" type="button" data-pm-del="' + i + '">移除记录</button></div>';
-    }).join('');
-    var html = '<div id="patch-mgr-mask" style="position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:9999;display:flex;align-items:center;justify-content:center">' +
-      '<div style="background:#111a24;color:#e8f1ff;border-radius:12px;padding:14px 16px;max-width:92vw;max-height:80vh;overflow:auto;min-width:280px">' +
-      '<b>补丁管理 · ' + esc(gname || '') + '</b>' +
-      '<div style="margin:8px 0;opacity:.8">已装补丁（最近 ' + arr.length + ' 条）</div>' +
-      (arr.length ? rows : '<div style="opacity:.7">还没有从这个游戏装过补丁</div>') +
-      '<div style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap">' +
-      '<button class="btn primary" type="button" id="pm-install">安装新补丁…</button>' +
-      '<button class="btn ghost" type="button" id="pm-close">关闭</button></div>' +
-      '<div style="margin-top:8px;font-size:12px;opacity:.55">支持 zip / rar / 7z，直接解压覆盖到游戏目录；「移除记录」只是清掉记录（不会还原被覆盖的文件）。重复装同名补丁会提示冲突。</div>' +
-      '</div></div>';
-    document.body.insertAdjacentHTML('beforeend', html);
-    var m = document.getElementById('patch-mgr-mask');
-    document.getElementById('pm-close').addEventListener('click', closePatchMgr);
-    document.getElementById('pm-install').addEventListener('click', function () { closePatchMgr(); pickPatch(target, gid); });
-    Array.prototype.forEach.call(m.querySelectorAll('[data-pm-del]'), function (b) {
-      b.addEventListener('click', function () {
-        var i = parseInt(b.getAttribute('data-pm-del'), 10) || 0;
-        var a2 = patchListOf(key).slice();
-        a2.splice(i, 1);
-        if (a2.length) patchLog[key] = a2; else delete patchLog[key];
-        savePatchLog();
-        openPatchManager(gid, target, gname);
+    function tsOf(t) { var d = new Date(t); return d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2) + ' ' + ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2); }
+    function paint(items, native) {
+      var arr = items || [];
+      var rows = arr.map(function (r, i) {
+        var acts = '';
+        if (native) {
+          if (r.state === 'enabled') acts += '<button class="btn ghost" type="button" data-pm-state="' + esc(r.id) + '" data-pm-to="disabled">停用</button>';
+          else acts += '<button class="btn ghost" type="button" data-pm-state="' + esc(r.id) + '" data-pm-to="enabled">启用</button>';
+          acts += '<button class="btn ghost" type="button" data-pm-rm="' + esc(r.id) + '">卸载</button>';
+        } else {
+          acts += '<button class="btn ghost" type="button" data-pm-del="' + i + '">移除记录</button>';
+        }
+        return '<div style="display:flex;gap:6px;align-items:center;padding:6px 0;border-bottom:1px solid rgba(255,255,255,.08)">' +
+          '<div style="flex:1;min-width:0"><div style="word-break:break-all">' + (i + 1) + '. ' + esc(r.name || '补丁') + (r.version ? '（v' + esc(r.version) + '）' : '') +
+          (native ? ' <span class="hint">' + (r.state === 'enabled' ? '已启用' : '已停用') + (r.fileCount ? ' · ' + r.fileCount + ' 文件' : '') + (r.backedUp ? ' · 备份 ' + r.backedUp : '') + '</span>' : '') + '</div>' +
+          '<div style="font-size:12px;opacity:.6">' + (r.time ? tsOf(r.time) : tsOf(r.at || 0)) + ' 安装' + ((r.conflicts && r.conflicts.length) ? ' · 与 ' + esc((r.conflicts || []).join('、')) + ' 有重叠文件' : '') + '</div></div>' +
+          acts + '</div>';
+      }).join('');
+      var html = '<div id="patch-mgr-mask" style="position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:9999;display:flex;align-items:center;justify-content:center">' +
+        '<div style="background:#111a24;color:#e8f1ff;border-radius:12px;padding:14px 16px;max-width:92vw;max-height:80vh;overflow:auto;min-width:280px">' +
+        '<b>补丁管理 · ' + esc(gname || '') + '</b>' +
+        '<div style="margin:8px 0;opacity:.8">已装补丁（' + arr.length + ' 条）</div>' +
+        (arr.length ? rows : '<div style="opacity:.7">还没有从这个游戏装过补丁</div>') +
+        '<div style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap">' +
+        '<button class="btn primary" type="button" id="pm-install">安装新补丁…</button>' +
+        '<button class="btn ghost" type="button" id="pm-close">关闭</button></div>' +
+        '<div style="margin-top:8px;font-size:12px;opacity:.55">' + (native ? '安装时自动备份被覆盖的原文件；停用/卸载会还原原文件；启用会重新覆盖；与已启用补丁有相同文件会标出冲突。' : '支持 zip / rar / 7z，直接解压覆盖到游戏目录；「移除记录」只是清掉记录（不会还原被覆盖的文件）。重复装同名补丁会提示冲突。') + '</div>' +
+        '</div></div>';
+      closePatchMgr();
+      document.body.insertAdjacentHTML('beforeend', html);
+      var m = document.getElementById('patch-mgr-mask');
+      document.getElementById('pm-close').addEventListener('click', closePatchMgr);
+      document.getElementById('pm-install').addEventListener('click', function () { closePatchMgr(); pickPatch(target, gid); });
+      Array.prototype.forEach.call(m.querySelectorAll('[data-pm-del]'), function (b) {
+        b.addEventListener('click', function () {
+          var i = parseInt(b.getAttribute('data-pm-del'), 10) || 0;
+          var a2 = patchListOf(key).slice(); a2.splice(i, 1);
+          if (a2.length) patchLog[key] = a2; else delete patchLog[key];
+          savePatchLog(); openPatchManager(gid, target, gname);
+        });
       });
-    });
+      Array.prototype.forEach.call(m.querySelectorAll('[data-pm-state]'), function (b) {
+        b.addEventListener('click', async function () {
+          try { await p.patchSetState({ id: b.getAttribute('data-pm-state'), state: b.getAttribute('data-pm-to') }); openPatchManager(gid, target, gname); } catch (e) { setStatus('操作失败：' + ((e && e.message) || e), true); }
+        });
+      });
+      Array.prototype.forEach.call(m.querySelectorAll('[data-pm-rm]'), function (b) {
+        b.addEventListener('click', async function () {
+          if (!window.confirm('卸载这个补丁并还原被覆盖的原文件？')) return;
+          try { await p.patchRemove({ id: b.getAttribute('data-pm-rm') }); openPatchManager(gid, target, gname); } catch (e) { setStatus('卸载失败：' + ((e && e.message) || e), true); }
+        });
+      });
+    }
+    if (p && p.patchList) {
+      p.patchList({}).then(function (r) {
+        var its = (r && r.items) || [];
+        its = its.filter(function (x) { return x && x.target && (x.target === target || String(target || '').indexOf(x.target) === 0); });
+        paint(its, true);
+      }).catch(function () { paint(patchListOf(key), false); });
+    } else {
+      paint(patchListOf(key), false);
+    }
   }
   function coverName(g) {
     var n = String((g && g.name) || '').trim();
@@ -437,7 +467,7 @@
   }
   async function applyPatch(path, name) {
     var p = getPlugin();
-    if (!p || !p.krImportPatch) { setStatus('当前版本不支持补丁安装', true); return; }
+    if (!p || (!p.krImportPatch && !p.patchApply)) { setStatus('当前版本不支持补丁安装', true); return; }
     var pwEl = byId('kr-picker-pass');
     var password = pwEl ? pwEl.value : '';
     var target = pickerState.patchTarget || '';
@@ -445,7 +475,9 @@
     if (m) m.hidden = true;
     setStatus('正在安装补丁…');
     try {
-      var r = await p.krImportPatch({ path: path, target: target, password: password || '' });
+      var r = null;
+      if (p.patchApply) r = await p.patchApply({ path: path, target: target, password: password || '', name: name || '' });
+      else r = await p.krImportPatch({ path: path, target: target, password: password || '' });
       if (pickerState.patchKey) addPatchRecord(pickerState.patchKey, name || '', path || '');
       setStatus((r && r.message) || '补丁已自动安装');
       await refresh();
