@@ -1973,9 +1973,13 @@ async function handleFriends(request, env, p) {
       ).bind(me.id).all();
       const unreadBy = {};
       for (const r of unreadRows.results || []) unreadBy[r.from_id] = Number(r.n) || 0;
+      const metaRows = await env.DB.prepare('SELECT friend_id, remark, grp, blocked FROM friend_meta WHERE user_id=?').bind(me.id).all();
+      const metaBy = {};
+      for (const r of (metaRows.results || [])) metaBy[r.friend_id] = r;
       return authJson({
         ok: true,
-        friends: (rows.results || []).map((x) => Object.assign(friendProfile(x), { since: x.since, unread: unreadBy[x.id] || 0 })),
+        friends: (rows.results || []).map((x) => Object.assign(friendProfile(x), { since: x.since, unread: unreadBy[x.id] || 0,
+          remark: (metaBy[x.id] && metaBy[x.id].remark) || '', grp: (metaBy[x.id] && metaBy[x.id].grp) || '', blocked: !!(metaBy[x.id] && metaBy[x.id].blocked) })),
         incoming: (incoming.results || []).map((x) => Object.assign(friendProfile(x), { requestId: x.req_id, at: x.req_at })),
         outgoing: (outgoing.results || []).map((x) => Object.assign(friendProfile(x), { requestId: x.req_id, at: x.req_at })),
         unread: await friendsUnread(env, me.id),
@@ -2090,14 +2094,44 @@ async function handleFriends(request, env, p) {
       return authJson(up);
     }
 
+    if (p === '/api/friends/recall' && method === 'POST') {
+      const b = await readJsonBody(request) || {};
+      const id = parseInt(b.id || 0, 10) || 0;
+      if (!id) return authJson({ error: '缺少消息 id' }, 400);
+      const row = await env.DB.prepare('SELECT * FROM friend_messages WHERE id=?').bind(id).first();
+      if (!row) return authJson({ error: '消息不存在' }, 404);
+      if (row.from_id !== me.id) return authJson({ error: '只能撤回自己发的消息' }, 403);
+      await env.DB.prepare("UPDATE friend_messages SET recalled_at=?, content='', media='[]' WHERE id=?").bind(Date.now(), id).run();
+      return authJson({ ok: true, message: '已撤回' });
+    }
+
+    if (p === '/api/friends/remark' && method === 'POST') {
+      const b = await readJsonBody(request) || {};
+      const serial = parseInt(b.serial || 0, 10) || 0;
+      if (!serial) return authJson({ error: '缺少对方编号' }, 400);
+      if (!(await areFriends(env, me.id, serial))) return authJson({ error: '你们还不是好友' }, 403);
+      const old = await env.DB.prepare('SELECT * FROM friend_meta WHERE user_id=? AND friend_id=?').bind(me.id, serial).first() || {};
+      const remark = b.remark == null ? (old.remark || '') : String(b.remark).replace(/\s+/g, ' ').trim().slice(0, 20);
+      const grp = b.grp == null ? (old.grp || '') : String(b.grp).replace(/\s+/g, ' ').trim().slice(0, 20);
+      const blocked = b.blocked == null ? (old.blocked ? 1 : 0) : (b.blocked ? 1 : 0);
+      await env.DB.prepare('INSERT INTO friend_meta (user_id,friend_id,remark,grp,blocked,updated_at) VALUES (?,?,?,?,?,?) ON CONFLICT(user_id,friend_id) DO UPDATE SET remark=excluded.remark, grp=excluded.grp, blocked=excluded.blocked, updated_at=excluded.updated_at')
+        .bind(me.id, serial, remark, grp, blocked, Date.now()).run();
+      return authJson({ ok: true, remark, grp, blocked: !!blocked, message: '已保存' });
+    }
+
     if (p === '/api/friends/messages' && method === 'GET') {
       const vu = new URL(request.url);
       const withSerial = parseInt(vu.searchParams.get('with') || '0', 10) || 0;
       const after = parseInt(vu.searchParams.get('after') || '0', 10) || 0;
+      const searchQ = String(vu.searchParams.get('q') || '').trim().slice(0, 100);
       if (!withSerial) return authJson({ error: '缺少对方编号' }, 400);
       if (!(await areFriends(env, me.id, withSerial))) return authJson({ error: '你们还不是好友' }, 403);
       let rows;
-      if (after > 0) {
+      if (searchQ) {
+        rows = await env.DB.prepare(
+          "SELECT * FROM friend_messages WHERE ((from_id=? AND to_id=?) OR (from_id=? AND to_id=?)) AND content LIKE ? ORDER BY id DESC LIMIT 80"
+        ).bind(me.id, withSerial, withSerial, me.id, '%' + searchQ + '%').all();
+      } else if (after > 0) {
         rows = await env.DB.prepare(
           'SELECT * FROM friend_messages WHERE ((from_id=? AND to_id=?) OR (from_id=? AND to_id=?)) AND id>? ORDER BY id ASC LIMIT 200'
         ).bind(me.id, withSerial, withSerial, me.id, after).all();
@@ -2106,18 +2140,28 @@ async function handleFriends(request, env, p) {
           'SELECT * FROM (SELECT * FROM friend_messages WHERE ((from_id=? AND to_id=?) OR (from_id=? AND to_id=?)) ORDER BY id DESC LIMIT 100) ORDER BY id ASC'
         ).bind(me.id, withSerial, withSerial, me.id).all();
       }
-      await env.DB.prepare('UPDATE friend_messages SET read_at=? WHERE to_id=? AND from_id=? AND read_at=0')
-        .bind(Date.now(), me.id, withSerial).run();
+      let firstUnread = 0;
+      if (!searchQ) {
+        try {
+          const fu = await env.DB.prepare('SELECT MIN(id) AS id FROM friend_messages WHERE from_id=? AND to_id=? AND read_at=0').bind(withSerial, me.id).first();
+          firstUnread = Number((fu && fu.id) || 0);
+        } catch (e) {}
+        await env.DB.prepare('UPDATE friend_messages SET read_at=? WHERE to_id=? AND from_id=? AND read_at=0')
+          .bind(Date.now(), me.id, withSerial).run();
+      }
       const other = await env.DB.prepare(
         'SELECT ' + PROFILE_COLS + ' FROM users u WHERE u.id=?'
       ).bind(withSerial).first();
       return authJson({
         ok: true,
         friend: other ? friendProfile(other) : null,
+        firstUnread: firstUnread,
         messages: (rows.results || []).map((x) => ({
           id: x.id, from: x.from_id, mine: x.from_id === me.id,
           content: x.content || '', media: parseFriendMedia(x.media),
           at: x.created_at, read: !!x.read_at,
+          recalled: !!x.recalled_at,
+          replyToId: x.reply_to_id || 0, replyToName: x.reply_to_name || '', replyToSnippet: x.reply_to_snippet || '',
         })),
       });
     }
@@ -2132,6 +2176,24 @@ async function handleFriends(request, env, p) {
       if (!content && !media.length) return authJson({ error: '消息不能为空' }, 400);
       if (media.length > 9) return authJson({ error: '一次最多发 9 个附件' }, 400);
       if (!(await areFriends(env, me.id, serial))) return authJson({ error: '你们还不是好友' }, 403);
+      const blockRows = await env.DB.prepare('SELECT user_id, blocked FROM friend_meta WHERE (user_id=? AND friend_id=?) OR (user_id=? AND friend_id=?)').bind(me.id, serial, serial, me.id).all();
+      for (const br of (blockRows.results || [])) {
+        if (br.blocked) return authJson({ error: Number(br.user_id) === me.id ? '你把对方拉黑了（在好友里取消拉黑才能发消息）' : '对方已拒收你的消息' }, 403);
+      }
+      let replyId = parseInt(b.replyToId || 0, 10) || 0, replyName = '', replySnip = '';
+      if (replyId) {
+        const rm = await env.DB.prepare('SELECT * FROM friend_messages WHERE id=? AND ((from_id=? AND to_id=?) OR (from_id=? AND to_id=?))').bind(replyId, me.id, serial, serial, me.id).first();
+        if (!rm) replyId = 0;
+        else {
+          let nm = me.name || '我';
+          if (rm.from_id !== me.id) {
+            const ou = await env.DB.prepare('SELECT name FROM users WHERE id=?').bind(serial).first();
+            nm = (ou && ou.name) || ('#' + serial);
+          }
+          replyName = nm;
+          replySnip = shortText(String(rm.content || '').replace(/\s+/g, ' '), 60) || (rm.media && rm.media !== '[]' ? '[附件]' : '');
+        }
+      }
       // 带图片/视频/文件的私聊不做机审；纯文字才走机审
       if (!media.length) {
         const mod = await forumModerate(env, content);
@@ -2139,8 +2201,8 @@ async function handleFriends(request, env, p) {
       }
       const now = Date.now();
       const mediaJson = JSON.stringify(media);
-      const r = await env.DB.prepare('INSERT INTO friend_messages (from_id,to_id,content,media,read_at,created_at) VALUES (?,?,?,?,0,?)')
-        .bind(me.id, serial, content, mediaJson, now).run();
+      const r = await env.DB.prepare('INSERT INTO friend_messages (from_id,to_id,content,media,read_at,created_at,reply_to_id,reply_to_name,reply_to_snippet) VALUES (?,?,?,?,0,?,?,?,?)')
+        .bind(me.id, serial, content, mediaJson, now, replyId, replyName, replySnip).run();
       let summary = '';
       if (content) summary = shortText(content, 80);
       else if (media.length) {
@@ -2151,7 +2213,7 @@ async function handleFriends(request, env, p) {
       await notifyUser(env, serial, 'friend_msg', me.name || ('用户 #' + me.id), summary || '给你发来一条消息', 'friends:' + me.id, me.id);
       return authJson({
         ok: true,
-        message: { id: r.meta && r.meta.last_row_id, from: me.id, mine: true, content, media, at: now, read: false },
+        message: { id: r.meta && r.meta.last_row_id, from: me.id, mine: true, content, media, at: now, read: false, recalled: false, replyToId: replyId, replyToName: replyName, replyToSnippet: replySnip },
       });
     }
   } catch (e) {
