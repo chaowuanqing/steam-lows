@@ -163,7 +163,7 @@
       return '<div style="display:flex;gap:6px;align-items:center;padding:5px 0;border-bottom:1px solid rgba(255,255,255,.08)">' +
         '<div style="flex:1;min-width:0"><b>' + esc(displayName(u)) + '</b> <span class="hint">#' + esc(u.serial) + (tags ? ' · ' + tags : '') + '</span></div>' + acts + '</div>';
     }).join('');
-    var html = '<div id="fr-gmembers-mask" style="position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:9999;display:flex;align-items:center;justify-content:center">' +
+    var html = '<div id="fr-gmembers-mask" style="position:fixed;top:0;left:0;right:0;bottom:0;background:rgba(0,0,0,.6);z-index:9999;display:flex;align-items:center;justify-content:center">' +
       '<div style="background:#111a24;color:#e8f1ff;border-radius:12px;padding:14px 16px;max-width:92vw;max-height:80vh;overflow:auto;min-width:280px">' +
       '<b>群成员（' + (c.members || []).length + '）</b>' +
       (c.muting ? '' : '') + rows +
@@ -194,7 +194,7 @@
   }
   function openFriendMeta(u) {
     var old = document.getElementById('fr-meta-mask'); if (old) old.remove();
-    var html = '<div id="fr-meta-mask" style="position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:9999;display:flex;align-items:center;justify-content:center">' +
+    var html = '<div id="fr-meta-mask" style="position:fixed;top:0;left:0;right:0;bottom:0;background:rgba(0,0,0,.6);z-index:9999;display:flex;align-items:center;justify-content:center">' +
       '<div style="background:#111a24;color:#e8f1ff;border-radius:12px;padding:14px 16px;min-width:280px;max-width:92vw">' +
       '<b>好友备注 · ' + esc(u.name || ('#' + u.serial)) + '</b>' +
       '<div style="margin:8px 0"><label>备注 <input id="fr-meta-remark" maxlength="20" value="' + esc(u.remark || '') + '"></label></div>' +
@@ -219,7 +219,7 @@
   function openChatSearch() {
     var ch = state.chat; if (!ch || ch.group) return;
     var old = document.getElementById('fr-search-mask'); if (old) old.remove();
-    var html = '<div id="fr-search-mask" style="position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:9999;display:flex;align-items:center;justify-content:center">' +
+    var html = '<div id="fr-search-mask" style="position:fixed;top:0;left:0;right:0;bottom:0;background:rgba(0,0,0,.6);z-index:9999;display:flex;align-items:center;justify-content:center">' +
       '<div style="background:#111a24;color:#e8f1ff;border-radius:12px;padding:14px 16px;max-width:92vw;max-height:80vh;overflow:auto;min-width:300px">' +
       '<b>搜索聊天记录</b>' +
       '<div style="margin:8px 0;display:flex;gap:6px"><input id="fr-searchq" maxlength="60" placeholder="关键词"><button class="btn primary" type="button" id="fr-searchgo">搜索</button><button class="btn ghost" type="button" id="fr-searchclose">关闭</button></div>' +
