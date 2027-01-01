@@ -569,6 +569,8 @@
       '<div style="display:flex;gap:6px;flex-wrap:wrap">' +
       '<button class="btn primary" type="button" id="save-backup">备份到手机（zip）</button>' +
       '<button class="btn ghost" type="button" id="save-restore">从备份恢复…</button>' +
+      '<button class="btn ghost" type="button" id="save-cloud-up">上传到云端</button>' +
+      '<button class="btn ghost" type="button" id="save-cloud-down">云端恢复…</button>' +
       '<button class="btn ghost" type="button" id="save-close">关闭</button></div>' +
       '<div class="hint" id="save-mgr-msg" style="margin-top:6px"></div></div></div>';
     document.body.insertAdjacentHTML('beforeend', html);
@@ -590,6 +592,84 @@
       pickerState.saveRestoreDir = dir;
       pickerState.saveRestoreGame = g.name || '';
       openPicker('saverestore');
+    });
+    function saveToken() {
+      try { var a = JSON.parse(localStorage.getItem('steam-lows.account') || 'null'); return a && a.token ? a.token : ''; } catch (e) { return ''; }
+    }
+    document.getElementById('save-cloud-up').addEventListener('click', async function () {
+      var msg = document.getElementById('save-mgr-msg');
+      var tk = saveToken();
+      if (!tk) { if (msg) msg.textContent = '云端存档需要先登录账号（我的 → 账号）'; return; }
+      try {
+        if (!files || !files.length) { if (msg) msg.textContent = '没有存档可上传'; return; }
+        var stamp = new Date().toISOString().replace(/[-:T]/g, '').slice(0, 13);
+        var dest = '/storage/emulated/0/Download/穗织工坊云端_' + krSafeName(g.name || g.id) + '_' + stamp + '.zip';
+        if (msg) msg.textContent = '正在压缩…';
+        var z = await p.fsZip({ paths: files.map(function (f) { return f.path; }), dest: dest });
+        var j = await waitFsJob(z && z.job);
+        if (!j || j.status !== 'done') { if (msg) msg.textContent = '压缩失败：' + ((j && j.message) || ''); return; }
+        if (msg) msg.textContent = '正在上传到云端…';
+        var rd = await p.fsReadBase64({ path: dest });
+        var r = await fetch('https://suizhi-relay.pages.dev/api/saves/upload', {
+          method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + tk },
+          body: JSON.stringify({ gameKey: g.id, name: krSafeName(g.name || g.id) + '_' + stamp + '.zip', data: rd && rd.data })
+        });
+        var dj = await r.json().catch(function () { return null; });
+        if (!r.ok || !dj || dj.error) throw new Error((dj && dj.error) || ('HTTP ' + r.status));
+        if (msg) msg.textContent = dj.message || '已上传到云端';
+      } catch (e) { if (msg) msg.textContent = '上传失败：' + ((e && e.message) || e); }
+    });
+    document.getElementById('save-cloud-down').addEventListener('click', async function () {
+      var msg = document.getElementById('save-mgr-msg');
+      var tk = saveToken();
+      if (!tk) { if (msg) msg.textContent = '云端存档需要先登录账号（我的 → 账号）'; return; }
+      try {
+        if (msg) msg.textContent = '正在读取云端存档列表…';
+        var r = await fetch('https://suizhi-relay.pages.dev/api/saves/list?gameKey=' + encodeURIComponent(g.id), { headers: { Authorization: 'Bearer ' + tk } });
+        var dj = await r.json().catch(function () { return null; });
+        if (!r.ok || !dj || dj.error) throw new Error((dj && dj.error) || ('HTTP ' + r.status));
+        var items = dj.items || [];
+        var old = document.getElementById('save-cloud-mask'); if (old) old.remove();
+        var rows = items.map(function (x) {
+          var d = new Date(x.at);
+          return '<div style="display:flex;gap:6px;align-items:center;padding:4px 0;border-bottom:1px solid rgba(255,255,255,.08)">' +
+            '<div style="flex:1;min-width:0;word-break:break-all">' + esc(x.name) + ' <span class="hint">' + fmtSize(Number(x.size || 0)) + ' · ' + d.toLocaleString() + '</span></div>' +
+            '<button class="btn ghost" type="button" data-save-cloud-get="' + x.id + '" data-save-cloud-name="' + esc(x.name) + '">恢复</button>' +
+            '<button class="btn ghost" type="button" data-save-cloud-del="' + x.id + '">删除</button></div>';
+        }).join('');
+        var html = '<div id="save-cloud-mask" style="position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:9999;display:flex;align-items:center;justify-content:center">' +
+          '<div style="background:#111a24;color:#e8f1ff;border-radius:12px;padding:14px 16px;max-width:92vw;max-height:80vh;overflow:auto;min-width:280px">' +
+          '<b>云端存档 · ' + esc(g.name || '') + '</b>' +
+          (rows || '<p class="hint">云端还没有这个游戏的存档</p>') +
+          '<div style="margin-top:8px"><button class="btn ghost" type="button" id="save-cloud-close">关闭</button></div></div></div>';
+        document.body.insertAdjacentHTML('beforeend', html);
+        document.getElementById('save-cloud-close').addEventListener('click', function () { var m = document.getElementById('save-cloud-mask'); if (m) m.remove(); });
+        var mk = document.getElementById('save-cloud-mask');
+        mk.addEventListener('click', async function (ev) {
+          var gb = ev.target.closest ? ev.target.closest('[data-save-cloud-get]') : null;
+          var db = ev.target.closest ? ev.target.closest('[data-save-cloud-del]') : null;
+          if (gb) {
+            try {
+              if (msg) msg.textContent = '正在下载云端存档并恢复…';
+              var rr = await fetch('https://suizhi-relay.pages.dev/api/saves/download?id=' + gb.getAttribute('data-save-cloud-get'), { headers: { Authorization: 'Bearer ' + tk } });
+              var rj = await rr.json().catch(function () { return null; });
+              if (!rr.ok || !rj || rj.error) throw new Error((rj && rj.error) || ('HTTP ' + rr.status));
+              var tmpPath = '/storage/emulated/0/Download/穗织工坊云端恢复_' + krSafeName(g.name || g.id) + '.zip';
+              await p.fsWriteBase64({ path: tmpPath, data: rj.data });
+              var x = await p.fsExtract({ path: tmpPath, dest: dir });
+              var jj = await waitFsJob(x && x.job);
+              if (jj && jj.status === 'done') { if (msg) msg.textContent = '已从云端恢复存档'; var m2 = document.getElementById('save-cloud-mask'); if (m2) m2.remove(); }
+              else if (msg) msg.textContent = '恢复失败：' + ((jj && jj.message) || '');
+            } catch (e) { if (msg) msg.textContent = '云端恢复失败：' + ((e && e.message) || e); }
+            return;
+          }
+          if (db) {
+            try { await fetch('https://suizhi-relay.pages.dev/api/saves/delete', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + tk }, body: JSON.stringify({ id: Number(db.getAttribute('data-save-cloud-del')) }) });
+              db.closest('div').remove();
+            } catch (e) {}
+          }
+        });
+      } catch (e) { if (msg) msg.textContent = '读取云端列表失败：' + ((e && e.message) || e); }
     });
   }
   async function restoreSaveZip(path, name) {
