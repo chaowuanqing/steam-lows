@@ -2900,6 +2900,42 @@
   var myListFilter = 'all';
   var myListSort = 'join';
   var myListDev = '';
+  // 补全清单里缺封面的 VNDB 条目（CSV 导入 / 本地导入的作品清单没有封面）
+  var myListFilling = false;
+  function galFillCovers() {
+    if (myListFilling) return Promise.resolve();
+    var all = galListAll();
+    var ids = Object.keys(all).filter(function (id) { return /^v\d+$/i.test(id) && all[id] && !all[id].cover; });
+    if (!ids.length) { setStatus('封面已经齐了（没有可补的）'); return Promise.resolve(); }
+    myListFilling = true;
+    var got = 0, fail = 0;
+    return new Promise(function (resolve) {
+      (function next(i) {
+        if (i >= ids.length) {
+          galListSave(all);
+          myListFilling = false;
+          setStatus('封面补全完成：' + got + ' 部找到封面' + (fail ? '，' + fail + ' 部没查到' : ''));
+          renderMyListPanel();
+          resolve();
+          return;
+        }
+        var id = ids[i];
+        if (i % 5 === 0) setStatus('正在补全封面 ' + (i + 1) + '/' + ids.length + '…');
+        szJson(VNDB, { filters: ['id', '=', id], fields: 'id,title,image.url,developers{name}', results: 1 }).then(function (j) {
+          var vn = j && j.results && j.results[0];
+          var it = all[id] || {};
+          if (vn) {
+            if (vn.image && vn.image.url) { it.cover = vn.image.url; got++; } else fail++;
+            if (!it.dev) { try { it.dev = (vn.developers && vn.developers[0] && (zhBrand(vn.developers[0].name || '') || vn.developers[0].name)) || ''; } catch (e) {} }
+            it.updatedAt = Date.now();
+            all[id] = it;
+          } else fail++;
+        }).catch(function () { fail++; }).then(function () {
+          setTimeout(function () { next(i + 1); }, 200);
+        });
+      })(0);
+    });
+  }
   function galCsvEscape(s) { s = String(s == null ? '' : s); return /[",\n\r]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; }
   function galListExportCsv() {
     var all = galListAll();
@@ -3076,8 +3112,9 @@
       n++;
     }
     galListSave(all);
-    setStatus('已导入 ' + n + ' 部作品');
+    setStatus('已导入 ' + n + ' 部作品，正在补全封面…');
     renderMyListPanel();
+    try { galFillCovers(); } catch (e) {}
   }
   function galShowReport() {
     var all = galListAll(); var ids = Object.keys(all);
@@ -3132,6 +3169,7 @@
       '<div class="gal-mylist-tabs"><button class="btn ghost" type="button" data-mylist-export="1">导出 CSV</button>' +
       '<button class="btn ghost" type="button" data-mylist-import="1">导入 CSV</button>' +
       '<button class="btn ghost" type="button" data-mylist-bgm="1">导入 Bangumi 清单</button>' +
+      '<button class="btn ghost" type="button" data-mylist-fill="1">补全封面</button>' +
       '<button class="btn ghost" type="button" data-mylist-vndbout="1">导出 VNDB 链接</button>' +
       '<button class="btn ghost" type="button" data-mylist-txtout="1">导出标题文本</button>' +
       '<button class="btn ghost" type="button" data-mylist-vndbin="1">导入 VNDB</button>' +
@@ -3170,6 +3208,7 @@
     Array.prototype.forEach.call(brandPanel.querySelectorAll('[data-mylist-txtout]'), function (b) { b.addEventListener('click', galListExportTitles); });
     Array.prototype.forEach.call(brandPanel.querySelectorAll('[data-mylist-vndbin]'), function (b) { b.addEventListener('click', openVndbImport); });
     Array.prototype.forEach.call(brandPanel.querySelectorAll('[data-mylist-bgm]'), function (b) { b.addEventListener('click', openBangumiImport); });
+    Array.prototype.forEach.call(brandPanel.querySelectorAll('[data-mylist-fill]'), function (b) { b.addEventListener('click', function () { galFillCovers(); }); });
     Array.prototype.forEach.call(brandPanel.querySelectorAll('[data-mylist-report]'), function (b) { b.addEventListener('click', galShowReport); });
     Array.prototype.forEach.call(brandPanel.querySelectorAll('[data-mylist-import]'), function (b) {
       b.addEventListener('click', function () {
