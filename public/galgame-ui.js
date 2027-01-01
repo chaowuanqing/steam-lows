@@ -2881,6 +2881,58 @@
       setStatus('已导出 CSV（' + (rows.length - 1) + ' 部）');
     } catch (e) { setStatus('导出失败：' + (e.message || e), true); }
   }
+  function galDownloadText(name, text) {
+    try {
+      var blob = new Blob(['\ufeff' + text], { type: 'text/plain;charset=utf-8' });
+      var a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click();
+      setTimeout(function () { try { URL.revokeObjectURL(a.href); a.remove(); } catch (e) {} }, 800);
+    } catch (e) { setStatus('导出失败：' + (e.message || e), true); }
+  }
+  function galListExportVndb() {
+    var all = galListAll();
+    var lines = Object.keys(all).filter(function (id) { return /^v\d+$/.test(id); }).map(function (id) { return 'https://vndb.org/' + id; });
+    galDownloadText('suizhi-gal-vndb-' + new Date().toISOString().slice(0, 10) + '.txt', lines.join('\n') + '\n');
+    setStatus('已导出 VNDB 链接（' + lines.length + ' 条）');
+  }
+  function galListExportTitles() {
+    var all = galListAll();
+    var lines = Object.keys(all).map(function (id) { var it = all[id] || {}; return [it.zh || it.title || id, GAL_STATUS_LABEL[it.status] || '', it.rating || '', it.note || ''].join('\t'); });
+    galDownloadText('suizhi-gal-bangumi-' + new Date().toISOString().slice(0, 10) + '.txt', '标题\t状态\t评分\t备注\n' + lines.join('\n') + '\n');
+    setStatus('已导出标题文本（' + lines.length + ' 条，可粘贴到 Bangumi 等）');
+  }
+  function openVndbImport() {
+    var old = document.getElementById('gal-vndb-mask'); if (old) old.remove();
+    var html = '<div id="gal-vndb-mask" style="position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:9999;display:flex;align-items:center;justify-content:center">' +
+      '<div style="background:#111a24;color:#e8f1ff;border-radius:12px;padding:14px 16px;max-width:92vw;min-width:300px">' +
+      '<b>导入 VNDB 链接</b><div class="hint">粘贴 VNDB 链接或 id（每行一个，如 https://vndb.org/v83 或 v83）</div>' +
+      '<div style="margin:6px 0"><textarea id="gal-vndb-text" style="width:100%;min-height:120px"></textarea></div>' +
+      '<div style="display:flex;gap:8px"><button class="btn primary" type="button" id="gal-vndb-go">导入</button><button class="btn ghost" type="button" id="gal-vndb-cancel">取消</button></div>' +
+      '<div class="hint" id="gal-vndb-msg"></div></div></div>';
+    document.body.insertAdjacentHTML('beforeend', html);
+    document.getElementById('gal-vndb-cancel').addEventListener('click', function () { var m = document.getElementById('gal-vndb-mask'); if (m) m.remove(); });
+    document.getElementById('gal-vndb-go').addEventListener('click', function () {
+      var msg = document.getElementById('gal-vndb-msg');
+      var txt = document.getElementById('gal-vndb-text').value || '';
+      var ids = []; var re = /v(\d+)/ig; var mm; while ((mm = re.exec(txt))) { var id = 'v' + mm[1]; if (ids.indexOf(id) < 0) ids.push(id); }
+      if (!ids.length) { msg.textContent = '没找到 VNDB id（形如 v83）'; return; }
+      msg.textContent = '正在读取 ' + ids.length + ' 部作品…';
+      var all = galListAll(); var added = 0;
+      (function next(i) {
+        if (i >= ids.length) { galListSave(all); msg.textContent = '完成：新加入 ' + added + ' 部'; renderMyListPanel(); return; }
+        var vid = ids[i];
+        if (all[vid]) { next(i + 1); return; }
+        szJson(VNDB, { filters: ['id', '=', vid], fields: 'id,title,titles{lang,title},image.url,developers{name}', results: 1 }).then(function (j) {
+          var vn = j && j.results && j.results[0];
+          if (vn) {
+            var info = galVnInfo(vn, '');
+            all[vid] = { id: vid, title: info.title || '', zh: info.zh || '', cover: info.cover || '', dev: info.dev || '', status: 'want', rating: 0, note: '', progress: 0, rounds: 0, hours: 0, startedAt: 0, finishedAt: 0, addedAt: Date.now(), at: Date.now(), updatedAt: Date.now() };
+            added++;
+          }
+          next(i + 1);
+        }).catch(function () { next(i + 1); });
+      })(0);
+    });
+  }
   function galCsvParse(text) {
     var rows = []; var row = []; var cur = ''; var inQ = false;
     text = String(text || '').replace(/^\ufeff/, '');
@@ -2978,6 +3030,9 @@
     var html = '<div class="gal-brand-group"><b>我的清单 <small class="hint">' + allIds.length + ' 部（想玩 ' + cnt.want + ' · 在玩 ' + cnt.playing + ' · 玩过 ' + cnt.done + '）</small></b>' +
       '<div class="gal-mylist-tabs"><button class="btn ghost" type="button" data-mylist-export="1">导出 CSV</button>' +
       '<button class="btn ghost" type="button" data-mylist-import="1">导入 CSV</button>' +
+      '<button class="btn ghost" type="button" data-mylist-vndbout="1">导出 VNDB 链接</button>' +
+      '<button class="btn ghost" type="button" data-mylist-txtout="1">导出标题文本</button>' +
+      '<button class="btn ghost" type="button" data-mylist-vndbin="1">导入 VNDB</button>' +
       '<button class="btn ghost" type="button" data-mylist-report="1">年度报告</button>' +
       '<input type="search" data-mylist-dev="1" placeholder="按会社筛选" value="' + esc(myListDev) + '" style="max-width:120px"></div>' +
       '<div class="gal-mylist-tabs">' + tabs + '</div>' + sortBar;
@@ -3009,6 +3064,9 @@
     html += '</div>';
     brandPanel.innerHTML = html;
     Array.prototype.forEach.call(brandPanel.querySelectorAll('[data-mylist-export]'), function (b) { b.addEventListener('click', galListExportCsv); });
+    Array.prototype.forEach.call(brandPanel.querySelectorAll('[data-mylist-vndbout]'), function (b) { b.addEventListener('click', galListExportVndb); });
+    Array.prototype.forEach.call(brandPanel.querySelectorAll('[data-mylist-txtout]'), function (b) { b.addEventListener('click', galListExportTitles); });
+    Array.prototype.forEach.call(brandPanel.querySelectorAll('[data-mylist-vndbin]'), function (b) { b.addEventListener('click', openVndbImport); });
     Array.prototype.forEach.call(brandPanel.querySelectorAll('[data-mylist-report]'), function (b) { b.addEventListener('click', galShowReport); });
     Array.prototype.forEach.call(brandPanel.querySelectorAll('[data-mylist-import]'), function (b) {
       b.addEventListener('click', function () {
@@ -3278,7 +3336,8 @@
         '<a class="btn ghost" href="https://store.steampowered.com/app/' + esc(hit.appid) + '" target="_blank" rel="noopener">Steam 商店</a>' +
         '<button class="btn" type="button" id="gal-jump-radar" data-name="' + esc(hit.name) + '">雷达里看史低</button>' +
         '<button class="btn primary" type="button" id="gal-jump-dl">⬇ 下载游戏文件</button>' +
-        '</div>';
+        '</div>' +
+        '<div class="hint" style="margin-top:6px">同价位在售：</div><div class="gal-tags" id="gal-same-price"></div>';
       var jump = document.getElementById('gal-jump-radar');
       if (jump) {
         jump.addEventListener('click', function () {
@@ -3295,6 +3354,26 @@
           }
           setStatus('往下就是可下载的游戏文件');
         });
+      }
+
+      var cmpPrice = Number(hit.finalPrice);
+      if (cmpPrice > 0) {
+        fetch('/api/list?tab=deals&maxPrice=' + Math.round(cmpPrice * 1.25) + '&minDiscount=20&pageSize=24&sort=smart')
+          .then(function (r) { return r.json(); })
+          .then(function (j) {
+            var items = (j && j.items) || [];
+            var lo = cmpPrice * 0.75, hi = cmpPrice * 1.25;
+            var near = items.filter(function (it) { return it && it.appid !== hit.appid && Number(it.finalPrice) >= lo && Number(it.finalPrice) <= hi && Number(it.discount || 0) >= 20; }).slice(0, 4);
+            var el = document.getElementById('gal-same-price');
+            if (!el) return;
+            if (!near.length) { el.innerHTML = '<span class="hint">暂时没有同价位在售作品</span>'; return; }
+            el.innerHTML = near.map(function (it) {
+              return '<button class="gal-tag" type="button" data-sp-appid="' + esc(it.appid) + '" data-sp-name="' + esc(it.name || '') + '">' + esc(it.name || ('#' + it.appid)) + ' · ' + esc(money(it.finalPrice)) + ' -' + (it.discount || 0) + '%</button>';
+            }).join(' ');
+            Array.prototype.forEach.call(el.querySelectorAll('[data-sp-appid]'), function (b) {
+              b.addEventListener('click', function () { if (window.szGotoRadar) window.szGotoRadar(b.getAttribute('data-sp-name')); });
+            });
+          }).catch(function () {});
       }
 
       // 有 Steam 官中简介就用它（比机翻准），没有才继续用上面的机翻
