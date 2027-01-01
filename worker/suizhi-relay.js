@@ -2365,12 +2365,39 @@ async function handleGroups(request, env, p) {
   if (!env.DB) return authJson({ error: '数据库还没绑好' }, 503);
   const method = request.method.toUpperCase();
   try {
+    // 群头像图片：GET /api/groups/avatar?id=<群号>&v=<版本>（公开，<img> 直接加载）
+    if (p === '/api/groups/avatar' && method === 'GET') {
+      const vu = new URL(request.url);
+      const gid = parseInt(vu.searchParams.get('id') || '0', 10) || 0;
+      if (!gid) return new Response('not found', { status: 404, headers: CORS });
+      const row = await env.DB.prepare('SELECT avatar FROM chat_groups WHERE id=?').bind(gid).first();
+      const m = /^data:(image\/[a-z0-9.+-]+);base64,([\s\S]+)$/i.exec(String((row && row.avatar) || ''));
+      if (!m) return new Response('not found', { status: 404, headers: CORS });
+      const bin = atob(m[2].replace(/\s+/g, ''));
+      const bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      return new Response(bytes, { status: 200, headers: { ...CORS, 'Content-Type': m[1], 'Cache-Control': 'public, max-age=31536000, immutable' } });
+    }
     const me = await authUser(request, env);
     if (!me) return authJson({ error: '请先登录' }, 401);
 
+    if (p === '/api/groups/avatar' && method === 'POST') {
+      const b = await readJsonBody(request) || {};
+      const groupId = parseInt(b.groupId || 0, 10) || 0;
+      const data = String(b.data || '');
+      if (!groupId) return authJson({ error: '缺少群号' }, 400);
+      if (!/^data:image\/(png|jpeg|webp);base64,/.test(data)) return authJson({ error: '只支持 png / jpg / webp 图片' }, 400);
+      if (data.length > 600000) return authJson({ error: '图片太大了（压到 300KB 以内）' }, 400);
+      const g = await env.DB.prepare('SELECT id,owner_id FROM chat_groups WHERE id=?').bind(groupId).first();
+      if (!g) return authJson({ error: '群不存在' }, 404);
+      if (g.owner_id !== me.id) return authJson({ error: '只有群主能换群头像' }, 403);
+      await env.DB.prepare('UPDATE chat_groups SET avatar=? WHERE id=?').bind(data, groupId).run();
+      return authJson({ ok: true, message: '群头像已更新' });
+    }
+
     if (p === '/api/groups' && method === 'GET') {
       const rows = await env.DB.prepare(
-        'SELECT g.id, g.name, g.owner_id, g.created_at, g.notice, g.open_join, gm.last_read_id, gm.role AS myrole, gm.muted_until,' +
+        'SELECT g.id, g.name, g.owner_id, g.created_at, g.notice, g.open_join, length(g.avatar) AS avlen, hex(substr(g.avatar,-8)) AS avtail, gm.last_read_id, gm.role AS myrole, gm.muted_until,' +
         ' (SELECT COUNT(*) FROM chat_group_members m2 WHERE m2.group_id=g.id) AS member_count,' +
         ' (SELECT COUNT(*) FROM chat_group_messages mm WHERE mm.group_id=g.id AND mm.id>gm.last_read_id AND mm.from_id!=gm.user_id) AS unread,' +
         ' (SELECT mm2.content FROM chat_group_messages mm2 WHERE mm2.group_id=g.id ORDER BY mm2.id DESC LIMIT 1) AS last_content,' +
@@ -2393,6 +2420,7 @@ async function handleGroups(request, env, p) {
           memberCount: Number(x.member_count || 0), unread: un, lastAt: x.last_at || x.created_at,
           lastSummary: shortText(summary, 60),
           notice: x.notice || '', openJoin: !!x.open_join, myRole: x.myrole || 'member',
+          hasAvatar: Number(x.avlen || 0) > 0, avatarV: x.avtail || '',
           muted: Number(x.muted_until || 0) > Date.now(),
         };
       });
@@ -2578,7 +2606,7 @@ async function handleGroups(request, env, p) {
       const after = parseInt(vu.searchParams.get('after') || '0', 10) || 0;
       if (!groupId) return authJson({ error: '缺少群号' }, 400);
       if (!(await groupMember(env, groupId, me.id))) return authJson({ error: '你不在这个群里' }, 403);
-      const g = await env.DB.prepare('SELECT id,name,owner_id,created_at,notice,open_join FROM chat_groups WHERE id=?').bind(groupId).first();
+      const g = await env.DB.prepare('SELECT id,name,owner_id,created_at,notice,open_join, length(avatar) AS avlen, hex(substr(avatar,-8)) AS avtail FROM chat_groups WHERE id=?').bind(groupId).first();
       if (!g) return authJson({ error: '群不存在' }, 404);
       const myMem = await groupMember(env, groupId, me.id);
       let rows;
@@ -2610,7 +2638,7 @@ async function handleGroups(request, env, p) {
       ).bind(groupId).all();
       return authJson({
         ok: true,
-        group: { id: g.id, name: g.name, ownerId: g.owner_id, owner: g.owner_id === me.id, notice: g.notice || '', openJoin: !!g.open_join, myRole: (myMem && myMem.role) || 'member', mutedUntil: Number((myMem && myMem.muted_until) || 0) },
+        group: { id: g.id, name: g.name, ownerId: g.owner_id, owner: g.owner_id === me.id, notice: g.notice || '', openJoin: !!g.open_join, hasAvatar: Number(g.avlen || 0) > 0, avatarV: g.avtail || '', myRole: (myMem && myMem.role) || 'member', mutedUntil: Number((myMem && myMem.muted_until) || 0) },
         members: (members.results || []).map((x) => Object.assign(friendProfile({ id: x.user_id, account: x.account, name: x.name, role: x.role, xp: x.xp, avatar_len: x.avatar_len, avatar_tail: x.avatar_tail }), { owner: x.user_id === g.owner_id, admin: x.mrole === 'admin', mutedUntil: Number(x.muted_until || 0), joinedAt: x.joined_at })),
         messages: msgs,
         firstUnread,
