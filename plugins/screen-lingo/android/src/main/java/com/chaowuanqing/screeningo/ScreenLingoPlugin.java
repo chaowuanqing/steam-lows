@@ -3238,6 +3238,54 @@ public class ScreenLingoPlugin extends Plugin {
     }
 
     @PluginMethod
+    public void dirStats(PluginCall call) {
+        String path = call.getString("path", "");
+        if (path == null || path.isEmpty()) { call.reject("缺少目录路径"); return; }
+        try {
+            java.io.File dir = new java.io.File(path);
+            if (!dir.exists()) throw new Exception("目录不存在：" + path);
+            final long[] total = new long[]{0};
+            final int[] cnt = new int[]{0};
+            java.util.List<java.io.File> files = new java.util.ArrayList<>();
+            collectStats(dir, total, cnt, files);
+            java.util.Collections.sort(files, new java.util.Comparator<java.io.File>() {
+                public int compare(java.io.File a, java.io.File b) { return Long.compare(b.length(), a.length()); }
+            });
+            com.getcapacitor.JSArray top = new com.getcapacitor.JSArray();
+            for (int i = 0; i < Math.min(files.size(), 20); i++) {
+                JSObject o = new JSObject();
+                java.io.File f = files.get(i);
+                o.put("path", f.getAbsolutePath());
+                o.put("name", f.getName());
+                o.put("size", f.length());
+                top.put(o);
+            }
+            JSObject ret = new JSObject();
+            ret.put("ok", true);
+            ret.put("path", dir.getAbsolutePath());
+            ret.put("bytes", total[0]);
+            ret.put("files", cnt[0]);
+            ret.put("top", top);
+            call.resolve(ret);
+        } catch (Throwable e) {
+            call.reject("统计失败：" + (e.getMessage() == null ? "未知错误" : e.getMessage()));
+        }
+    }
+
+    private void collectStats(java.io.File f, long[] total, int[] cnt, java.util.List<java.io.File> files) {
+        if (f == null || cnt[0] > 200000) return;
+        if (f.isDirectory()) {
+            java.io.File[] ks = f.listFiles();
+            if (ks == null) return;
+            for (java.io.File k : ks) collectStats(k, total, cnt, files);
+        } else if (f.isFile()) {
+            cnt[0]++;
+            total[0] += f.length();
+            files.add(f);
+        }
+    }
+
+    @PluginMethod
     public void winInstallEngine(PluginCall call) {
         try {
             winOpenManager();
