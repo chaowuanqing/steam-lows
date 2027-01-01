@@ -1951,8 +1951,8 @@
         });
       })
       .catch(function (e) {
-        showSiteSec(box, false);
-        box.innerHTML = '<p class="hint warn">真红小站查询失败：' + esc(e.message || e) + '</p>';
+        showSiteSec(box, true);
+        box.innerHTML = '<p class="hint warn">真红小站查询失败：' + esc(e.message || e) + '（检查网络后可点「重新抓取」重试）</p>';
       });
   }
 
@@ -2112,8 +2112,8 @@
         });
       })
       .catch(function (e) {
-        showSiteSec(box, false);
-        box.innerHTML = '<p class="hint warn">稻荷GAL 查询失败：' + esc(e.message || e) + '</p>';
+        showSiteSec(box, true);
+        box.innerHTML = '<p class="hint warn">稻荷GAL 查询失败：' + esc(e.message || e) + '（检查网络后可点「重新抓取」重试）</p>';
       });
   }
 
@@ -2244,9 +2244,10 @@
             });
           });
       })
-      .catch(function () {
+      .catch(function (e) {
         if (use + 1 < queries.length) { renderLetmoe(queries, box, use + 1); return; }
-        showSiteSec(box, false);
+        showSiteSec(box, true);
+        box.innerHTML = '<p class="hint warn">一起萌 LetMoe 查询失败：' + esc((e && e.message) || e || '网络错误') + '（检查网络后可点「重新抓取」重试）</p>';
       });
   }
 
@@ -2348,10 +2349,28 @@
           });
         });
       })
-      .catch(function () {
+      .catch(function (e) {
         if (use + 1 < queries.length) { renderMoyu(queries, box, use + 1); return; }
-        showSiteSec(box, false);
+        showSiteSec(box, true);
+        box.innerHTML = '<p class="hint warn">鲲 Galgame 补丁查询失败：' + esc((e && e.message) || e || '网络错误') + '（检查网络后可点「重新抓取」重试）</p>';
       });
+  }
+
+  /** 抓完一轮后把「哪些站这次没查成」汇总到下载区提示里（跨站诊断：不再静默当没搜到） */
+  function summarizeDlSites() {
+    var hint = document.getElementById('gal-dl-hint');
+    if (!hint) return;
+    var base = '只显示直链资源（网盘链接不显示）；没列出来就是暂时没搜到。';
+    var names = [];
+    Array.prototype.forEach.call(document.querySelectorAll('#gal-dl .gal-site-sec'), function (sec) {
+      if (sec.hidden) return;
+      if (sec.querySelector('.hint.warn')) {
+        var h4 = sec.querySelector('h4');
+        names.push(h4 ? h4.textContent : '下载站');
+      }
+    });
+    if (names.length) hint.innerHTML = esc(base) + '<br><span class="hint warn">这些站点这次没查成：' + esc(names.join('、')) + '（检查网络后可点「重新抓取」重试）</span>';
+    else hint.textContent = base;
   }
 
   /** 下载站区块：有下载链接才显示网站名（标题 + 内容），没搜到就整块藏着 */
@@ -3438,10 +3457,12 @@
     var dlRefreshBtn = document.getElementById('gal-dl-refresh');
     if (dlRefreshBtn) dlRefreshBtn.addEventListener('click', function () {
       resCacheClear();
+      var dh = document.getElementById('gal-dl-hint'); if (dh) dh.textContent = '只显示直链资源（网盘链接不显示）；没列出来就是暂时没搜到。';
       renderShinnku(queries, document.getElementById('gal-shinnku'));
       renderInari(queries, document.getElementById('gal-inari'));
       renderLetmoe(queries, document.getElementById('gal-letmoe'));
       renderMoyu(queries, document.getElementById('gal-moyu'));
+      setTimeout(summarizeDlSites, 16000);
       setStatus('已清空缓存，正在重新抓取…');
     });
     var dlFeedbackBtn = document.getElementById('gal-dl-feedback');
@@ -3466,6 +3487,7 @@
     renderInari(queries, document.getElementById('gal-inari'));
     renderLetmoe(queries, document.getElementById('gal-letmoe'));
     renderMoyu(queries, document.getElementById('gal-moyu'));
+    setTimeout(summarizeDlSites, 16000);
 
     // 喵喵盘：直接列文件和直链（先用日文原名，不行再用去掉符号的 / 中文名 / 英文名）
     var filesBox = document.getElementById('gal-files');
@@ -3532,8 +3554,8 @@
         });
       })
       .catch(function (e) {
-        showSiteSec(filesBox, false);
-        if (filesBox) filesBox.innerHTML = '<p class="hint warn">喵喵盘查询失败：' + esc(e.message || e) + '</p>';
+        showSiteSec(filesBox, true);
+        if (filesBox) filesBox.innerHTML = '<p class="hint warn">喵喵盘查询失败：' + esc(e.message || e) + '（检查网络后可点「重新抓取」重试）</p>';
       });
   }
 
