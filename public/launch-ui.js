@@ -29,6 +29,70 @@
   var coverSeen = {};
   try { covers = JSON.parse(localStorage.getItem(COVER_KEY) || '{}') || {}; } catch (e) { covers = {}; }
   function saveCovers() { try { localStorage.setItem(COVER_KEY, JSON.stringify(covers)); } catch (e) {} }
+  // ---------- 游玩时长统计（近似：点「启动」到下次回到 App 之间的时间） ----------
+  var PLAY_KEY = 'sz_play_stats_v1';
+  var playStats = {};
+  try { playStats = JSON.parse(localStorage.getItem(PLAY_KEY) || '{}') || {}; } catch (e) { playStats = {}; }
+  var coverTargetName = '';
+  function savePlayStats() { try { localStorage.setItem(PLAY_KEY, JSON.stringify(playStats)); } catch (e) {} }
+  function fmtDuration(ms) {
+    ms = Math.max(0, Number(ms) || 0);
+    var m = Math.floor(ms / 60000);
+    if (m < 60) return m + ' 分钟';
+    var h = Math.floor(m / 60);
+    if (h < 100) return h + ' 小时 ' + (m % 60) + ' 分钟';
+    return Math.floor(h / 24) + ' 天 ' + (h % 24) + ' 小时';
+  }
+  function playRec(id, name) {
+    var r = playStats[id];
+    if (!r) { r = playStats[id] = { name: name || '', totalMs: 0, count: 0, last: 0 }; }
+    if (name) r.name = name;
+    return r;
+  }
+  function playStart(g) {
+    if (!g || !g.id) return;
+    try {
+      var r = playRec(g.id, g.name || '');
+      r.count = (r.count || 0) + 1;
+      r.last = Date.now();
+      localStorage.setItem('sz_play_pending', JSON.stringify({ id: g.id, name: g.name || '', ts: Date.now() }));
+      savePlayStats();
+    } catch (e) {}
+  }
+  function playClose() {
+    try {
+      var raw = localStorage.getItem('sz_play_pending');
+      if (!raw) return;
+      var p = JSON.parse(raw);
+      localStorage.removeItem('sz_play_pending');
+      var dt = Date.now() - (p.ts || 0);
+      if (!(dt > 1000) || dt > 24 * 3600 * 1000) return;
+      var r = playRec(p.id, p.name || '');
+      r.totalMs = (r.totalMs || 0) + dt;
+      r.last = Date.now();
+      savePlayStats();
+    } catch (e) {}
+  }
+  function showPlayStats() {
+    var list = Object.keys(playStats).map(function (id) { return Object.assign({ id: id }, playStats[id]); })
+      .filter(function (x) { return (x.totalMs || 0) > 0; });
+    var recent = list.slice().sort(function (a, b) { return (b.last || 0) - (a.last || 0); }).slice(0, 8);
+    var rank = list.slice().sort(function (a, b) { return (b.totalMs || 0) - (a.totalMs || 0); }).slice(0, 8);
+    var m = document.getElementById('play-stats-mask');
+    if (m) m.remove();
+    var html = '<div id="play-stats-mask" style="position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:9999;display:flex;align-items:center;justify-content:center">' +
+      '<div style="background:#111a24;color:#e8f1ff;border-radius:12px;padding:14px 16px;max-width:92vw;max-height:80vh;overflow:auto;min-width:260px">' +
+      '<b>游玩统计</b>' +
+      '<div style="margin:8px 0 4px;opacity:.8">累计时长排行</div>' +
+      (rank.length ? rank.map(function (x, i) { return '<div>' + (i + 1) + '. ' + esc(x.name || x.id) + ' — ' + fmtDuration(x.totalMs) + '</div>'; }).join('') : '<div>还没有记录</div>') +
+      '<div style="margin:10px 0 4px;opacity:.8">最近玩过</div>' +
+      (recent.length ? recent.map(function (x) { return '<div>' + esc(x.name || x.id) + ' — ' + fmtDuration(x.totalMs) + '</div>'; }).join('') : '<div>—</div>') +
+      '<div style="margin-top:12px"><button class="btn ghost" id="play-stats-close" type="button">关闭</button></div>' +
+      '</div></div>';
+    document.body.insertAdjacentHTML('beforeend', html);
+    document.getElementById('play-stats-close').addEventListener('click', function () { var mm = document.getElementById('play-stats-mask'); if (mm) mm.remove(); });
+  }
+  window.szShowPlayStats = showPlayStats;
   function coverName(g) {
     var n = String((g && g.name) || '').trim();
     return n;
@@ -126,12 +190,13 @@
     box.innerHTML = games.map(function (g) {
       if (g.win) {
         return '<div class="kr-item">' +
-          '<img class="kr-thumb" loading="lazy" decoding="async" alt="" src="icons/icon-192.png">' +
+          '<img class="kr-thumb" loading="lazy" decoding="async" alt="" src="' + esc(coverSrc(g)) + '" data-kr-cover="' + esc(coverName(g)) + '" onerror="szKrCoverErr(this)">' +
           '<div class="kr-item-main"><div class="kr-item-name"><b>' + esc(g.name || g.exe || 'Windows 游戏') + '</b><span class="kr-tag">Windows 内置</span></div>' +
           '<div class="kr-path">' + esc(g.path || '') + (g.exists === false ? '（文件不见了）' : '') + '</div></div>' +
           '<div class="kr-item-actions">' +
           '<button class="btn primary" type="button" data-win-launch="' + esc(g.id) + '">启动</button>' +
           '<button class="btn ghost" type="button" data-win-patch="' + esc(g.id) + '" data-win-target="' + esc(g.path || '') + '">补丁</button>' +
+          '<button class="btn ghost" type="button" data-kr-cover-edit="' + esc(encodeURIComponent(coverName(g))) + '">封面</button>' +
           '<button class="btn ghost" type="button" data-win-del="' + esc(g.id) + '">删除</button>' +
           '</div></div>';
       }
@@ -141,16 +206,17 @@
       return '<div class="kr-item">' +
         '<img class="kr-thumb" loading="lazy" decoding="async" alt="" src="' + esc(coverSrc(g)) + '" data-kr-cover="' + esc(g.name || '') + '" onerror="szKrCoverErr(this)">' +
         '<div class="kr-item-main"><div class="kr-item-name"><b>' + esc(g.name || g.id) + '</b><span class="kr-tag">' + tag + '</span></div>' +
-        '<div class="kr-path">' + esc(g.path || '') + '</div></div>' +
+        '<div class="kr-path">' + esc(g.path || '') + (playStats[g.id] && playStats[g.id].totalMs ? ' · 已玩 ' + esc(fmtDuration(playStats[g.id].totalMs)) : '') + '</div></div>' +
         '<div class="kr-item-actions">' +
         '<button class="btn primary" type="button" data-kr-launch="' + esc(g.id) + '">启动</button>' +
         '<button class="btn ghost" type="button" data-kr-shortcut="' + esc(g.id) + '">快捷方式</button>' +
         (isOns ? '<button class="btn ghost" type="button" data-kr-enc="' + esc(g.id) + '">编码</button>' : '') +
+        '<button class="btn ghost" type="button" data-kr-cover-edit="' + esc(encodeURIComponent(coverName(g))) + '">封面</button>' +
         '<button class="btn ghost" type="button" data-kr-patch="' + esc(g.id) + '" data-kr-target="' + esc(g.path || '') + '">补丁</button>' +
         '<button class="btn ghost" type="button" data-kr-del="' + esc(g.id) + '">删除</button>' +
         '</div></div>';
     }).join('');
-    queueCovers(krGames);
+    queueCovers(krGames.concat(wGames));
     var inst = (winData && winData.installed) || {};
     if (inst.builtin) winSetStatus(inst.ready ? '内置 Windows 引擎已就绪（Wine + Box64 + XServer）' : '内置 Windows 引擎会在第一次启动时自动初始化');
   }
@@ -411,6 +477,9 @@
     var p = getPlugin();
     if (!p || !p.winLaunch) { winSetStatus('仅手机版支持', true); return; }
     winSetStatus('正在准备 Windows 引擎，首次启动会自动解压运行环境并创建容器，可能需要几分钟…');
+    var g1 = null;
+    for (var wj = 0; wj < lastGames.length; wj++) if (lastGames[wj].id === id) { g1 = lastGames[wj]; break; }
+    playStart(g1 || { id: id });
     try {
       var r = await p.winLaunch({ id: id });
       winSetStatus((r && r.message) || '已用内置 Windows 引擎启动');
@@ -489,6 +558,9 @@
   async function launch(id, btn) {
     var p = getPlugin();
     if (!p || !p.krLaunch) { setStatus('仅手机版支持启动', true); return; }
+    var g0 = null;
+    for (var gi = 0; gi < lastGames.length; gi++) if (lastGames[gi].id === id) { g0 = lastGames[gi]; break; }
+    playStart(g0 || { id: id });
     if (btn) btn.disabled = true;
     setStatus('正在启动引擎…');
     try {
@@ -514,6 +586,37 @@
   }
 
   document.addEventListener('DOMContentLoaded', function () {
+    try { playClose(); } catch (e) {}
+    var coverInput = document.createElement('input');
+    coverInput.type = 'file'; coverInput.accept = 'image/*'; coverInput.style.display = 'none';
+    document.body.appendChild(coverInput);
+    coverInput.addEventListener('change', function () {
+      var f = coverInput.files && coverInput.files[0];
+      coverInput.value = '';
+      if (!f || !coverTargetName) return;
+      var fr = new FileReader();
+      fr.onload = function () {
+        var img = new Image();
+        img.onload = function () {
+          try {
+            var max = 480;
+            var s = Math.min(1, max / Math.max(img.width, img.height));
+            var w = Math.max(1, Math.round(img.width * s)), h = Math.max(1, Math.round(img.height * s));
+            var cv = document.createElement('canvas'); cv.width = w; cv.height = h;
+            cv.getContext('2d').drawImage(img, 0, 0, w, h);
+            var data = cv.toDataURL('image/jpeg', 0.82);
+            covers[coverTargetName] = data; saveCovers(); updateCoverDom(coverTargetName, data);
+            setStatus('封面已更新：' + coverTargetName);
+          } catch (e) { setStatus('设置封面失败：' + (e.message || e), true); }
+        };
+        img.onerror = function () { setStatus('这张图片读不出来', true); };
+        img.src = fr.result;
+      };
+      fr.onerror = function () { setStatus('选图片失败', true); };
+      fr.readAsDataURL(f);
+    });
+    var playStatsBtn = byId('kr-playstats-btn');
+    if (playStatsBtn) playStatsBtn.addEventListener('click', showPlayStats);
     var p0 = getPlugin();
     if (p0 && p0.addListener) {
       try {
@@ -557,6 +660,8 @@
         if (sb) { shortcut(sb.getAttribute('data-kr-shortcut')); return; }
         var eb = e.target.closest ? e.target.closest('[data-kr-enc]') : null;
         if (eb) { cycleEnc(eb.getAttribute('data-kr-enc')); return; }
+        var cbe = e.target.closest ? e.target.closest('[data-kr-cover-edit]') : null;
+        if (cbe) { coverTargetName = decodeURIComponent(cbe.getAttribute('data-kr-cover-edit') || ''); coverInput.click(); return; }
         var kp = e.target.closest ? e.target.closest('[data-kr-patch]') : null;
         if (kp) { pickPatch(kp.getAttribute('data-kr-target')); return; }
         var wp = e.target.closest ? e.target.closest('[data-win-patch]') : null;
@@ -573,7 +678,9 @@
       if (e.target.closest && e.target.closest('.mode-btn[data-mode="launch"]')) setTimeout(function () { refresh(); winRefresh(); }, 250);
     });
     document.addEventListener('visibilitychange', function () {
-      if (!document.hidden && window.__szMode === 'launch') { refresh(); winRefresh(); }
+      if (document.hidden) return;
+      try { playClose(); } catch (e) {}
+      if (window.__szMode === 'launch') { refresh(); winRefresh(); }
     });
     window.szKrRefresh = refresh;
     if (window.__szMode === 'launch') { refresh(); winRefresh(); }
