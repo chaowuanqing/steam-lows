@@ -232,6 +232,7 @@
     })();
   }
   var lastGames = [];
+  var lastKrDir = '';
   function render(data, winData) {
     var box = byId('kr-list');
     if (!box) return;
@@ -270,6 +271,7 @@
         '<button class="btn ghost" type="button" data-kr-shortcut="' + esc(g.id) + '">快捷方式</button>' +
         (isOns ? '<button class="btn ghost" type="button" data-kr-enc="' + esc(g.id) + '">编码</button>' : '') +
         '<button class="btn ghost" type="button" data-kr-cover-edit="' + esc(encodeURIComponent(coverName(g))) + '">封面</button>' +
+        '<button class="btn ghost" type="button" data-kr-saves="' + esc(g.id) + '">存档</button>' +
         '<button class="btn ghost" type="button" data-kr-patch="' + esc(g.id) + '" data-kr-target="' + esc(g.path || '') + '">补丁</button>' +
         '<button class="btn ghost" type="button" data-kr-del="' + esc(g.id) + '">删除</button>' +
         '</div></div>';
@@ -291,6 +293,7 @@
     setStatus('读取中…');
     try {
       var d = await p.krList();
+      lastKrDir = (d && d.dir) || lastKrDir;
       var w = null;
       if (p.winList) { try { w = await p.winList(); } catch (e) {} }
       render(d, w);
@@ -345,6 +348,7 @@
         if (pickerState.mode === 'exe') winImport(f.getAttribute('data-kr-pfile'), f.getAttribute('data-kr-pname') || '');
         else if (pickerState.mode === 'winarchive') winImportArchive(f.getAttribute('data-kr-pfile'), f.getAttribute('data-kr-pname') || '');
         else if (pickerState.mode === 'patch') applyPatch(f.getAttribute('data-kr-pfile'), f.getAttribute('data-kr-pname') || '');
+        else if (pickerState.mode === 'saverestore') restoreSaveZip(f.getAttribute('data-kr-pfile'), f.getAttribute('data-kr-pname') || '');
         else chooseArchive(f.getAttribute('data-kr-pfile'), f.getAttribute('data-kr-pname') || '');
       }
     });
@@ -378,7 +382,7 @@
       items.forEach(function (it) {
         if (it.dir) {
           html += '<button class="kr-pick-row" type="button" data-kr-pdir="' + esc(it.path) + '"><span class="kr-pick-ico">📁</span><span>' + esc(it.name) + '</span></button>';
-        } else if ((pickerState.mode === 'file' || pickerState.mode === 'winarchive' || pickerState.mode === 'patch') && (it.archive || /\.(zip|rar|7z|tar|gz|bz2|xz|tgz)$/i.test(it.name || ''))) {
+        } else if ((pickerState.mode === 'file' || pickerState.mode === 'winarchive' || pickerState.mode === 'patch' || pickerState.mode === 'saverestore') && (it.archive || /\.(zip|rar|7z|tar|gz|bz2|xz|tgz)$/i.test(it.name || ''))) {
           html += '<button class="kr-pick-row" type="button" data-kr-pfile="' + esc(it.path) + '" data-kr-pname="' + esc(it.name) + '">' +
             '<span class="kr-pick-ico">📦</span><span>' + esc(it.name) + '</span><span class="kr-pick-size">' + esc(fmtSize(it.size)) + '</span></button>';
         } else if (pickerState.mode === 'exe' && /\.(exe|bat)$/i.test(it.name || '')) {
@@ -406,7 +410,7 @@
       }
       pickerState.mode = mode;
       var m = ensurePicker();
-      byId('kr-picker-title').textContent = mode === 'dir' ? '选择游戏文件夹（KR / ONS / Windows）' : (mode === 'exe' ? '选择 Windows 游戏 exe' : (mode === 'patch' ? '选择补丁压缩包（zip / rar / 7z）' : (mode === 'winarchive' ? '选择 Windows 游戏压缩包' : '选择 galgame 压缩包')));
+      byId('kr-picker-title').textContent = mode === 'dir' ? '选择游戏文件夹（KR / ONS / Windows）' : (mode === 'exe' ? '选择 Windows 游戏 exe' : (mode === 'patch' ? '选择补丁压缩包（zip / rar / 7z）' : (mode === 'saverestore' ? '选择存档备份 zip' : (mode === 'winarchive' ? '选择 Windows 游戏压缩包' : '选择 galgame 压缩包'))));
       byId('kr-picker-here').hidden = mode !== 'dir';
       var pwWrap = byId('kr-picker-pass-wrap');
       if (pwWrap) pwWrap.hidden = !(mode === 'file' || mode === 'winarchive' || mode === 'patch');
@@ -444,6 +448,93 @@
     } catch (e) {
       setStatus('安装补丁失败：' + ((e && e.message) || e), true);
     }
+  }
+  // ---------- 存档管理（KR / ONS 存档目录 kr/save/<id>） ----------
+  function krSafeName(s) {
+    s = String(s == null ? '' : s).trim() || 'KR游戏';
+    s = s.replace(/[\\/:*?"<>|\x00-\x1f]/g, '_');
+    if (s.length > 60) s = s.substring(0, 60);
+    return s || 'KR游戏';
+  }
+  function saveDirOf(g) {
+    if (!lastKrDir || !g || !g.id || g.win) return '';
+    return lastKrDir + '/save/' + krSafeName(g.id);
+  }
+  async function waitFsJob(job) {
+    var p = getPlugin();
+    if (!job) return { status: 'error', message: '没有任务 id' };
+    for (var i = 0; i < 1800; i++) {
+      await new Promise(function (r) { setTimeout(r, 400); });
+      var j = await p.fsJob({ id: job });
+      if (j && j.status && j.status !== 'running') return j;
+    }
+    return { status: 'timeout', message: '等待超时' };
+  }
+  async function openSaveManager(gid) {
+    var g = null;
+    for (var i = 0; i < lastGames.length; i++) if (lastGames[i].id === gid) { g = lastGames[i]; break; }
+    if (!g) return;
+    var p = getPlugin();
+    if (g.win) { window.alert('Windows 游戏的存档在 Wine 容器里，这一版先支持 KR / ONS 的存档管理。'); return; }
+    var dir = saveDirOf(g);
+    if (!dir) { setStatus('还读不到存档目录，先点「刷新列表」再来', true); return; }
+    var old = document.getElementById('save-mgr-mask'); if (old) old.remove();
+    var files = null;
+    try { var r = await p.fsList({ path: dir }); files = (r && r.items) || []; } catch (e) { files = null; }
+    var listHtml = '';
+    if (!files) listHtml = '<p class="hint warn">读不到存档文件夹：' + esc(dir) + '（可能还没玩过 / 还没存过档）</p>';
+    else if (!files.length) listHtml = '<p class="hint">这个游戏的存档文件夹还是空的（还没玩过 / 没存过档）。</p>';
+    else {
+      var total = 0;
+      listHtml = files.map(function (f) {
+        if (!f.dir) total += Number(f.size || 0);
+        return '<div style="padding:3px 0;border-bottom:1px solid rgba(255,255,255,.08)">' + (f.dir ? '📁 ' : '📄 ') + esc(f.name) + ' <span class="hint">' + (f.dir ? '' : fmtSize(Number(f.size || 0))) + '</span></div>';
+      }).join('');
+      listHtml += '<p class="hint">共 ' + files.length + ' 项，合计 ' + fmtSize(total) + '</p>';
+    }
+    var html = '<div id="save-mgr-mask" style="position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:9999;display:flex;align-items:center;justify-content:center">' +
+      '<div style="background:#111a24;color:#e8f1ff;border-radius:12px;padding:14px 16px;max-width:92vw;max-height:80vh;overflow:auto;min-width:280px">' +
+      '<b>存档管理 · ' + esc(g.name || '') + '</b>' +
+      '<div class="hint" style="font-size:12px;word-break:break-all">存档目录：' + esc(dir) + '</div>' +
+      '<div style="margin:6px 0">' + listHtml + '</div>' +
+      '<div style="display:flex;gap:6px;flex-wrap:wrap">' +
+      '<button class="btn primary" type="button" id="save-backup">备份到手机（zip）</button>' +
+      '<button class="btn ghost" type="button" id="save-restore">从备份恢复…</button>' +
+      '<button class="btn ghost" type="button" id="save-close">关闭</button></div>' +
+      '<div class="hint" id="save-mgr-msg" style="margin-top:6px"></div></div></div>';
+    document.body.insertAdjacentHTML('beforeend', html);
+    document.getElementById('save-close').addEventListener('click', function () { var m = document.getElementById('save-mgr-mask'); if (m) m.remove(); });
+    document.getElementById('save-backup').addEventListener('click', async function () {
+      var msg = document.getElementById('save-mgr-msg');
+      try {
+        if (!files || !files.length) { if (msg) msg.textContent = '没有存档可备份'; return; }
+        var stamp = new Date().toISOString().replace(/[-:T]/g, '').slice(0, 13);
+        var dest = '/storage/emulated/0/Download/穗织工坊存档_' + krSafeName(g.name || g.id) + '_' + stamp + '.zip';
+        if (msg) msg.textContent = '正在压缩备份…';
+        var z = await p.fsZip({ paths: files.map(function (f) { return f.path; }), dest: dest });
+        var j = await waitFsJob(z && z.job);
+        if (msg) msg.textContent = (j && j.status === 'done' ? '已备份：' : '备份结果(' + (j && j.status) + ')：') + dest + (j && j.message ? ' ' + j.message : '');
+      } catch (e) { if (msg) msg.textContent = '备份失败：' + ((e && e.message) || e); }
+    });
+    document.getElementById('save-restore').addEventListener('click', function () {
+      var m = document.getElementById('save-mgr-mask'); if (m) m.remove();
+      pickerState.saveRestoreDir = dir;
+      pickerState.saveRestoreGame = g.name || '';
+      openPicker('saverestore');
+    });
+  }
+  async function restoreSaveZip(path, name) {
+    var p = getPlugin();
+    var dir = pickerState.saveRestoreDir || '';
+    if (!dir) return;
+    var m = byId('kr-picker'); if (m) m.hidden = true;
+    setStatus('正在恢复存档：' + (name || '') + ' → ' + (pickerState.saveRestoreGame || ''));
+    try {
+      var x = await p.fsExtract({ path: path, dest: dir });
+      var j = await waitFsJob(x && x.job);
+      if (j && j.status === 'done') setStatus('存档已恢复：' + (pickerState.saveRestoreGame || ''));
+      else setStatus('恢复失败：' + ((j && j.message) || (j && j.status) || '未知错误'), true);
+    } catch (e) { setStatus('恢复失败：' + ((e && e.message) || e), true); }
   }
   async function chooseFolder() {
     var p = getPlugin();
@@ -720,6 +811,8 @@
         if (sb) { shortcut(sb.getAttribute('data-kr-shortcut')); return; }
         var eb = e.target.closest ? e.target.closest('[data-kr-enc]') : null;
         if (eb) { cycleEnc(eb.getAttribute('data-kr-enc')); return; }
+        var svb = e.target.closest ? e.target.closest('[data-kr-saves]') : null;
+        if (svb) { openSaveManager(svb.getAttribute('data-kr-saves')); return; }
         var cbe = e.target.closest ? e.target.closest('[data-kr-cover-edit]') : null;
         if (cbe) { coverTargetName = decodeURIComponent(cbe.getAttribute('data-kr-cover-edit') || ''); coverInput.click(); return; }
         var kp = e.target.closest ? e.target.closest('[data-kr-patch]') : null;
