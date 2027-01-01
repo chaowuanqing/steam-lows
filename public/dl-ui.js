@@ -359,6 +359,8 @@
       settlePending(raw);
       var items = mergeDlLog(raw).filter(function (x) { return !isRemoved(x.id); });
       renderBar(raw);
+      try { dlAutoImport(raw); } catch (e) {}
+      try { dlPump(); } catch (e) {}
       var box = document.getElementById('dl-modal-body');
       var modal = document.getElementById('dl-modal');
       if (box && modal && !modal.hidden && Date.now() - lastListRender > 900) {
@@ -467,6 +469,105 @@
   }
   window.szStartPolling = startPolling;
 
+  // ---------- 下载设置：仅 Wi-Fi / 并发（排队）/ 下载完自动解压导入 ----------
+  var DL_PREF_KEY = 'sz_dl_prefs';
+  function dlPrefs() {
+    var d0 = { wifiOnly: false, concurrency: 1, autoImport: false };
+    try { var o = JSON.parse(localStorage.getItem(DL_PREF_KEY) || 'null') || {}; for (var k in d0) if (typeof o[k] === typeof d0[k]) d0[k] = o[k]; } catch (e) {}
+    if (!(d0.concurrency >= 1 && d0.concurrency <= 4)) d0.concurrency = 1;
+    return d0;
+  }
+  function dlSavePrefs(p) { try { localStorage.setItem(DL_PREF_KEY, JSON.stringify(p)); } catch (e) {} }
+  function dlQueue() { try { var a = JSON.parse(localStorage.getItem('sz_dl_queue') || '[]'); return Array.isArray(a) ? a : []; } catch (e) { return []; } }
+  function dlQueueSet(a) { try { localStorage.setItem('sz_dl_queue', JSON.stringify(a || [])); } catch (e) {} }
+  function dlActiveCount(items) { return (items || []).filter(function (x) { return x && (x.status === 1 || x.status === 2 || x.status === 4); }).length; }
+  async function dlPump() {
+    var p = getPlug(); if (!p || !p.download || !p.listDownloads) return;
+    var q = dlQueue(); if (!q.length) return;
+    var items = []; try { var r = await p.listDownloads(); items = (r && r.items) || []; } catch (e) {}
+    var prefs = dlPrefs();
+    var active = dlActiveCount(items);
+    while (q.length && active < prefs.concurrency) {
+      var job = q.shift();
+      try {
+        var rr = await p.download({ url: job.url, name: job.name || '' });
+        if (rr && rr.id && window.szTrackDownload) { try { window.szTrackDownload(rr.id, job.name, job.url); } catch (e) {} }
+        active++;
+        try { if (window.szStartPolling) window.szStartPolling(); } catch (e) {}
+      } catch (e) {}
+    }
+    dlQueueSet(q);
+  }
+  window.szDlPump = dlPump;
+  window.szNativeDownload = async function (url, name) {
+    var p = getPlug();
+    if (!p || !p.download) { window.open(url, '_blank'); return { ok: true, fallback: true }; }
+    var prefs = dlPrefs();
+    if (prefs.wifiOnly && p.isWifi) {
+      var w = null;
+      try { w = await p.isWifi(); } catch (e) {}
+      if (w && w.wifi === false) throw new Error('已开启「仅 Wi-Fi 下载」：当前不是 Wi-Fi，切到 Wi-Fi 或到下载中心设置里关掉');
+    }
+    var items = [];
+    try { if (p.listDownloads) { var r = await p.listDownloads(); items = (r && r.items) || []; } } catch (e) {}
+    var active = dlActiveCount(items);
+    if (active >= prefs.concurrency) {
+      var q = dlQueue(); q.push({ url: url, name: name || '', at: Date.now() }); dlQueueSet(q);
+      try { if (window.szStartPolling) window.szStartPolling(); } catch (e) {}
+      return { ok: true, queued: true };
+    }
+    var res = await p.download({ url: url, name: name || '' });
+    if (res && res.id && window.szTrackDownload) { try { window.szTrackDownload(res.id, name, url); } catch (e) {} }
+    try { if (window.szStartPolling) window.szStartPolling(); } catch (e) {}
+    return res;
+  };
+  var autoImportBusy = false;
+  async function dlAutoImport(raw) {
+    if (autoImportBusy) return;
+    var prefs = dlPrefs();
+    if (!prefs.autoImport) return;
+    var p = getPlug();
+    if (!p || !p.krImportArchivePath) return;
+    var done = []; try { done = JSON.parse(localStorage.getItem('sz_dl_imported') || '[]'); } catch (e) { done = []; }
+    var dir = await currentDir();
+    for (var i = 0; i < (raw || []).length; i++) {
+      var it = raw[i];
+      if (!it || it.status !== 8) continue;
+      var nm = String(it.title || '');
+      if (!/\.(7z|zip|rar|iso|tar\.gz|tgz)$/i.test(nm)) continue;
+      if (done.indexOf(nm) >= 0) continue;
+      var path = '/storage/emulated/0/Download/' + (dir ? dir + '/' : '') + nm;
+      done.push(nm); try { localStorage.setItem('sz_dl_imported', JSON.stringify(done.slice(-50))); } catch (e) {}
+      autoImportBusy = true;
+      try { await p.krImportArchivePath({ path: path, name: nm.replace(/\.(7z|zip|rar|iso|tar\.gz|tgz)$/i, ''), password: '' }); } catch (e) {}
+      autoImportBusy = false;
+      break;
+    }
+  }
+  function openDlSettings() {
+    var old = document.getElementById('dl-settings-mask'); if (old) old.remove();
+    var pr = dlPrefs();
+    var html = '<div id="dl-settings-mask" style="position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:9999;display:flex;align-items:center;justify-content:center">' +
+      '<div style="background:#111a24;color:#e8f1ff;border-radius:12px;padding:14px 16px;max-width:92vw;min-width:280px">' +
+      '<b>下载设置</b>' +
+      '<div style="margin:8px 0"><label><input type="checkbox" id="dlp-wifi"' + (pr.wifiOnly ? ' checked' : '') + '> 仅 Wi-Fi 下载（非 Wi-Fi 拒绝新下载）</label></div>' +
+      '<div style="margin:8px 0"><label><input type="checkbox" id="dlp-auto"' + (pr.autoImport ? ' checked' : '') + '> 下载完自动解压导入（zip / 7z / rar → 启动列表）</label></div>' +
+      '<div style="margin:8px 0"><label>同时下载数 <select id="dlp-conc"><option value="1"' + (pr.concurrency === 1 ? ' selected' : '') + '>1（排队）</option><option value="2"' + (pr.concurrency === 2 ? ' selected' : '') + '>2</option><option value="3"' + (pr.concurrency === 3 ? ' selected' : '') + '>3</option></select></label></div>' +
+      '<div style="display:flex;gap:8px"><button class="btn primary" type="button" id="dlp-save">保存</button><button class="btn ghost" type="button" id="dlp-cancel">取消</button></div>' +
+      '<div class="hint" style="margin-top:6px">超出的任务会排队，等前一个下完自动开始；自动导入只在文件下到「下载/子目录」时生效。</div>' +
+      '</div></div>';
+    document.body.insertAdjacentHTML('beforeend', html);
+    document.getElementById('dlp-cancel').addEventListener('click', function () { var m = document.getElementById('dl-settings-mask'); if (m) m.remove(); });
+    document.getElementById('dlp-save').addEventListener('click', function () {
+      dlSavePrefs({ wifiOnly: document.getElementById('dlp-wifi').checked, autoImport: document.getElementById('dlp-auto').checked, concurrency: Number(document.getElementById('dlp-conc').value) || 1 });
+      var m = document.getElementById('dl-settings-mask'); if (m) m.remove();
+    });
+  }
+  document.addEventListener('click', function (e) {
+    var sb = e.target.closest ? e.target.closest('#dl-settings-btn') : null;
+    if (sb) { openDlSettings(); return; }
+  });
+
   // ---------- 下载中心弹窗 ----------
   function renderList(box, items) {
     if (!items.length) {
@@ -529,7 +630,7 @@
       head = document.createElement('div');
       head.className = 'dl-page-head';
       head.id = 'dl-page-head';
-      head.innerHTML = '<b>下载中心</b><span class="hint" id="dl-modal-dir2">下载/' + esc(dir) + '/</span>';
+      head.innerHTML = '<b>下载中心</b><span class="hint" id="dl-modal-dir2">下载/' + esc(dir) + '/</span><button class="btn ghost" type="button" id="dl-settings-btn">设置</button>';
       var card = m.querySelector('.modal-card');
       if (card) card.insertBefore(head, card.firstChild);
     } else if (head) {
@@ -574,9 +675,7 @@
     //   之前 ensureSaf() 会在没选过文件夹时强制弹系统选择器（每下载一次弹一次）。
     //   现在默认交给系统下载管理器（后台也能下），想换位置去下载中心点「更改位置」，
     //   选过一次之后 download() 会自动走 SAF，也不用再问。
-    var r = await getPlug().download({ url: url, name: name });
-    // ★ 只有真的下完才写进下载记录（由 settlePending 在轮询到已完成时落账）
-    if (r && r.id && window.szTrackDownload) window.szTrackDownload(r.id, name, url);
+    var r = await window.szNativeDownload(url, name);
     startPolling();
     refresh();
     return r;
