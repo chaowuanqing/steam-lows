@@ -962,10 +962,33 @@
       '<b>占用空间 · ' + esc(g.name || '') + '</b>' +
       '<div class="hint" style="font-size:12px;word-break:break-all">目录：' + esc(dir) + '</div>' +
       '<div id="space-mgr-info"><p class="hint">统计中…</p></div>' +
-      '<div style="margin-top:10px"><button class="btn ghost" type="button" id="space-mgr-close">关闭</button></div>' +
+      '<div style="margin-top:10px"><button class="btn ghost" type="button" id="space-mgr-close">关闭</button> <button class="btn ghost" type="button" id="space-mgr-clean">一键清理垃圾（.log/.tmp/.dmp/Thumbs.db）</button></div>' +
       '</div></div>';
     document.body.insertAdjacentHTML('beforeend', html);
     document.getElementById('space-mgr-close').addEventListener('click', function () { var m = document.getElementById('space-mgr-mask'); if (m) m.remove(); });
+  document.getElementById('space-mgr-clean').addEventListener('click', async function () {
+    var box = document.getElementById('space-mgr-info');
+    if (!box) return;
+    box.innerHTML = '<p class="hint">扫描垃圾文件中…</p>';
+    var found = [];
+    async function walk(d, depth) {
+      if (depth > 5 || found.length > 200) return;
+      var r = null;
+      try { r = await p.fsList({ path: d }); } catch (e) { return; }
+      var its = (r && r.items) || [];
+      for (var i = 0; i < its.length; i++) {
+        var it = its[i];
+        var fp = it.path || (String(d).replace(/\/+$/, '') + '/' + it.name);
+        if (it.dir) await walk(fp, depth + 1);
+        else if (/\.(log|tmp|dmp)$/i.test(it.name || '') || /^(thumbs\.db|\.ds_store)$/i.test(it.name || '')) found.push(fp);
+      }
+    }
+    await walk(dir, 0);
+    if (!found.length) { box.innerHTML = '<p class="hint">没有找到可清理的垃圾文件（.log / .tmp / .dmp / Thumbs.db）。</p>'; return; }
+    if (!window.confirm('找到 ' + found.length + ' 个垃圾文件，删除？' + String.fromCharCode(10) + found.slice(0, 12).join(String.fromCharCode(10)) + (found.length > 12 ? String.fromCharCode(10) + '…' : ''))) { load(); return; }
+    try { await p.fsDelete({ paths: found }); box.innerHTML = '<p class="hint">已清理 ' + found.length + ' 个文件</p>'; } catch (e) { box.innerHTML = '<p class="hint warn">清理失败：' + esc((e && e.message) || e) + '</p>'; return; }
+    load();
+  });
     async function load() {
       var box = document.getElementById('space-mgr-info');
       if (!box) return;
