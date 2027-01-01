@@ -1564,6 +1564,46 @@ public class ScreenLingoPlugin extends Plugin {
     }
 
     @PluginMethod
+    public void fsReadBase64(PluginCall call) {
+        String path = call.getString("path", "");
+        try {
+            java.io.File f = new java.io.File(path);
+            if (!f.isFile()) throw new Exception("文件不存在：" + path);
+            long len = f.length();
+            if (len > 8 * 1024 * 1024) throw new Exception("文件太大（上限 8MB）");
+            byte[] bs = java.nio.file.Files.readAllBytes(f.toPath());
+            String b64 = android.util.Base64.encodeToString(bs, android.util.Base64.NO_WRAP);
+            JSObject ret = new JSObject();
+            ret.put("ok", true);
+            ret.put("data", b64);
+            ret.put("size", bs.length);
+            call.resolve(ret);
+        } catch (Throwable e) {
+            call.reject("读取失败：" + (e.getMessage() == null ? "未知错误" : e.getMessage()));
+        }
+    }
+
+    @PluginMethod
+    public void fsWriteBase64(PluginCall call) {
+        String path = call.getString("path", "");
+        String data = call.getString("data", "");
+        try {
+            if (path == null || path.isEmpty()) throw new Exception("缺少路径");
+            byte[] bs = android.util.Base64.decode(data == null ? "" : data, android.util.Base64.DEFAULT);
+            java.io.File f = new java.io.File(path);
+            if (f.getParentFile() != null) f.getParentFile().mkdirs();
+            java.nio.file.Files.write(f.toPath(), bs);
+            JSObject ret = new JSObject();
+            ret.put("ok", true);
+            ret.put("path", f.getAbsolutePath());
+            ret.put("size", bs.length);
+            call.resolve(ret);
+        } catch (Throwable e) {
+            call.reject("写入失败：" + (e.getMessage() == null ? "未知错误" : e.getMessage()));
+        }
+    }
+
+    @PluginMethod
     public void fsList(PluginCall call) {
         try {
             call.resolve(FsManager.list(call.getString("path", "")));
