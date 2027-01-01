@@ -3300,7 +3300,14 @@ public class ScreenLingoPlugin extends Plugin {
                     org.json.JSONArray fs = m.optJSONArray("files");
                     if (fs == null) continue;
                     for (int k = 0; k < fs.length(); k++) {
-                        if (newRel.contains(fs.optString(k, ""))) { conflicts.put(m.optString("name", "")); break; }
+                        String relk = fs.optString(k, "");
+                        if (!newRel.contains(relk)) continue;
+                        // 内容比对：新补丁里这个文件如果和已启用补丁覆盖后的副本内容完全一样，不算冲突
+                        java.io.File oldPatched = new java.io.File(new java.io.File(krPatchDir(), m.optString("id", "") + "_patched"), relk);
+                        java.io.File newFile = new java.io.File(tmp, relk);
+                        if (krSameBytes(newFile, oldPatched)) continue;
+                        conflicts.put(m.optString("name", ""));
+                        break;
                     }
                 }
                 org.json.JSONArray recFiles = new org.json.JSONArray();
@@ -3335,6 +3342,27 @@ public class ScreenLingoPlugin extends Plugin {
                 krRejectUi(call, "安装补丁失败：" + (e.getMessage() == null ? "未知错误" : e.getMessage()));
             }
         }, "sz-patch-apply").start();
+    }
+
+    /** 两个文件内容是否完全相同（大小不同直接 false） */
+    private boolean krSameBytes(java.io.File a, java.io.File b) {
+        if (a == null || b == null || !a.isFile() || !b.isFile()) return false;
+        if (a.length() != b.length()) return false;
+        java.io.FileInputStream in1 = null, in2 = null;
+        try {
+            in1 = new java.io.FileInputStream(a); in2 = new java.io.FileInputStream(b);
+            byte[] x = new byte[65536], y = new byte[65536];
+            while (true) {
+                int n1 = in1.read(x), n2 = in2.read(y);
+                if (n1 != n2) return false;
+                if (n1 <= 0) return true;
+                for (int i = 0; i < n1; i++) if (x[i] != y[i]) return false;
+            }
+        } catch (Throwable e) { return false; }
+        finally {
+            try { if (in1 != null) in1.close(); } catch (Throwable ignored) {}
+            try { if (in2 != null) in2.close(); } catch (Throwable ignored) {}
+        }
     }
 
     private JSObject patchResult(String id, String name, int fileCount, int backedUp, String message) {
