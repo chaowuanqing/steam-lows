@@ -159,6 +159,14 @@ mergeDir(path.join(SRCROOT, 'assets'), path.join(MAIN, 'assets'));
     if (ds.includes(oldForce)) { ds = ds.replace(oldForce, newForce); fs.writeFileSync(drawablePath, ds); }
     else console.warn('[gladio] Drawable.forceUpdate 片段没匹配');
   }
+  const phPath = path.join(MAIN, 'java', 'com', 'winlator', 'core', 'ProcessHelper.java');
+  if (fs.existsSync(phPath)) {
+    let ph = fs.readFileSync(phPath, 'utf8');
+    const oldOut = "if (debugCallbacks.isEmpty()) processBuilder.redirectOutput(new File(\"/dev/null\")).redirectErrorStream(true);";
+    const newOut = "if (debugCallbacks.isEmpty()) { try { processBuilder.redirectOutput(ProcessBuilder.Redirect.appendTo(new File(\"/sdcard/Download/wine_out.log\"))).redirectErrorStream(true); } catch (Exception e) { processBuilder.redirectOutput(new File(\"/dev/null\")).redirectErrorStream(true); } }";
+    if (ph.includes(oldOut)) { ph = ph.replace(oldOut, newOut); fs.writeFileSync(phPath, ph); }
+    else console.warn('[winlator] ProcessHelper redirect 片段没匹配');
+  }
   console.log('[gladio] PR#63 port applied');
 }
 
