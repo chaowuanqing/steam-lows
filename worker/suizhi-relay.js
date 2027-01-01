@@ -1382,15 +1382,86 @@ async function handleForum(request, env, p) {
       return authJson({ ok: true, liked: !ex, likes: Number((c && c.n) || 0) });
     }
 
+    if (p === '/api/forum/fav' && method === 'POST') {
+      if (!me) return authJson({ error: '请先登录' }, 401);
+      const b = await readJsonBody(request) || {};
+      const postId = parseInt(b.postId || 0, 10) || 0;
+      if (!postId) return authJson({ error: '缺少帖子 id' }, 400);
+      const post = await env.DB.prepare("SELECT id FROM forum_posts WHERE id=? AND status='published'").bind(postId).first();
+      if (!post) return authJson({ error: '帖子不存在' }, 404);
+      const ex = await env.DB.prepare('SELECT post_id FROM forum_post_favs WHERE post_id=? AND user_id=?').bind(postId, me.id).first();
+      if (ex) await env.DB.prepare('DELETE FROM forum_post_favs WHERE post_id=? AND user_id=?').bind(postId, me.id).run();
+      else await env.DB.prepare('INSERT OR IGNORE INTO forum_post_favs (post_id,user_id,created_at) VALUES (?,?,?)').bind(postId, me.id, Date.now()).run();
+      return authJson({ ok: true, fav: !ex, message: ex ? '已取消收藏' : '已收藏' });
+    }
+
+    if (p === '/api/forum/follow' && method === 'POST') {
+      if (!me) return authJson({ error: '请先登录' }, 401);
+      const b = await readJsonBody(request) || {};
+      const postId = parseInt(b.postId || 0, 10) || 0;
+      if (!postId) return authJson({ error: '缺少帖子 id' }, 400);
+      const post = await env.DB.prepare("SELECT id FROM forum_posts WHERE id=? AND status='published'").bind(postId).first();
+      if (!post) return authJson({ error: '帖子不存在' }, 404);
+      const ex = await env.DB.prepare('SELECT post_id FROM forum_post_follows WHERE post_id=? AND user_id=?').bind(postId, me.id).first();
+      if (ex) await env.DB.prepare('DELETE FROM forum_post_follows WHERE post_id=? AND user_id=?').bind(postId, me.id).run();
+      else await env.DB.prepare('INSERT OR IGNORE INTO forum_post_follows (post_id,user_id,created_at) VALUES (?,?,?)').bind(postId, me.id, Date.now()).run();
+      return authJson({ ok: true, follow: !ex, message: ex ? '已取消关注' : '已关注，有新回复会通知你' });
+    }
+
+    if (p === '/api/forum/myfav' && method === 'GET') {
+      if (!me) return authJson({ error: '请先登录' }, 401);
+      const vu = new URL(request.url);
+      const type = vu.searchParams.get('type') === 'follow' ? 'follow' : 'fav';
+      const table = type === 'follow' ? 'forum_post_follows' : 'forum_post_favs';
+      const rows = await env.DB.prepare(
+        'SELECT p.id, p.title, p.category, p.updated_at, p.created_at, u.name AS author_name, ' +
+        "(SELECT COUNT(*) FROM forum_replies r WHERE r.post_id=p.id AND r.status='published') AS reply_count, f.created_at AS fav_at, " +
+        "(SELECT MAX(r2.created_at) FROM forum_replies r2 WHERE r2.post_id=p.id AND r2.status='published') AS last_reply_at " +
+        'FROM ' + table + ' f JOIN forum_posts p ON p.id=f.post_id JOIN users u ON u.id=p.user_id WHERE f.user_id=? ORDER BY COALESCE(last_reply_at, p.updated_at, f.created_at) DESC LIMIT 100'
+      ).bind(me.id).all();
+      const items = (rows.results || []).map((x) => ({
+        id: x.id, title: x.title, category: x.category, updated_at: x.updated_at, created_at: x.created_at,
+        authorName: x.author_name || '', replyCount: Number(x.reply_count || 0), favAt: x.fav_at,
+        lastReplyAt: x.last_reply_at || 0, updated: Number(x.last_reply_at || 0) > Number(x.fav_at || 0),
+      }));
+      return authJson({ ok: true, type, items });
+    }
+
+    if (p === '/api/forum/edit' && method === 'POST') {
+      if (!me) return authJson({ error: '请先登录' }, 401);
+      const b = await readJsonBody(request) || {};
+      const id = parseInt(b.id || 0, 10) || 0;
+      if (!id) return authJson({ error: '缺少帖子 id' }, 400);
+      const post = await env.DB.prepare('SELECT * FROM forum_posts WHERE id=?').bind(id).first();
+      if (!post || post.status === 'deleted') return authJson({ error: '帖子不存在' }, 404);
+      if (post.user_id !== me.id) return authJson({ error: '只能编辑自己的帖子' }, 403);
+      if (post.status === 'pending') return authJson({ error: '帖子还在审核，通过后才能编辑' }, 400);
+      const title = String(b.title || '').trim().slice(0, 80);
+      const content = String(b.content || '').trim().slice(0, 5000);
+      const media = parseMedia(b.media);
+      if (!title) return authJson({ error: '标题不能为空' }, 400);
+      if (!content && !media.length) return authJson({ error: '写点内容或加图片/视频' }, 400);
+      if (media.filter((m) => m.type === 'video').length > 1) return authJson({ error: '一个帖子最多 1 个视频' }, 400);
+      const mod = media.length ? { block: '', pending: false, flags: [] } : await forumModerate(env, title + '\n' + content);
+      if (mod.block) return authJson({ error: mod.block }, 400);
+      const status = mod.pending ? 'pending' : 'published';
+      const now = Date.now();
+      await env.DB.prepare('UPDATE forum_posts SET title=?, content=?, media=?, status=?, mod_flags=?, updated_at=? WHERE id=?')
+        .bind(title, content, JSON.stringify(media), status, mod.flags.join('；'), now, id).run();
+      return authJson({ ok: true, message: status === 'published' ? '已保存修改' : '修改已提交，等待审核', status });
+    }
+
     if (p === '/api/forum/posts' && method === 'GET') {
       const u = new URL(request.url);
       const cat = u.searchParams.get('category') || 'all';
       const page = Math.max(1, parseInt(u.searchParams.get('page') || '1', 10) || 1);
       const limit = Math.min(50, Math.max(1, parseInt(u.searchParams.get('limit') || '20', 10) || 20));
       const offset = (page - 1) * limit;
+      const q = String(u.searchParams.get('q') || '').trim().slice(0, 60);
       let where = "p.status='published'";
       const args = [];
       if (cat !== 'all' && FORUM_CATS.includes(cat)) { where += ' AND p.category=?'; args.push(cat); }
+      if (q) { where += ' AND (p.title LIKE ? OR p.content LIKE ?)'; args.push('%' + q + '%', '%' + q + '%'); }
       const rows = await env.DB.prepare(
         'SELECT p.*, u.name AS author_name, ' + FORUM_AVATAR_SQL + ', u.role AS author_role, u.xp AS author_xp, ' +
         "(SELECT COUNT(*) FROM forum_replies r WHERE r.post_id=p.id AND r.status='published') AS reply_count, " +
@@ -1425,6 +1496,8 @@ async function handleForum(request, env, p) {
       if (post.status !== 'published' && !(isMod || (me && me.id === post.user_id))) return authJson({ error: '帖子还没通过审核或已被隐藏' }, 404);
       if (post.status === 'published') await env.DB.prepare('UPDATE forum_posts SET views=views+1 WHERE id=?').bind(id).run();
       const likedRow = me ? await env.DB.prepare('SELECT post_id FROM forum_post_likes WHERE post_id=? AND user_id=?').bind(id, me.id).first() : null;
+      const favRow = me ? await env.DB.prepare('SELECT post_id FROM forum_post_favs WHERE post_id=? AND user_id=?').bind(id, me.id).first() : null;
+      const folRow = me ? await env.DB.prepare('SELECT post_id FROM forum_post_follows WHERE post_id=? AND user_id=?').bind(id, me.id).first() : null;
       const rbind = (isMod || !me) ? [id] : [id, me.id];
       const rwhere = isMod ? "r.status!='deleted'" : (me ? "(r.status='published' OR r.user_id=?)" : "r.status='published'");
       const repliesRows = await env.DB.prepare(
@@ -1446,6 +1519,9 @@ async function handleForum(request, env, p) {
           id: post.id, category: post.category, title: post.title, content: post.content, media: parseMedia(post.media),
           status: post.status, pinned: !!post.pinned, locked: !!post.locked, views: post.views,
           likes: Number(post.like_count || 0), liked: !!likedRow,
+          fav: !!favRow, follow: !!folRow,
+          edited: !!(post.updated_at && Number(post.updated_at) - Number(post.created_at) > 30000),
+          updated_at: post.updated_at,
           created_at: post.created_at, author: forumAuthor(post),
         },
         replies,
@@ -2658,10 +2734,24 @@ async function handleProfile(request, env, p) {
 
 // ================= Galgame 评分/通关感想（公开，所有人可见） =================
 async function handleGal(request, env, p) {
-  if (p !== '/api/gal/reviews') return null;
+  if (p !== '/api/gal/reviews' && p !== '/api/gal/review-like') return null;
   if (!env.DB) return authJson({ error: '数据库还没绑定' }, 503);
   const method = request.method.toUpperCase();
   try {
+    if (p === '/api/gal/review-like' && method === 'POST') {
+      const me = await authUser(request, env);
+      if (!me) return authJson({ error: '请先登录' }, 401);
+      const b = await readJsonBody(request) || {};
+      const rid = parseInt(b.reviewId || 0, 10) || 0;
+      if (!rid) return authJson({ error: '缺少评价 id' }, 400);
+      const rv = await env.DB.prepare('SELECT id, user_id FROM gal_reviews WHERE id=?').bind(rid).first();
+      if (!rv) return authJson({ error: '评价不存在' }, 404);
+      const ex = await env.DB.prepare('SELECT review_id FROM gal_review_likes WHERE review_id=? AND user_id=?').bind(rid, me.id).first();
+      if (ex) await env.DB.prepare('DELETE FROM gal_review_likes WHERE review_id=? AND user_id=?').bind(rid, me.id).run();
+      else await env.DB.prepare('INSERT OR IGNORE INTO gal_review_likes (review_id,user_id,created_at) VALUES (?,?,?)').bind(rid, me.id, Date.now()).run();
+      const c = await env.DB.prepare('SELECT COUNT(*) AS n FROM gal_review_likes WHERE review_id=?').bind(rid).first();
+      return authJson({ ok: true, liked: !ex, likes: Number((c && c.n) || 0) });
+    }
     if (method === 'GET') {
       const u = new URL(request.url);
       const vnId = String(u.searchParams.get('vnId') || '').trim();
@@ -2687,13 +2777,32 @@ async function handleGal(request, env, p) {
       });
       const rated = items.filter((x) => x.rating > 0);
       const avg = rated.length ? Math.round((rated.reduce((s, x) => s + x.rating, 0) / rated.length) * 10) / 10 : 0;
+      const dist = [0, 0, 0, 0, 0];
+      for (const x of rated) { const r5 = Math.max(1, Math.min(5, Math.round(Number(x.rating)))); dist[r5 - 1]++; }
       let mine = null;
       const me = await authUser(request, env);
+      const ids = items.map((x) => x.id);
+      const likeBy = {};
+      const myLiked = {};
+      if (ids.length) {
+        const ph = ids.map(() => '?').join(',');
+        const lk = await env.DB.prepare('SELECT review_id, COUNT(*) AS n FROM gal_review_likes WHERE review_id IN (' + ph + ') GROUP BY review_id').bind(...ids).all();
+        for (const r of (lk.results || [])) likeBy[r.review_id] = Number(r.n || 0);
+        if (me) {
+          const ml = await env.DB.prepare('SELECT review_id FROM gal_review_likes WHERE user_id=? AND review_id IN (' + ph + ')').bind(me.id, ...ids).all();
+          for (const r of (ml.results || [])) myLiked[r.review_id] = 1;
+        }
+      }
+      for (const x of items) {
+        x.likes = likeBy[x.id] || 0;
+        x.liked = !!myLiked[x.id];
+        x.mine = !!(me && !x.anonymous && x.serial === me.id);
+      }
       if (me) {
         const r = await env.DB.prepare('SELECT rating,note,anon,updated_at FROM gal_reviews WHERE user_id=? AND vn_id=?').bind(me.id, vnId).first();
         if (r) mine = { rating: Number(r.rating || 0), note: r.note || '', anon: !!Number(r.anon || 0), at: r.updated_at };
       }
-      return authJson({ ok: true, vnId, total: items.length, ratedCount: rated.length, avg, items, mine });
+      return authJson({ ok: true, vnId, total: items.length, ratedCount: rated.length, avg, dist, items, mine });
     }
     if (method === 'POST') {
       const me = await authUser(request, env);
@@ -2721,6 +2830,7 @@ async function handleGal(request, env, p) {
       ).bind(me.id, vnId, rating, note, anon, now, now).run();
       return authJson({ ok: true, message: '已保存（每个账号每部作品只能发一条，可撤回重发）', rating, note, anon: !!anon });
     }
+
   } catch (e) {
     return authJson({ error: '服务器出错：' + String(e && e.message || e) }, 500);
   }
