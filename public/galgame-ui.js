@@ -698,8 +698,8 @@
             } else sc = dice(n, target);
             if (sc > bestScore) { bestScore = sc; best = items[k]; }
           }
-          // 0.6 以上才认（同名前缀/翻译差一点都能过，完全不沾边的直接放掉）
-          if (best && best.appid && bestScore >= 0.6) {
+          // 0.75 以上才认（0.6 会把 a(t)rium 匹配成 Notrium / Atrium Mortis 这类不相干游戏，价格全错）
+          if (best && best.appid && bestScore >= 0.75) {
             best._query = q;
             best._match = Math.round(bestScore * 100);
             return best;
