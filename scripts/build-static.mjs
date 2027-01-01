@@ -129,6 +129,18 @@ if (!NO_DATA) {
   dataFile = path.join(DIST, 'data', 'latest.json');
   fs.writeFileSync(dataFile, JSON.stringify(outData));
 
+  // 价格历史点（archive.points，每天最多一个点）：给详情页「价格历史曲线」用
+  try {
+    const hist = {};
+    for (const [id, g] of Object.entries(archive.games || {})) {
+      if (g && Array.isArray(g.points) && g.points.length > 1) hist[id] = g.points;
+    }
+    if (Object.keys(hist).length) {
+      fs.writeFileSync(path.join(DIST, 'data', 'hist.json'), JSON.stringify({ updatedAt: latest.updatedAt, points: hist }));
+      console.log('[hist] 价格历史点：' + Object.keys(hist).length + ' 个游戏');
+    }
+  } catch (e) { console.warn('[hist] 生成失败：' + e.message); }
+
   // galgame 全库（含没打折的）：给「Galgame」页签补充未在特惠中的作品
   const vnSrc = path.join(DATA, 'vn.json');
   if (fs.existsSync(vnSrc)) {
