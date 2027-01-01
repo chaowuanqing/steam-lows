@@ -2894,6 +2894,7 @@ body.forum-viewer-open { overflow: hidden; }
 .tl-result .forum-embed { max-width: 100%; }
 
 /* 好友群聊 */
+.fr-group-ava-img { width: 36px; height: 36px; border-radius: 50%; object-fit: cover; border: 1px solid var(--line); display: block; }
 .fr-group-ava { width: 34px; height: 34px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; background: var(--bg-soft); border: 1px solid var(--line); font-size: 13px; color: var(--text); }
 .fr-group-new { border: 1px solid var(--line); border-radius: 10px; padding: 10px; margin: 8px 0; background: var(--bg-soft); }
 .fr-group-new-row { display: flex; gap: 8px; margin: 8px 0; }
