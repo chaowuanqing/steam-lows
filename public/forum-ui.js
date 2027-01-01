@@ -159,7 +159,7 @@
     h += '</div></div>';
     if (state.view !== 'mine' && state.view !== 'admin') {
       h += '<div class="forum-search" style="display:flex;gap:6px;align-items:center;padding:4px 0">' +
-        '<input id="forum-search-q" type="search" maxlength="40" placeholder="搜帖子标题 / 内容" value="' + esc(state.q || '') + '" style="flex:1;min-width:120px">' +
+        '<input id="forum-search-q" type="search" maxlength="40" placeholder="搜帖子标题 / 内容" value="' + esc(state.q || '') + '" style="flex:1;min-width:120px;background:#0d141c;color:#e8f1ff;border:1px solid #2a3a4c;border-radius:8px;padding:8px 10px">' +
         '<button class="btn ghost" type="button" data-fact="search">搜索</button>' +
         (state.q ? '<button class="btn ghost" type="button" data-fact="clearsearch">清空</button>' : '') +
         '</div>';
