@@ -2881,7 +2881,7 @@ export default {
     }
 
     // 资源抓取反馈（缺资源 / 报错）：写进 forum_logs，管理员在后台日志能看到
-    if (p === '/api/resource-feedback' && method === 'POST') {
+    if (p === '/api/resource-feedback' && request.method === 'POST') {
       try {
         const b = await readJsonBody(request) || {};
         const detail = JSON.stringify({
