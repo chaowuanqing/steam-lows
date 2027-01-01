@@ -2903,7 +2903,7 @@
   }
   function openVndbImport() {
     var old = document.getElementById('gal-vndb-mask'); if (old) old.remove();
-    var html = '<div id="gal-vndb-mask" style="position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:9999;display:flex;align-items:center;justify-content:center">' +
+    var html = '<div id="gal-vndb-mask" style="position:fixed;top:0;left:0;right:0;bottom:0;background:rgba(0,0,0,.6);z-index:9999;display:flex;align-items:center;justify-content:center">' +
       '<div style="background:#111a24;color:#e8f1ff;border-radius:12px;padding:14px 16px;max-width:92vw;min-width:300px">' +
       '<b>导入 VNDB 链接</b><div class="hint">粘贴 VNDB 链接或 id（每行一个，如 https://vndb.org/v83 或 v83）</div>' +
       '<div style="margin:6px 0"><textarea id="gal-vndb-text" style="width:100%;min-height:120px"></textarea></div>' +
@@ -2990,7 +2990,7 @@
     for (var m = 1; m <= 12; m++) months += '<span style="display:inline-block;width:38px;text-align:center">' + (byMonth[m] || 0) + '</span>';
     var monLabels = '';
     for (var m2 = 1; m2 <= 12; m2++) monLabels += '<span style="display:inline-block;width:38px;text-align:center;font-size:11px;opacity:.6">' + m2 + '月</span>';
-    var html = '<div id="gal-report-mask" style="position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:9999;display:flex;align-items:center;justify-content:center">' +
+    var html = '<div id="gal-report-mask" style="position:fixed;top:0;left:0;right:0;bottom:0;background:rgba(0,0,0,.6);z-index:9999;display:flex;align-items:center;justify-content:center">' +
       '<div style="background:#111a24;color:#e8f1ff;border-radius:12px;padding:14px 16px;max-width:92vw;max-height:80vh;overflow:auto;min-width:300px">' +
       '<b>' + year + ' 年度报告</b>' +
       '<div style="margin:8px 0">清单共 ' + ids.length + ' 部：想玩 ' + want + ' · 在玩 ' + playing + ' · 玩过 ' + done + '</div>' +
