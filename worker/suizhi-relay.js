@@ -2602,6 +2602,8 @@ async function handleGroups(request, env, p) {
         await env.DB.prepare('UPDATE chat_group_members SET last_read_id=CASE WHEN last_read_id<? THEN ? ELSE last_read_id END WHERE group_id=? AND user_id=?')
           .bind(maxId, maxId, groupId, me.id).run();
       }
+      const prevRead = Number((myMem && myMem.last_read_id) || 0);
+      const firstUnread = (msgs.find((mm) => mm.id > prevRead && !mm.mine) || {}).id || 0;
       const members = await env.DB.prepare(
         'SELECT m.user_id, m.joined_at, m.role AS mrole, m.muted_until, u.account, u.name, u.role, u.xp, length(u.avatar) AS avatar_len, hex(substr(u.avatar,-8)) AS avatar_tail' +
         ' FROM chat_group_members m JOIN users u ON u.id=m.user_id WHERE m.group_id=? ORDER BY m.joined_at ASC LIMIT 50'
@@ -2611,6 +2613,7 @@ async function handleGroups(request, env, p) {
         group: { id: g.id, name: g.name, ownerId: g.owner_id, owner: g.owner_id === me.id, notice: g.notice || '', openJoin: !!g.open_join, myRole: (myMem && myMem.role) || 'member', mutedUntil: Number((myMem && myMem.muted_until) || 0) },
         members: (members.results || []).map((x) => Object.assign(friendProfile({ id: x.user_id, account: x.account, name: x.name, role: x.role, xp: x.xp, avatar_len: x.avatar_len, avatar_tail: x.avatar_tail }), { owner: x.user_id === g.owner_id, admin: x.mrole === 'admin', mutedUntil: Number(x.muted_until || 0), joinedAt: x.joined_at })),
         messages: msgs,
+        firstUnread,
       });
     }
 
