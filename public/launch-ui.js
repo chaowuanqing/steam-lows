@@ -539,12 +539,69 @@
     }
     return { status: 'timeout', message: '等待超时' };
   }
+  async function openWinSaveManager(g) {
+    var p = getPlugin();
+    if (!p || !p.winSaveInfo) { window.alert('当前版本不支持 Windows 存档管理'); return; }
+    var old = document.getElementById('save-mgr-mask'); if (old) old.remove();
+    var info = null;
+    try { info = await p.winSaveInfo({}); } catch (e) { setStatus('查找 Windows 存档目录失败：' + ((e && e.message) || e), true); return; }
+    var dirs = (info && info.dirs) || [];
+    var rows = dirs.map(function (d, i) {
+      return '<div style="padding:4px 0;border-bottom:1px solid rgba(255,255,255,.08)">' +
+        '<div style="word-break:break-all"><b>' + esc(d.label) + '</b></div>' +
+        '<div class="hint" style="font-size:11px;word-break:break-all">' + esc(d.path) + '</div>' +
+        '<div style="margin-top:4px"><button class="btn ghost" type="button" data-wsave-bak="' + i + '">备份此目录</button> ' +
+        '<button class="btn ghost" type="button" data-wsave-res="' + i + '">恢复到此处…</button> ' +
+        '<span class="hint" data-wsave-size="' + i + '"></span></div></div>';
+    }).join('');
+    var html = '<div id="save-mgr-mask" style="position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:9999;display:flex;align-items:center;justify-content:center">' +
+      '<div style="background:#111a24;color:#e8f1ff;border-radius:12px;padding:14px 16px;max-width:92vw;max-height:80vh;overflow:auto;min-width:300px">' +
+      '<b>Windows 存档 · ' + esc(g.name || '') + '</b>' +
+      '<div class="hint" style="font-size:11px;word-break:break-all">容器 rootfs：' + esc((info && info.root) || '') + '</div>' +
+      '<div class="hint">找到的常见存档目录（Wine 容器 C 盘）：</div>' +
+      (rows || '<p class="hint">还没找到容器里的存档目录（先启动一次 Windows 游戏让它创建容器）</p>') +
+      '<div style="margin-top:8px"><button class="btn ghost" type="button" id="save-close">关闭</button></div>' +
+      '<div class="hint" id="save-mgr-msg"></div></div></div>';
+    document.body.insertAdjacentHTML('beforeend', html);
+    document.getElementById('save-close').addEventListener('click', function () { var m = document.getElementById('save-mgr-mask'); if (m) m.remove(); });
+    var mk = document.getElementById('save-mgr-mask');
+    dirs.forEach(function (d, i) {
+      p.dirStats({ path: d.path }).then(function (r) {
+        var el = mk.querySelector('[data-wsave-size="' + i + '"]');
+        if (el) el.textContent = fmtSize(Number((r && r.bytes) || 0)) + ' · ' + ((r && r.files) || 0) + ' 个文件';
+      }).catch(function () {});
+    });
+    mk.addEventListener('click', async function (ev) {
+      var b = ev.target.closest ? ev.target.closest('button') : null; if (!b) return;
+      var msg = document.getElementById('save-mgr-msg');
+      var bi = b.getAttribute('data-wsave-bak'); var ri = b.getAttribute('data-wsave-res');
+      if (bi != null) {
+        var d = dirs[Number(bi)];
+        try {
+          var stamp = new Date().toISOString().replace(/[-:T]/g, '').slice(0, 13);
+          var dest = '/storage/emulated/0/Download/穗织工坊Win存档_' + krSafeName(g.name || g.id) + '_' + stamp + '.zip';
+          if (msg) msg.textContent = '正在压缩该目录…';
+          var z = await p.fsZip({ paths: [d.path], dest: dest });
+          var j = await waitFsJob(z && z.job);
+          if (msg) msg.textContent = (j && j.status === 'done' ? '已备份：' : '备份结果(' + (j && j.status) + ')：') + dest;
+        } catch (e) { if (msg) msg.textContent = '备份失败：' + ((e && e.message) || e); }
+        return;
+      }
+      if (ri != null) {
+        var d2 = dirs[Number(ri)];
+        var m = document.getElementById('save-mgr-mask'); if (m) m.remove();
+        pickerState.saveRestoreDir = d2.path;
+        pickerState.saveRestoreGame = g.name || '';
+        openPicker('saverestore');
+      }
+    });
+  }
   async function openSaveManager(gid) {
     var g = null;
     for (var i = 0; i < lastGames.length; i++) if (lastGames[i].id === gid) { g = lastGames[i]; break; }
     if (!g) return;
     var p = getPlugin();
-    if (g.win) { window.alert('Windows 游戏的存档在 Wine 容器里，这一版先支持 KR / ONS 的存档管理。'); return; }
+    if (g.win) { openWinSaveManager(g); return; }
     var dir = saveDirOf(g);
     if (!dir) { setStatus('还读不到存档目录，先点「刷新列表」再来', true); return; }
     var old = document.getElementById('save-mgr-mask'); if (old) old.remove();
