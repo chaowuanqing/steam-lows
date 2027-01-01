@@ -423,6 +423,21 @@
   }
 
   document.addEventListener('click', function (e) {
+    var hb = e.target.closest ? e.target.closest('[data-dl-hash]') : null;
+    if (hb) {
+      (async function () {
+        var p = getPlug();
+        if (!p || !p.fileHash) { alert('当前版本不支持校验'); return; }
+        var nm = hb.getAttribute('data-dl-hash') || '';
+        var dir = await currentDir();
+        var path = '/storage/emulated/0/Download/' + (dir ? dir + '/' : '') + nm;
+        try {
+          var r = await p.fileHash({ path: path });
+          alert('文件：' + nm + '\n大小：' + fmtBytes(Number(r.size || 0)) + '\nSHA-256：\n' + (r.sha256 || ''));
+        } catch (ex) { alert('校验失败：' + ((ex && ex.message) || ex)); }
+      })();
+      return;
+    }
     var rb = e.target.closest('[data-del-record]');
     var fb = e.target.closest('[data-del-file]');
     if (!rb && !fb) return;
@@ -486,7 +501,7 @@
   // ---------- 下载设置：仅 Wi-Fi / 并发（排队）/ 下载完自动解压导入 ----------
   var DL_PREF_KEY = 'sz_dl_prefs';
   function dlPrefs() {
-    var d0 = { wifiOnly: false, concurrency: 1, autoImport: false };
+    var d0 = { wifiOnly: false, concurrency: 1, autoImport: false, limitKbps: 0 };
     try { var o = JSON.parse(localStorage.getItem(DL_PREF_KEY) || 'null') || {}; for (var k in d0) if (typeof o[k] === typeof d0[k]) d0[k] = o[k]; } catch (e) {}
     if (!(d0.concurrency >= 1 && d0.concurrency <= 4)) d0.concurrency = 1;
     return d0;
@@ -558,6 +573,11 @@
       break;
     }
   }
+  function applyDlPrefs() {
+    try { var p = getPlug(); if (p && p.setDlSpeedLimit) p.setDlSpeedLimit({ kbps: Number(dlPrefs().limitKbps) || 0 }); } catch (e) {}
+  }
+  window.__szApplyDlPrefs = applyDlPrefs;
+  try { setTimeout(applyDlPrefs, 1500); } catch (e) {}
   function openDlSettings() {
     var old = document.getElementById('dl-settings-mask'); if (old) old.remove();
     var pr = dlPrefs();
@@ -567,13 +587,18 @@
       '<div style="margin:8px 0"><label><input type="checkbox" id="dlp-wifi"' + (pr.wifiOnly ? ' checked' : '') + '> 仅 Wi-Fi 下载（非 Wi-Fi 拒绝新下载）</label></div>' +
       '<div style="margin:8px 0"><label><input type="checkbox" id="dlp-auto"' + (pr.autoImport ? ' checked' : '') + '> 下载完自动解压导入（zip / 7z / rar → 启动列表）</label></div>' +
       '<div style="margin:8px 0"><label>同时下载数 <select id="dlp-conc"><option value="1"' + (pr.concurrency === 1 ? ' selected' : '') + '>1（排队）</option><option value="2"' + (pr.concurrency === 2 ? ' selected' : '') + '>2</option><option value="3"' + (pr.concurrency === 3 ? ' selected' : '') + '>3</option></select></label></div>' +
+      '<div style="margin:8px 0"><label>限速（仅「自选文件夹」下载生效） <select id="dlp-limit">' +
+      [0, 512, 1024, 2048].map(function (v) { return '<option value="' + v + '"' + (pr.limitKbps === v ? ' selected' : '') + '>' + (v ? v + ' KB/s' : '不限速') + '</option>'; }).join('') +
+      '</select></label></div>' +
       '<div style="display:flex;gap:8px"><button class="btn primary" type="button" id="dlp-save">保存</button><button class="btn ghost" type="button" id="dlp-cancel">取消</button></div>' +
       '<div class="hint" style="margin-top:6px">超出的任务会排队，等前一个下完自动开始；自动导入只在文件下到「下载/子目录」时生效。</div>' +
       '</div></div>';
     document.body.insertAdjacentHTML('beforeend', html);
     document.getElementById('dlp-cancel').addEventListener('click', function () { var m = document.getElementById('dl-settings-mask'); if (m) m.remove(); });
     document.getElementById('dlp-save').addEventListener('click', function () {
-      dlSavePrefs({ wifiOnly: document.getElementById('dlp-wifi').checked, autoImport: document.getElementById('dlp-auto').checked, concurrency: Number(document.getElementById('dlp-conc').value) || 1 });
+      var np = { wifiOnly: document.getElementById('dlp-wifi').checked, autoImport: document.getElementById('dlp-auto').checked, concurrency: Number(document.getElementById('dlp-conc').value) || 1, limitKbps: Number(document.getElementById('dlp-limit').value) || 0 };
+      dlSavePrefs(np);
+      applyDlPrefs();
       var m = document.getElementById('dl-settings-mask'); if (m) m.remove();
     });
   }
@@ -608,6 +633,7 @@
       return '<div class="dl-row" data-row="' + esc(it.id) + '">' +
         '<div class="dl-row-top"><b>' + esc(it.title || '文件') + '</b><span>' + esc(label) + '</span>' +
         '<span class="dl-acts">' +
+        (it.status === 8 ? '<button class="dl-del" type="button" data-dl-hash="' + esc(it.title || '') + '" title="计算本地文件 SHA-256">校验</button>' : '') +
         '<button class="dl-del" type="button" data-del-record="' + esc(it.id) + '" title="只删这条记录，本地文件保留">删记录</button>' +
         '<button class="dl-del danger" type="button" data-del-file="' + esc(it.id) + '" title="删记录并删除本地文件">删文件</button>' +
         '</span></div>' +
