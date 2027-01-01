@@ -131,7 +131,7 @@
           acts += '<button class="btn ghost" type="button" data-pm-del="' + i + '">移除记录</button>';
         }
         return '<div style="display:flex;gap:6px;align-items:center;padding:6px 0;border-bottom:1px solid rgba(255,255,255,.08)">' +
-          '<div style="flex:1;min-width:0"><div style="word-break:break-all">' + (i + 1) + '. ' + esc(r.name || '补丁') + (r.version ? '（v' + esc(r.version) + '）' : '') +
+          '<div style="flex:1;min-width:0"><div style="word-break:break-all">' + (i + 1) + '. ' + esc(r.name || '补丁') + ((r.version || patchVersionOf(r.name || '')) ? '（v' + esc(r.version || patchVersionOf(r.name || '')) + '）' : '') +
           (native ? ' <span class="hint">' + (r.state === 'enabled' ? '已启用' : '已停用') + (r.fileCount ? ' · ' + r.fileCount + ' 文件' : '') + (r.backedUp ? ' · 备份 ' + r.backedUp : '') + '</span>' : '') + '</div>' +
           '<div style="font-size:12px;opacity:.6">' + (r.time ? tsOf(r.time) : tsOf(r.at || 0)) + ' 安装' + ((r.conflicts && r.conflicts.length) ? ' · 与 ' + esc((r.conflicts || []).join('、')) + ' 有重叠文件' : '') + '</div></div>' +
           acts + '</div>';
@@ -284,6 +284,7 @@
           '<div class="kr-path">' + esc(g.path || '') + (g.exists === false ? '（文件不见了）' : '') + '</div></div>' +
           '<div class="kr-item-actions">' +
           '<button class="btn primary" type="button" data-win-launch="' + esc(g.id) + '">启动</button>' +
+          '<button class="btn ghost" type="button" data-kr-saves="' + esc(g.id) + '">存档</button>' +
           '<button class="btn ghost" type="button" data-win-exe="' + esc(g.id) + '">切 exe</button>' +
           '<button class="btn ghost" type="button" data-space="' + esc(g.id) + '">空间</button>' +
           '<button class="btn ghost" type="button" data-win-args="' + esc(g.id) + '">参数</button>' +
@@ -557,6 +558,7 @@
         '<div class="hint" style="font-size:11px;word-break:break-all">' + esc(d.path) + '</div>' +
         '<div style="margin-top:4px"><button class="btn ghost" type="button" data-wsave-bak="' + i + '">备份此目录</button> ' +
         '<button class="btn ghost" type="button" data-wsave-res="' + i + '">恢复到此处…</button> ' +
+        '<button class="btn ghost" type="button" data-wsave-cup="' + i + '">传到云端</button> ' +
         '<span class="hint" data-wsave-size="' + i + '"></span></div></div>';
     }).join('');
     var html = '<div id="save-mgr-mask" style="position:fixed;top:0;left:0;right:0;bottom:0;background:rgba(0,0,0,.6);z-index:9999;display:flex;align-items:center;justify-content:center">' +
@@ -565,7 +567,7 @@
       '<div class="hint" style="font-size:11px;word-break:break-all">容器 rootfs：' + esc((info && info.root) || '') + '</div>' +
       '<div class="hint">找到的常见存档目录（Wine 容器 C 盘）：</div>' +
       (rows || '<p class="hint">还没找到容器里的存档目录（先启动一次 Windows 游戏让它创建容器）</p>') +
-      '<div style="margin-top:8px"><button class="btn ghost" type="button" id="save-close">关闭</button></div>' +
+      '<div style="margin-top:8px"><button class="btn ghost" type="button" id="save-close">关闭</button> <button class="btn ghost" type="button" id="wsave-cloud-list">云端存档…</button></div>' +
       '<div class="hint" id="save-mgr-msg"></div></div></div>';
     document.body.insertAdjacentHTML('beforeend', html);
     document.getElementById('save-close').addEventListener('click', function () { var m = document.getElementById('save-mgr-mask'); if (m) m.remove(); });
@@ -598,9 +600,88 @@
         pickerState.saveRestoreDir = d2.path;
         pickerState.saveRestoreGame = g.name || '';
         openPicker('saverestore');
+        return;
+      }
+      var ci = b.getAttribute('data-wsave-cup');
+      if (ci != null) {
+        var d3 = dirs[Number(ci)];
+        var tk0 = ''; try { var acc = JSON.parse(localStorage.getItem('steam-lows.account') || 'null'); tk0 = acc && acc.token ? acc.token : ''; } catch (e) {}
+        if (!tk0) { if (msg) msg.textContent = '云端存档需要先登录账号（我的 → 账号）'; return; }
+        try {
+          var stamp0 = new Date().toISOString().replace(/[-:T]/g, '').slice(0, 13);
+          var dest0 = '/storage/emulated/0/Download/穗织工坊Win云端_' + d3.label.replace(/[\/:*?"<>|s]+/g, '_') + '_' + stamp0 + '.zip';
+          if (msg) msg.textContent = '正在压缩…';
+          var z0 = await p.fsZip({ paths: [d3.path], dest: dest0 });
+          var j0 = await waitFsJob(z0 && z0.job);
+          if (!j0 || j0.status !== 'done') { if (msg) msg.textContent = '压缩失败：' + ((j0 && j0.message) || ''); return; }
+          if (msg) msg.textContent = '正在上传到云端…';
+          var rd0 = await p.fsReadBase64({ path: dest0 });
+          var r0 = await fetch('https://suizhi-relay.pages.dev/api/saves/upload', {
+            method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + tk0 },
+            body: JSON.stringify({ gameKey: g.id + '_win', name: d3.label + '|' + stamp0 + '.zip', data: rd0 && rd0.data })
+          });
+          var dj0 = await r0.json().catch(function () { return null; });
+          if (!r0.ok || !dj0 || dj0.error) throw new Error((dj0 && dj0.error) || ('HTTP ' + r0.status));
+          if (msg) msg.textContent = dj0.message || '已上传到云端';
+        } catch (e) { if (msg) msg.textContent = '上传失败：' + ((e && e.message) || e); }
+        return;
       }
     });
+    var cloudBtn = document.getElementById('wsave-cloud-list');
+    if (cloudBtn) cloudBtn.addEventListener('click', async function () {
+      var msg = document.getElementById('save-mgr-msg');
+      var tk = ''; try { var acc2 = JSON.parse(localStorage.getItem('steam-lows.account') || 'null'); tk = acc2 && acc2.token ? acc2.token : ''; } catch (e) {}
+      if (!tk) { if (msg) msg.textContent = '云端存档需要先登录账号（我的 → 账号）'; return; }
+      try {
+        if (msg) msg.textContent = '读取云端存档列表…';
+        var rr = await fetch('https://suizhi-relay.pages.dev/api/saves/list?gameKey=' + encodeURIComponent(g.id + '_win'), { headers: { Authorization: 'Bearer ' + tk } });
+        var rj = await rr.json().catch(function () { return null; });
+        if (!rr.ok || !rj || rj.error) throw new Error((rj && rj.error) || ('HTTP ' + rr.status));
+        var items = rj.items || [];
+        var old2 = document.getElementById('wsave-cloud-mask'); if (old2) old2.remove();
+        var rows2 = items.map(function (x) {
+          var lbl = String(x.name || '').split('|')[0];
+          var d4 = null; for (var k = 0; k < dirs.length; k++) if (dirs[k].label === lbl) { d4 = dirs[k]; break; }
+          return '<div style="display:flex;gap:6px;align-items:center;padding:4px 0;border-bottom:1px solid rgba(255,255,255,.08)">' +
+            '<div style="flex:1;min-width:0;word-break:break-all">' + esc(lbl) + ' <span class="hint">' + fmtSize(Number(x.size || 0)) + ' · ' + new Date(x.at).toLocaleString() + '</span></div>' +
+            (d4 ? '<button class="btn ghost" type="button" data-wcloud-get="' + x.id + '" data-wcloud-label="' + esc(lbl) + '">恢复到该目录</button>' : '<span class="hint">目录已不存在</span>') +
+            '<button class="btn ghost" type="button" data-wcloud-del="' + x.id + '">删除</button></div>';
+        }).join('');
+        var html2 = '<div id="wsave-cloud-mask" style="position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:9999;display:flex;align-items:center;justify-content:center">' +
+          '<div style="background:#111a24;color:#e8f1ff;border-radius:12px;padding:14px 16px;max-width:92vw;max-height:80vh;overflow:auto;min-width:280px">' +
+          '<b>Windows 云端存档 · ' + esc(g.name || '') + '</b>' + (rows2 || '<p class="hint">云端还没有这个游戏的 Windows 存档</p>') +
+          '<div style="margin-top:8px"><button class="btn ghost" type="button" id="wsave-cloud-close">关闭</button></div></div></div>';
+        document.body.insertAdjacentHTML('beforeend', html2);
+        document.getElementById('wsave-cloud-close').addEventListener('click', function () { var m2 = document.getElementById('wsave-cloud-mask'); if (m2) m2.remove(); });
+        var mk2 = document.getElementById('wsave-cloud-mask');
+        mk2.addEventListener('click', async function (ev2) {
+          var gb2 = ev2.target.closest ? ev2.target.closest('[data-wcloud-get]') : null;
+          var db2 = ev2.target.closest ? ev2.target.closest('[data-wcloud-del]') : null;
+          if (gb2) {
+            var lbl = gb2.getAttribute('data-wcloud-label') || '';
+            var d5 = null; for (var k2 = 0; k2 < dirs.length; k2++) if (dirs[k2].label === lbl) { d5 = dirs[k2]; break; }
+            if (!d5) return;
+            try {
+              if (msg) msg.textContent = '下载云端存档并恢复…';
+              var r2 = await fetch('https://suizhi-relay.pages.dev/api/saves/download?id=' + gb2.getAttribute('data-wcloud-get'), { headers: { Authorization: 'Bearer ' + tk } });
+              var j2 = await r2.json().catch(function () { return null; });
+              if (!r2.ok || !j2 || j2.error) throw new Error((j2 && j2.error) || ('HTTP ' + r2.status));
+              var tp = '/storage/emulated/0/Download/穗织工坊Win云端恢复_' + stampOf() + '.zip';
+              await p.fsWriteBase64({ path: tp, data: j2.data });
+              var ex = await p.fsExtract({ path: tp, dest: d5.path });
+              var jj = await waitFsJob(ex && ex.job);
+              if (msg) msg.textContent = (jj && jj.status === 'done') ? ('已恢复到：' + lbl) : ('恢复失败：' + ((jj && jj.message) || ''));
+            } catch (e) { if (msg) msg.textContent = '恢复失败：' + ((e && e.message) || e); }
+            return;
+          }
+          if (db2) {
+            try { await fetch('https://suizhi-relay.pages.dev/api/saves/delete', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + tk }, body: JSON.stringify({ id: Number(db2.getAttribute('data-wcloud-del')) }) }); db2.closest('div').remove(); } catch (e) {}
+          }
+        });
+      } catch (e) { if (msg) msg.textContent = '读取云端列表失败：' + ((e && e.message) || e); }
+    });
   }
+  function stampOf() { return new Date().toISOString().replace(/[-:T]/g, '').slice(0, 13); }
   async function openSaveManager(gid) {
     var g = null;
     for (var i = 0; i < lastGames.length; i++) if (lastGames[i].id === gid) { g = lastGames[i]; break; }
