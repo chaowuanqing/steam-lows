@@ -254,6 +254,7 @@
           '<div class="kr-path">' + esc(g.path || '') + (g.exists === false ? '（文件不见了）' : '') + '</div></div>' +
           '<div class="kr-item-actions">' +
           '<button class="btn primary" type="button" data-win-launch="' + esc(g.id) + '">启动</button>' +
+          '<button class="btn ghost" type="button" data-win-exe="' + esc(g.id) + '">切 exe</button>' +
           '<button class="btn ghost" type="button" data-win-patch="' + esc(g.id) + '" data-win-target="' + esc(g.path || '') + '">补丁</button>' +
           '<button class="btn ghost" type="button" data-kr-cover-edit="' + esc(encodeURIComponent(coverName(g))) + '">封面</button>' +
           '<button class="btn ghost" type="button" data-win-del="' + esc(g.id) + '">删除</button>' +
@@ -624,6 +625,42 @@
       winSetStatus('打开 Windows 管理器失败：' + ((e && e.message) || e), true);
     }
   }
+  async function openWinExePicker(gid) {
+    var p = getPlugin();
+    if (!p || !p.winExes) { winSetStatus('当前版本不支持切换 exe', true); return; }
+    var g = null; for (var i = 0; i < lastGames.length; i++) if (lastGames[i].id === gid) { g = lastGames[i]; break; }
+    try {
+      var r = await p.winExes({ id: gid });
+      var items = (r && r.items) || [];
+      var old = document.getElementById('win-exe-mask'); if (old) old.remove();
+      var rows = items.map(function (x) {
+        return '<div style="display:flex;gap:6px;align-items:center;padding:4px 0;border-bottom:1px solid rgba(255,255,255,.08)">' +
+          '<div style="flex:1;min-width:0;word-break:break-all"><b>' + esc(x.name) + '</b>' + (x.current ? ' <span class="hint">（当前）</span>' : '') +
+          '<div class="hint" style="font-size:12px">' + esc(x.path) + ' · ' + fmtSize(Number(x.size || 0)) + '</div></div>' +
+          '<button class="btn ghost" type="button" data-win-choose-exe="' + esc(x.path) + '">用这个</button></div>';
+      }).join('');
+      var html = '<div id="win-exe-mask" style="position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:9999;display:flex;align-items:center;justify-content:center">' +
+        '<div style="background:#111a24;color:#e8f1ff;border-radius:12px;padding:14px 16px;max-width:92vw;max-height:80vh;overflow:auto;min-width:300px">' +
+        '<b>选择启动 exe · ' + esc((g && g.name) || '') + '</b>' +
+        '<div class="hint">目录：' + esc((r && r.dir) || '') + '</div>' +
+        (rows || '<p class="hint">没找到 exe 文件</p>') +
+        '<div style="margin-top:10px"><button class="btn ghost" type="button" id="win-exe-close">关闭</button></div>' +
+        '</div></div>';
+      document.body.insertAdjacentHTML('beforeend', html);
+      document.getElementById('win-exe-close').addEventListener('click', function () { var m = document.getElementById('win-exe-mask'); if (m) m.remove(); });
+      var mk = document.getElementById('win-exe-mask');
+      mk.addEventListener('click', async function (ev) {
+        var b = ev.target.closest ? ev.target.closest('[data-win-choose-exe]') : null;
+        if (!b) return;
+        try {
+          var rr = await p.winSetExe({ id: gid, path: b.getAttribute('data-win-choose-exe') });
+          winSetStatus('已切换启动 exe：' + ((rr && rr.name) || ''));
+          var m2 = document.getElementById('win-exe-mask'); if (m2) m2.remove();
+          await refresh();
+        } catch (ex) { winSetStatus('切换失败：' + ((ex && ex.message) || ex), true); }
+      });
+    } catch (e) { winSetStatus('查找 exe 失败：' + ((e && e.message) || e), true); }
+  }
   async function winLaunch(id) {
     var p = getPlugin();
     if (!p || !p.winLaunch) { winSetStatus('仅手机版支持', true); return; }
@@ -817,6 +854,8 @@
         if (cbe) { coverTargetName = decodeURIComponent(cbe.getAttribute('data-kr-cover-edit') || ''); coverInput.click(); return; }
         var kp = e.target.closest ? e.target.closest('[data-kr-patch]') : null;
         if (kp) { var kid = kp.getAttribute('data-kr-patch'); var kn = ''; for (var ki = 0; ki < lastGames.length; ki++) if (lastGames[ki].id === kid) { kn = lastGames[ki].name || ''; break; } openPatchManager(kid, kp.getAttribute('data-kr-target') || '', kn); return; }
+        var wex = e.target.closest ? e.target.closest('[data-win-exe]') : null;
+        if (wex) { openWinExePicker(wex.getAttribute('data-win-exe')); return; }
         var wp = e.target.closest ? e.target.closest('[data-win-patch]') : null;
         if (wp) { var wid = wp.getAttribute('data-win-patch'); var wn = ''; for (var wj2 = 0; wj2 < lastGames.length; wj2++) if (lastGames[wj2].id === wid) { wn = lastGames[wj2].name || ''; break; } openPatchManager(wid, wp.getAttribute('data-win-target') || '', wn); return; }
         var wl = e.target.closest ? e.target.closest('[data-win-launch]') : null;
