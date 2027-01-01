@@ -2880,6 +2880,27 @@ export default {
       }
     }
 
+    // 资源抓取反馈（缺资源 / 报错）：写进 forum_logs，管理员在后台日志能看到
+    if (p === '/api/resource-feedback' && method === 'POST') {
+      try {
+        const b = await readJsonBody(request) || {};
+        const detail = JSON.stringify({
+          vn: String(b.vn || '').slice(0, 40),
+          title: String(b.title || '').slice(0, 120),
+          zh: String(b.zh || '').slice(0, 120),
+          ja: String(b.ja || '').slice(0, 120),
+          queries: Array.isArray(b.queries) ? b.queries.slice(0, 12).map(function (x) { return String(x).slice(0, 80); }) : [],
+          note: String(b.note || '').slice(0, 300),
+          url: String(b.url || '').slice(0, 200),
+        });
+        await env.DB.prepare('INSERT INTO forum_logs (actor_id, action, target_type, target_id, detail, created_at) VALUES (?,?,?,?,?,?)')
+          .bind(0, 'resource_feedback', 'galgame', 0, detail, Date.now()).run();
+        return new Response(JSON.stringify({ ok: true }), { status: 200, headers: CORS });
+      } catch (e) {
+        return new Response(JSON.stringify({ error: String(e && e.message || e) }), { status: 200, headers: CORS });
+      }
+    }
+
     // Steam 官方中文简介
     if (p === '/api/steamdesc') {
       try {
