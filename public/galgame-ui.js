@@ -2961,6 +2961,66 @@
       })(0);
     });
   }
+  // 导入 Bangumi 清单（粘贴标题文本；逐条 VNDB 搜索匹配后加入本地清单）
+  function openBangumiImport() {
+    var old = document.getElementById('gal-bgm-mask'); if (old) old.remove();
+    var html = '<div id="gal-bgm-mask" style="position:fixed;top:0;left:0;right:0;bottom:0;background:rgba(0,0,0,.6);z-index:9999;display:flex;align-items:center;justify-content:center">' +
+      '<div style="background:#111a24;color:#e8f1ff;border-radius:12px;padding:14px 16px;max-width:92vw;min-width:300px">' +
+      '<b>导入 Bangumi 清单</b>' +
+      '<div class="hint">每行一部：<b>标题</b>，或 <b>标题[TAB]状态[TAB]评分[TAB]备注</b>（和「导出标题文本」格式一致，可以粘回来）。<br>状态可写：想玩/在看/在玩/玩过/看过（或 want/playing/done）；评分 1~10（Bangumi）或 1~5 星都行。</div>' +
+      '<div style="margin:6px 0"><textarea id="gal-bgm-text" style="width:100%;min-height:120px"></textarea></div>' +
+      '<div style="display:flex;gap:8px"><button class="btn primary" type="button" id="gal-bgm-go">导入</button><button class="btn ghost" type="button" id="gal-bgm-cancel">取消</button></div>' +
+      '<div class="hint" id="gal-bgm-msg"></div></div></div>';
+    document.body.insertAdjacentHTML('beforeend', html);
+    document.getElementById('gal-bgm-cancel').addEventListener('click', function () { var m = document.getElementById('gal-bgm-mask'); if (m) m.remove(); });
+    document.getElementById('gal-bgm-go').addEventListener('click', function () {
+      var msg = document.getElementById('gal-bgm-msg');
+      var txt = document.getElementById('gal-bgm-text').value || '';
+      var rows = [];
+      txt.split(/\r?\n/).forEach(function (ln) {
+        ln = String(ln || '').replace(/^\ufeff/, '').trim();
+        if (!ln) return;
+        var cols = String(ln).split(/\t/);
+        var title = String(cols[0] || '').trim();
+        if (!title) return;
+        if (title === '标题' && cols.length > 1) return;
+        var stTxt = String(cols[1] || '').trim().toLowerCase();
+        var st = 'want';
+        if (/玩过|看过|已完|done|finish|complete/.test(stTxt)) st = 'done';
+        else if (/在玩|在看|playing|play/.test(stTxt)) st = 'playing';
+        var rating = Number(String(cols[2] || '').replace(/[^\d.]/g, '')) || 0;
+        if (rating > 5) rating = Math.round(rating / 2);
+        if (rating < 0) rating = 0; if (rating > 5) rating = 5;
+        var note = String(cols[3] || '').trim().slice(0, 200);
+        rows.push({ title: title, status: st, rating: rating, note: note });
+      });
+      if (!rows.length) { msg.textContent = '没识别到标题（每行一个标题就行）'; return; }
+      if (rows.length > 60) rows.length = 60;
+      var all = galListAll();
+      var added = 0, skipped = 0, missed = [];
+      var goBtn = document.getElementById('gal-bgm-go'); if (goBtn) goBtn.disabled = true;
+      (function next(i) {
+        if (i >= rows.length) {
+          galListSave(all);
+          msg.textContent = '完成：新加入 ' + added + ' 部，已有跳过 ' + skipped + ' 部' + (missed.length ? ('，没匹配到 ' + missed.length + ' 部：' + missed.slice(0, 5).join('、') + (missed.length > 5 ? '…' : '')) : '');
+          if (goBtn) goBtn.disabled = false;
+          renderMyListPanel();
+          return;
+        }
+        var r = rows[i];
+        msg.textContent = '查询 ' + (i + 1) + '/' + rows.length + '：' + r.title;
+        vndbSmart(r.title).then(function (list) {
+          var vn = (list && list[0]) || null;
+          if (!vn) { missed.push(r.title); return next(i + 1); }
+          if (all[vn.id]) { skipped++; return next(i + 1); }
+          var info = galVnInfo(vn, '');
+          all[vn.id] = { id: vn.id, title: info.title || '', zh: info.zh || '', cover: info.cover || '', dev: info.dev || '', status: r.status, rating: r.rating || 0, note: r.note || '', progress: 0, rounds: 0, hours: 0, startedAt: 0, finishedAt: 0, addedAt: Date.now(), at: Date.now(), updatedAt: Date.now() };
+          added++;
+          next(i + 1);
+        }).catch(function () { missed.push(r.title); next(i + 1); });
+      })(0);
+    });
+  }
   function galCsvParse(text) {
     var rows = []; var row = []; var cur = ''; var inQ = false;
     text = String(text || '').replace(/^\ufeff/, '');
@@ -3041,10 +3101,6 @@
       }
       return (x.addedAt || x.at || 0) - (y.addedAt || y.at || 0);
     });
-    if (!allIds.length) {
-      brandPanel.innerHTML = '<div class="gal-brand-group"><b>我的清单</b><p class="hint">清单还是空的。打开一部作品，点「想玩 / 在玩 / 玩过」就会出现在这里。</p></div>';
-      return;
-    }
     var cnt = { want: 0, playing: 0, done: 0 };
     allIds.forEach(function (id) { var s = all[id].status; if (cnt[s] != null) cnt[s]++; });
     var ids = myListFilter === 'all' ? allIds : allIds.filter(function (id) { return all[id] && all[id].status === myListFilter; });
@@ -3058,6 +3114,7 @@
     var html = '<div class="gal-brand-group"><b>我的清单 <small class="hint">' + allIds.length + ' 部（想玩 ' + cnt.want + ' · 在玩 ' + cnt.playing + ' · 玩过 ' + cnt.done + '）</small></b>' +
       '<div class="gal-mylist-tabs"><button class="btn ghost" type="button" data-mylist-export="1">导出 CSV</button>' +
       '<button class="btn ghost" type="button" data-mylist-import="1">导入 CSV</button>' +
+      '<button class="btn ghost" type="button" data-mylist-bgm="1">导入 Bangumi 清单</button>' +
       '<button class="btn ghost" type="button" data-mylist-vndbout="1">导出 VNDB 链接</button>' +
       '<button class="btn ghost" type="button" data-mylist-txtout="1">导出标题文本</button>' +
       '<button class="btn ghost" type="button" data-mylist-vndbin="1">导入 VNDB</button>' +
@@ -3065,7 +3122,7 @@
       '<input type="search" data-mylist-dev="1" placeholder="按会社筛选" value="' + esc(myListDev) + '" style="max-width:120px"></div>' +
       '<div class="gal-mylist-tabs">' + tabs + '</div>' + sortBar;
     if (!ids.length) {
-      html += '<p class="hint">这个分类下还没有作品。</p>';
+      html += '<p class="hint">这个分类下还没有作品（空清单也能用上面的导入按钮）。</p>';
     } else {
       html += '<div class="gal-mylist">';
       ids.forEach(function (id, idx) {
@@ -3095,6 +3152,7 @@
     Array.prototype.forEach.call(brandPanel.querySelectorAll('[data-mylist-vndbout]'), function (b) { b.addEventListener('click', galListExportVndb); });
     Array.prototype.forEach.call(brandPanel.querySelectorAll('[data-mylist-txtout]'), function (b) { b.addEventListener('click', galListExportTitles); });
     Array.prototype.forEach.call(brandPanel.querySelectorAll('[data-mylist-vndbin]'), function (b) { b.addEventListener('click', openVndbImport); });
+    Array.prototype.forEach.call(brandPanel.querySelectorAll('[data-mylist-bgm]'), function (b) { b.addEventListener('click', openBangumiImport); });
     Array.prototype.forEach.call(brandPanel.querySelectorAll('[data-mylist-report]'), function (b) { b.addEventListener('click', galShowReport); });
     Array.prototype.forEach.call(brandPanel.querySelectorAll('[data-mylist-import]'), function (b) {
       b.addEventListener('click', function () {
