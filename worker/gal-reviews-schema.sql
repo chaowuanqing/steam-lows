@@ -19,3 +19,6 @@ CREATE TABLE IF NOT EXISTS gal_char_names (
   zh TEXT NOT NULL DEFAULT '',
   updated_at INTEGER NOT NULL
 );
+
+-- 2027-01 评价点赞（已在线执行）：
+CREATE TABLE IF NOT EXISTS gal_review_likes (review_id INTEGER NOT NULL, user_id INTEGER NOT NULL, created_at INTEGER NOT NULL, PRIMARY KEY (review_id, user_id));
