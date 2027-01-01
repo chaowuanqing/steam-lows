@@ -3122,7 +3122,7 @@
         startedAt: o.startedAt ? galDateTs(String(o.startedAt).slice(0, 10)) : (old.startedAt || 0),
         finishedAt: o.finishedAt ? galDateTs(String(o.finishedAt).slice(0, 10)) : (old.finishedAt || 0),
         addedAt: old.addedAt || old.at || (o.addedAt ? galDateTs(String(o.addedAt).slice(0, 10)) : (Date.now() + i)),
-        at: old.at || old.addedAt || Date.now(), updatedAt: Date.now()
+        at: old.at || old.addedAt || Date.now(), acAt: (st === 'allclear' ? (Date.now() + i) : (old.acAt || 0)), updatedAt: Date.now()
       };
       n++;
     }
@@ -3174,6 +3174,13 @@
     allIds.forEach(function (id) { var s = all[id].status; if (s === 'allclear') { cnt.done++; cnt.allclear++; } else if (cnt[s] != null) cnt[s]++; });
     var ids = myListFilter === 'all' ? allIds : allIds.filter(function (id) { var s = all[id] && all[id].status; return myListFilter === 'done' ? (s === 'done' || s === 'allclear') : s === myListFilter; });
     if (myListDev) ids = ids.filter(function (id) { return all[id] && String(all[id].dev || '').toLowerCase().indexOf(myListDev.toLowerCase()) >= 0; });
+    if (myListFilter === 'allclear') {
+      ids = ids.slice().sort(function (a, b) {
+        var x = all[a] || {}, y = all[b] || {};
+        if (myListSort === 'brand') { var da = String(x.dev || ''), db = String(y.dev || ''); if (da !== db) return da.localeCompare(db, 'zh'); }
+        return (x.acAt || x.addedAt || x.at || 0) - (y.acAt || y.addedAt || y.at || 0);
+      });
+    }
     var tabs = [['all', '全部', allIds.length], ['want', '想玩', cnt.want], ['playing', '在玩', cnt.playing], ['done', '玩过', cnt.done], ['allclear', '全线通关', cnt.allclear]].map(function (x) {
       return '<button class="btn ' + (myListFilter === x[0] ? 'primary' : 'ghost') + '" type="button" data-mylist-filter="' + x[0] + '">' + x[1] + ' ' + x[2] + '</button>';
     }).join(' ');
