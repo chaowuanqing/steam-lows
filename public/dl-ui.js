@@ -581,7 +581,7 @@
   function openDlSettings() {
     var old = document.getElementById('dl-settings-mask'); if (old) old.remove();
     var pr = dlPrefs();
-    var html = '<div id="dl-settings-mask" style="position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:9999;display:flex;align-items:center;justify-content:center">' +
+    var html = '<div id="dl-settings-mask" style="position:fixed;top:0;left:0;right:0;bottom:0;background:rgba(0,0,0,.6);z-index:9999;display:flex;align-items:center;justify-content:center">' +
       '<div style="background:#111a24;color:#e8f1ff;border-radius:12px;padding:14px 16px;max-width:92vw;min-width:280px">' +
       '<b>下载设置</b>' +
       '<div style="margin:8px 0"><label><input type="checkbox" id="dlp-wifi"' + (pr.wifiOnly ? ' checked' : '') + '> 仅 Wi-Fi 下载（非 Wi-Fi 拒绝新下载）</label></div>' +
