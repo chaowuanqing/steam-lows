@@ -338,9 +338,23 @@
       if (!e) return;
       if (it.status === 8) {
         window.szRecordDownload(e.name, e.url);
+        try { var rc0 = JSON.parse(localStorage.getItem('sz_dl_retry') || '{}') || {}; if (rc0[e.name]) { delete rc0[e.name]; localStorage.setItem('sz_dl_retry', JSON.stringify(rc0)); } } catch (e2) {}
         delete p[key];
         changed = true;
       } else if (it.status === 16) {
+        // 失败自动重试：同一个名字最多自动重下 2 次
+        try {
+          var rc = JSON.parse(localStorage.getItem('sz_dl_retry') || '{}') || {};
+          var cnt = Number(rc[e.name] || 0);
+          if (cnt < 2 && e.url && window.szNativeDownload) {
+            rc[e.name] = cnt + 1;
+            localStorage.setItem('sz_dl_retry', JSON.stringify(rc));
+            (function (u, nm) { setTimeout(function () { try { window.szNativeDownload(u, nm); } catch (e3) {} }, 1500); })(e.url, e.name);
+          } else if (rc[e.name]) {
+            delete rc[e.name];
+            localStorage.setItem('sz_dl_retry', JSON.stringify(rc));
+          }
+        } catch (e2) {}
         delete p[key];
         changed = true;
       }
