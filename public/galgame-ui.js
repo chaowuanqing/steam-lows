@@ -1725,16 +1725,33 @@
     return (2 * hit) / ((a.length - 1) + (b.length - 1));
   }
 
+  /** 短标题（ExE / 月姫 这类）用「包含」会误伤别的作品（Baldr Force Exe 也含 exe），只认文件名主干 */
+  function titleCoreText(name) {
+    var t = String(name || '')
+      .replace(/\[[^\]]*\]/g, ' ')
+      .replace(/【[^】]*】/g, ' ')
+      .replace(/（[^）]*）/g, ' ')
+      .replace(/\([^)]*\)/g, ' ')
+      .replace(/\.(7z|zip|rar|apk|iso|tar\.gz|exe|torrent)$/i, ' ');
+    return normText(t);
+  }
+
   /** 站内搜索是模糊的：真红小站搜「千恋万花」能返回 40 条别的作品。按文件名和作品名做相关性过滤 */
   function titleRelevant(name, queries) {
     var n = normText(name);
     if (!n) return false;
+    var core = null;
     for (var i = 0; i < queries.length; i++) {
       var q = normText(queries[i]);
       if (!q) continue;
+      if (q.length <= 4) {
+        // 短关键词只认文件名主干（去掉 [会社][日期] 与括号注释后）等于它 / 以它开头
+        if (core === null) core = titleCoreText(name);
+        if (core === q || core.indexOf(q) === 0) return true;
+        continue;
+      }
       if (n.indexOf(q) >= 0) return true;
-      // 太短的关键词（<4 字）容易误判，只认包含
-      if (q.length >= 4 && diceScore(n, q) >= 0.5) return true;
+      if (diceScore(n, q) >= 0.5) return true;
     }
     return false;
   }
@@ -1750,9 +1767,16 @@
     return out.slice(0, 10);
   }
 
-  /** 站点搜索用的标题变体：千恋＊万花 → 千恋万花 / 千恋万花 Senren */
+  /** 站点搜索用的标题变体：千恋＊万花 → 千恋万花；ExE → E×E（真红小站里叫 E×E（エグゼ）） */
   function siteQueryVariants(q) {
     var out = [];
+    function push(v) {
+      v = String(v || '')
+        .replace(/\u3000/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim();
+      if (v && out.indexOf(v) < 0) out.push(v);
+    }
     function add(v) {
       v = String(v || '')
         .replace(/[＊*☆★×✕✖・･:：'"”“]/g, '')     // 千恋＊万花 → 千恋万花
@@ -1765,11 +1789,21 @@
     function bare(v) {
       return String(v || '').replace(/[^\u3040-\u30ff\u4e00-\u9fffA-Za-z0-9]/g, '');
     }
+    var s = String(q || '').trim();
+    push(q);
     add(q);
+    // 短英文标题补「E×E」写法：VNDB 标题写 ExE，站点里收录的是 E×E（エグゼ）
+    var mx = s.match(/^(.+?)[xX](.+)$/);
+    if (mx && /^[A-Za-z0-9]+$/.test(mx[1] + mx[2]) && (mx[1] + mx[2]).length <= 6) push(mx[1] + '×' + mx[2]);
+    if (/^[A-Za-z0-9]{2,6}$/.test(s)) {
+      var x = '';
+      for (var i = 0; i < s.length; i++) x += (i ? '×' : '') + s[i];
+      push(x);
+    }
     add(bare(q));
     add(String(q).replace(/[（(【\[].*?[）)】\]]/g, ''));
-    add(String(q).split(/[／\/·・\-–—〜～]/)[0]);
-    return out.slice(0, 4);
+    add(String(q).split(/[／\/·・\-–—〜〜～]/)[0]);
+    return out.slice(0, 6);
   }
 
   function renderShinnku(list, box, idx) {
