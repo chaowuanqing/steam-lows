@@ -3021,6 +3021,270 @@ public class ScreenLingoPlugin extends Plugin {
     }
 
     // ---------------- Windows 原生（实验）：导入 exe，通过 Winlator 外置协议启动 ----------------
+    // ================= 补丁管理（备份/启用/停用/卸载/冲突） =================
+    private java.io.File krPatchDir() {
+        java.io.File d = new java.io.File(krRoot(), "patches");
+        if (!d.exists()) d.mkdirs();
+        return d;
+    }
+
+    private org.json.JSONArray krPatchLoad() {
+        try {
+            java.io.File f = new java.io.File(krRoot(), "patches.json");
+            if (!f.isFile()) return new org.json.JSONArray();
+            return new org.json.JSONArray(new String(java.nio.file.Files.readAllBytes(f.toPath()), java.nio.charset.StandardCharsets.UTF_8));
+        } catch (Throwable e) { return new org.json.JSONArray(); }
+    }
+
+    private void krPatchSave(org.json.JSONArray arr) {
+        try {
+            java.io.File f = new java.io.File(krRoot(), "patches.json");
+            java.nio.file.Files.write(f.toPath(), arr.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        } catch (Throwable ignored) {}
+    }
+
+    private void krWalkFiles(java.io.File dir, java.util.List<java.io.File> out) {
+        if (dir == null || !dir.isDirectory() || out.size() > 20000) return;
+        java.io.File[] ks = dir.listFiles();
+        if (ks == null) return;
+        for (java.io.File k : ks) {
+            if (k == null || k.getName().startsWith(".")) continue;
+            if (k.isDirectory()) krWalkFiles(k, out);
+            else if (k.isFile()) out.add(k);
+        }
+    }
+
+    private String krRel(java.io.File base, java.io.File f) {
+        String b = base.getAbsolutePath();
+        String p = f.getAbsolutePath();
+        if (p.startsWith(b)) { p = p.substring(b.length()); if (p.startsWith("/")) p = p.substring(1); }
+        return p;
+    }
+
+    private void krCopy(java.io.File src, java.io.File dst) throws java.io.IOException {
+        dst.getParentFile().mkdirs();
+        try (java.io.InputStream in = new java.io.FileInputStream(src); java.io.OutputStream out = new java.io.FileOutputStream(dst)) {
+            byte[] buf = new byte[65536];
+            int n;
+            while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+        }
+    }
+
+    private void krDeleteTree(java.io.File f) {
+        if (f == null || !f.exists()) return;
+        if (f.isDirectory()) {
+            java.io.File[] ks = f.listFiles();
+            if (ks != null) for (java.io.File k : ks) krDeleteTree(k);
+        }
+        f.delete();
+    }
+
+    @PluginMethod
+    public void patchList(PluginCall call) {
+        String target = call.getString("target", "");
+        org.json.JSONArray arr = krPatchLoad();
+        com.getcapacitor.JSArray out = new com.getcapacitor.JSArray();
+        for (int i = 0; i < arr.length(); i++) {
+            org.json.JSONObject m = arr.optJSONObject(i);
+            if (m == null) continue;
+            if (target != null && !target.isEmpty() && !target.equals(m.optString("target", ""))) continue;
+            JSObject o = new JSObject();
+            o.put("id", m.optString("id", ""));
+            o.put("name", m.optString("name", ""));
+            o.put("target", m.optString("target", ""));
+            o.put("time", m.optLong("time", 0L));
+            o.put("state", m.optString("state", "enabled"));
+            o.put("fileCount", m.optJSONArray("files") == null ? 0 : m.optJSONArray("files").length());
+            o.put("backedUp", m.optLong("backedUp", 0L));
+            try { Object cs = m.opt("conflicts"); if (cs != null && cs != org.json.JSONObject.NULL) o.put("conflicts", cs); } catch (Throwable ignored) {}
+            out.put(o);
+        }
+        JSObject ret = new JSObject();
+        ret.put("ok", true);
+        ret.put("items", out);
+        call.resolve(ret);
+    }
+
+    @PluginMethod
+    public void patchApply(PluginCall call) {
+        final String path = call.getString("path", "");
+        final String target0 = call.getString("target", "");
+        final String pw0 = call.getString("password", "");
+        final String password = pw0 == null ? "" : pw0;
+        final String name0 = call.getString("name", "");
+        if (path == null || path.isEmpty() || target0 == null || target0.isEmpty()) { call.reject("缺少补丁路径或游戏目录"); return; }
+        new Thread(() -> {
+            try {
+                java.io.File archive = new java.io.File(path);
+                if (!archive.isFile()) throw new Exception("补丁文件不存在：" + path);
+                java.io.File t = new java.io.File(target0);
+                if (t.isFile()) t = t.getParentFile();
+                if (t == null || !t.isDirectory()) throw new Exception("找不到游戏目录：" + target0);
+                java.io.File tmp = new java.io.File(krRoot(), "patch_tmp_" + System.currentTimeMillis());
+                tmp.mkdirs();
+                krNotify("extract", 0, "正在解压补丁…");
+                String jobId = FsManager.startExtract(archive.getAbsolutePath(), tmp.getAbsolutePath(), password, new java.util.ArrayList<>());
+                String status = "running";
+                String message = "";
+                for (int i = 0; i < 28800; i++) {
+                    JSObject jj = FsManager.job(jobId);
+                    status = jj.getString("status", "running");
+                    message = jj.getString("message", "");
+                    if (!"running".equals(status)) break;
+                    Thread.sleep(100);
+                }
+                if (!"done".equals(status)) throw new Exception("解压失败：" + (message == null || message.isEmpty() ? status : message));
+                java.util.List<java.io.File> srcFiles = new java.util.ArrayList<>();
+                krWalkFiles(tmp, srcFiles);
+                if (srcFiles.isEmpty()) throw new Exception("补丁包里没有文件");
+                String pid = "p" + System.currentTimeMillis();
+                java.io.File bakDir = new java.io.File(krPatchDir(), pid + "_bak");
+                java.io.File patDir = new java.io.File(krPatchDir(), pid + "_patched");
+                org.json.JSONArray conflicts = new org.json.JSONArray();
+                org.json.JSONArray manifests = krPatchLoad();
+                java.util.Set<String> newRel = new java.util.HashSet<>();
+                for (java.io.File sf : srcFiles) newRel.add(krRel(tmp, sf));
+                for (int i = 0; i < manifests.length(); i++) {
+                    org.json.JSONObject m = manifests.optJSONObject(i);
+                    if (m == null || !"enabled".equals(m.optString("state", ""))) continue;
+                    if (!m.optString("target", "").equals(t.getAbsolutePath())) continue;
+                    org.json.JSONArray fs = m.optJSONArray("files");
+                    if (fs == null) continue;
+                    for (int k = 0; k < fs.length(); k++) {
+                        if (newRel.contains(fs.optString(k, ""))) { conflicts.put(m.optString("name", "")); break; }
+                    }
+                }
+                org.json.JSONArray recFiles = new org.json.JSONArray();
+                int backedUp = 0;
+                for (java.io.File sf : srcFiles) {
+                    String rel = krRel(tmp, sf);
+                    java.io.File tf = new java.io.File(t, rel);
+                    java.io.File bf = new java.io.File(bakDir, rel);
+                    java.io.File pf = new java.io.File(patDir, rel);
+                    boolean existed = tf.isFile();
+                    if (existed) { krCopy(tf, bf); backedUp++; }
+                    krCopy(sf, pf);
+                    krCopy(sf, tf);
+                    recFiles.put(rel);
+                }
+                org.json.JSONObject m = new org.json.JSONObject();
+                m.put("id", pid);
+                m.put("name", (name0 == null || name0.isEmpty()) ? archive.getName() : name0);
+                m.put("archive", archive.getAbsolutePath());
+                m.put("target", t.getAbsolutePath());
+                m.put("time", System.currentTimeMillis());
+                m.put("state", "enabled");
+                m.put("files", recFiles);
+                m.put("backedUp", backedUp);
+                if (conflicts.length() > 0) m.put("conflicts", conflicts);
+                manifests.put(m);
+                krPatchSave(manifests);
+                krDeleteTree(tmp);
+                String cmsg = conflicts.length() > 0 ? ("；与 " + conflicts.toString() + " 有重叠文件（冲突）") : "";
+                krResolveUi(call, patchResult(pid, (name0 == null || name0.isEmpty()) ? archive.getName() : name0, recFiles.length(), backedUp, "补丁已安装：覆盖 " + recFiles.length() + " 个文件，备份原文件 " + backedUp + " 个" + cmsg));
+            } catch (Throwable e) {
+                krRejectUi(call, "安装补丁失败：" + (e.getMessage() == null ? "未知错误" : e.getMessage()));
+            }
+        }, "sz-patch-apply").start();
+    }
+
+    private JSObject patchResult(String id, String name, int fileCount, int backedUp, String message) {
+        JSObject ret = new JSObject();
+        ret.put("ok", true);
+        ret.put("id", id);
+        ret.put("name", name);
+        ret.put("fileCount", fileCount);
+        ret.put("backedUp", backedUp);
+        ret.put("message", message);
+        return ret;
+    }
+
+    private int patchFind(org.json.JSONArray arr, String id) {
+        for (int i = 0; i < arr.length(); i++) {
+            org.json.JSONObject m = arr.optJSONObject(i);
+            if (m != null && id.equals(m.optString("id", ""))) return i;
+        }
+        return -1;
+    }
+
+    private void patchRestore(org.json.JSONObject m, boolean restoreBackup) throws Exception {
+        java.io.File t = new java.io.File(m.optString("target", ""));
+        org.json.JSONArray fs = m.optJSONArray("files");
+        if (fs == null) return;
+        String pid = m.optString("id", "");
+        java.io.File bakDir = new java.io.File(krPatchDir(), pid + "_bak");
+        for (int i = 0; i < fs.length(); i++) {
+            String rel = fs.optString(i, "");
+            java.io.File tf = new java.io.File(t, rel);
+            java.io.File bf = new java.io.File(bakDir, rel);
+            if (bf.isFile()) { if (restoreBackup) krCopy(bf, tf); }
+            else if (tf.isFile()) tf.delete();
+        }
+    }
+
+    @PluginMethod
+    public void patchSetState(PluginCall call) {
+        String id = call.getString("id", "");
+        String state = call.getString("state", "");
+        if (id == null || id.isEmpty()) { call.reject("缺少补丁 id"); return; }
+        try {
+            org.json.JSONArray arr = krPatchLoad();
+            int idx = patchFind(arr, id);
+            if (idx < 0) throw new Exception("找不到这个补丁记录");
+            org.json.JSONObject m = arr.getJSONObject(idx);
+            boolean enable = "enabled".equals(state);
+            if (enable) {
+                java.io.File patDir = new java.io.File(krPatchDir(), m.optString("id", "") + "_patched");
+                java.io.File t = new java.io.File(m.optString("target", ""));
+                org.json.JSONArray fs = m.optJSONArray("files");
+                if (fs == null || fs.length() == 0) throw new Exception("补丁文件记录为空，无法启用");
+                for (int i = 0; i < fs.length(); i++) {
+                    String rel = fs.optString(i, "");
+                    java.io.File pf = new java.io.File(patDir, rel);
+                    java.io.File tf = new java.io.File(t, rel);
+                    if (!pf.isFile()) throw new Exception("补丁副本丢失：" + rel);
+                    krCopy(pf, tf);
+                }
+                m.put("state", "enabled");
+            } else {
+                patchRestore(m, true);
+                m.put("state", "disabled");
+            }
+            krPatchSave(arr);
+            JSObject ret = new JSObject();
+            ret.put("ok", true);
+            ret.put("state", enable ? "enabled" : "disabled");
+            ret.put("message", enable ? "已启用补丁" : "已停用补丁（已还原被覆盖的原文件）");
+            call.resolve(ret);
+        } catch (Throwable e) {
+            call.reject("操作失败：" + (e.getMessage() == null ? "未知错误" : e.getMessage()));
+        }
+    }
+
+    @PluginMethod
+    public void patchRemove(PluginCall call) {
+        String id = call.getString("id", "");
+        if (id == null || id.isEmpty()) { call.reject("缺少补丁 id"); return; }
+        try {
+            org.json.JSONArray arr = krPatchLoad();
+            int idx = patchFind(arr, id);
+            if (idx < 0) throw new Exception("找不到这个补丁记录");
+            org.json.JSONObject m = arr.getJSONObject(idx);
+            if ("enabled".equals(m.optString("state", ""))) patchRestore(m, true);
+            krDeleteTree(new java.io.File(krPatchDir(), id + "_bak"));
+            krDeleteTree(new java.io.File(krPatchDir(), id + "_patched"));
+            org.json.JSONArray out = new org.json.JSONArray();
+            for (int i = 0; i < arr.length(); i++) if (i != idx) out.put(arr.get(i));
+            krPatchSave(out);
+            JSObject ret = new JSObject();
+            ret.put("ok", true);
+            ret.put("message", "已卸载补丁（原文件已还原）");
+            call.resolve(ret);
+        } catch (Throwable e) {
+            call.reject("卸载失败：" + (e.getMessage() == null ? "未知错误" : e.getMessage()));
+        }
+    }
+
     @PluginMethod
     public void winImportExe(PluginCall call) {
         String path = call.getString("path", "");
