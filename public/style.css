@@ -1753,6 +1753,7 @@ body { padding-bottom: calc(60px + env(safe-area-inset-bottom, 0px)); }
   display: flex;
   align-items: center;
   gap: 8px;
+  flex-wrap: wrap;
 }
 .dl-row-top b {
   flex: 1 1 auto;
@@ -1770,8 +1771,11 @@ body { padding-bottom: calc(60px + env(safe-area-inset-bottom, 0px)); }
   display: inline-flex;
   gap: 6px;
   margin-left: auto;
+  flex-wrap: wrap;
 }
 .dl-del {
+  flex: 0 0 auto;
+  white-space: nowrap;
   padding: 2px 10px;
   border-radius: 999px;
   border: 1px solid rgba(255, 255, 255, 0.14);
