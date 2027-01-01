@@ -93,6 +93,64 @@
     document.getElementById('play-stats-close').addEventListener('click', function () { var mm = document.getElementById('play-stats-mask'); if (mm) mm.remove(); });
   }
   window.szShowPlayStats = showPlayStats;
+  // ---------- 补丁管理（记录每个游戏装过的补丁：名称 / 版本 / 时间 / 来源） ----------
+  var PATCH_KEY = 'sz_patch_log_v1';
+  var patchLog = {};
+  try { patchLog = JSON.parse(localStorage.getItem(PATCH_KEY) || '{}') || {}; } catch (e) { patchLog = {}; }
+  function savePatchLog() { try { localStorage.setItem(PATCH_KEY, JSON.stringify(patchLog)); } catch (e) {} }
+  function patchKey(gameId, target) { return gameId ? ('id:' + gameId) : ('t:' + String(target || '')); }
+  function patchVersionOf(name) {
+    var s = String(name || '');
+    var m = /[vV]\s*(\d+(?:\.\d+){1,3})/.exec(s) || /(\d+\.\d+(?:\.\d+){0,2})/.exec(s);
+    return m ? m[1] : '';
+  }
+  function patchListOf(key) { return patchLog[key] || []; }
+  function addPatchRecord(key, name, path) {
+    var arr = patchLog[key] || (patchLog[key] = []);
+    var rec = { name: name || '', version: patchVersionOf(name), path: path || '', time: Date.now() };
+    arr.unshift(rec);
+    if (arr.length > 50) arr.length = 50;
+    savePatchLog();
+    return rec;
+  }
+  function closePatchMgr() { var m = document.getElementById('patch-mgr-mask'); if (m) m.remove(); }
+  function openPatchManager(gid, target, gname) {
+    closePatchMgr();
+    var key = patchKey(gid, target);
+    var arr = patchListOf(key);
+    var rows = arr.map(function (r, i) {
+      var d = new Date(r.time);
+      var ts = d.getFullYear() + '-' + ('0' + (d.getMonth() + 1)).slice(-2) + '-' + ('0' + d.getDate()).slice(-2) + ' ' + ('0' + d.getHours()).slice(-2) + ':' + ('0' + d.getMinutes()).slice(-2);
+      return '<div style="display:flex;gap:6px;align-items:center;padding:6px 0;border-bottom:1px solid rgba(255,255,255,.08)">' +
+        '<div style="flex:1;min-width:0"><div style="word-break:break-all">' + (i + 1) + '. ' + esc(r.name || '补丁') + (r.version ? '（v' + esc(r.version) + '）' : '') + '</div>' +
+        '<div style="font-size:12px;opacity:.6">' + ts + ' 安装</div></div>' +
+        '<button class="btn ghost" type="button" data-pm-del="' + i + '">移除记录</button></div>';
+    }).join('');
+    var html = '<div id="patch-mgr-mask" style="position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:9999;display:flex;align-items:center;justify-content:center">' +
+      '<div style="background:#111a24;color:#e8f1ff;border-radius:12px;padding:14px 16px;max-width:92vw;max-height:80vh;overflow:auto;min-width:280px">' +
+      '<b>补丁管理 · ' + esc(gname || '') + '</b>' +
+      '<div style="margin:8px 0;opacity:.8">已装补丁（最近 ' + arr.length + ' 条）</div>' +
+      (arr.length ? rows : '<div style="opacity:.7">还没有从这个游戏装过补丁</div>') +
+      '<div style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap">' +
+      '<button class="btn primary" type="button" id="pm-install">安装新补丁…</button>' +
+      '<button class="btn ghost" type="button" id="pm-close">关闭</button></div>' +
+      '<div style="margin-top:8px;font-size:12px;opacity:.55">支持 zip / rar / 7z，直接解压覆盖到游戏目录；「移除记录」只是清掉记录（不会还原被覆盖的文件）。重复装同名补丁会提示冲突。</div>' +
+      '</div></div>';
+    document.body.insertAdjacentHTML('beforeend', html);
+    var m = document.getElementById('patch-mgr-mask');
+    document.getElementById('pm-close').addEventListener('click', closePatchMgr);
+    document.getElementById('pm-install').addEventListener('click', function () { closePatchMgr(); pickPatch(target, gid); });
+    Array.prototype.forEach.call(m.querySelectorAll('[data-pm-del]'), function (b) {
+      b.addEventListener('click', function () {
+        var i = parseInt(b.getAttribute('data-pm-del'), 10) || 0;
+        var a2 = patchListOf(key).slice();
+        a2.splice(i, 1);
+        if (a2.length) patchLog[key] = a2; else delete patchLog[key];
+        savePatchLog();
+        openPatchManager(gid, target, gname);
+      });
+    });
+  }
   function coverName(g) {
     var n = String((g && g.name) || '').trim();
     return n;
@@ -364,8 +422,9 @@
       setStatus('打开文件浏览器失败：' + ((e && e.message) || e), true);
     }
   }
-  async function pickPatch(target) {
+  async function pickPatch(target, gameId) {
     pickerState.patchTarget = target || '';
+    pickerState.patchKey = patchKey(gameId || '', target || '');
     openPicker('patch');
   }
   async function applyPatch(path, name) {
@@ -379,6 +438,7 @@
     setStatus('正在安装补丁…');
     try {
       var r = await p.krImportPatch({ path: path, target: target, password: password || '' });
+      if (pickerState.patchKey) addPatchRecord(pickerState.patchKey, name || '', path || '');
       setStatus((r && r.message) || '补丁已自动安装');
       await refresh();
     } catch (e) {
@@ -663,9 +723,9 @@
         var cbe = e.target.closest ? e.target.closest('[data-kr-cover-edit]') : null;
         if (cbe) { coverTargetName = decodeURIComponent(cbe.getAttribute('data-kr-cover-edit') || ''); coverInput.click(); return; }
         var kp = e.target.closest ? e.target.closest('[data-kr-patch]') : null;
-        if (kp) { pickPatch(kp.getAttribute('data-kr-target')); return; }
+        if (kp) { var kid = kp.getAttribute('data-kr-patch'); var kn = ''; for (var ki = 0; ki < lastGames.length; ki++) if (lastGames[ki].id === kid) { kn = lastGames[ki].name || ''; break; } openPatchManager(kid, kp.getAttribute('data-kr-target') || '', kn); return; }
         var wp = e.target.closest ? e.target.closest('[data-win-patch]') : null;
-        if (wp) { pickPatch(wp.getAttribute('data-win-target')); return; }
+        if (wp) { var wid = wp.getAttribute('data-win-patch'); var wn = ''; for (var wj2 = 0; wj2 < lastGames.length; wj2++) if (lastGames[wj2].id === wid) { wn = lastGames[wj2].name || ''; break; } openPatchManager(wid, wp.getAttribute('data-win-target') || '', wn); return; }
         var wl = e.target.closest ? e.target.closest('[data-win-launch]') : null;
         if (wl) { winLaunch(wl.getAttribute('data-win-launch')); return; }
         var wd = e.target.closest ? e.target.closest('[data-win-del]') : null;
