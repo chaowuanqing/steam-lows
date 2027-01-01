@@ -3273,7 +3273,12 @@
     (vn.extlinks || []).slice(0, 3).forEach(function (l) {
       links += ' <a class="btn ghost" href="' + esc(l.url) + '" target="_blank" rel="noopener">' + esc(l.label || '官网') + '</a>';
     });
-    html += '<div class="gal-section"><h4>链接</h4><div class="tr-actions">' + links + '</div></div>';
+    // 攻略 / 资料聚合：站外搜索入口（标题 + 攻略）
+    var guideQ = encodeURIComponent((mainTitle || vn.title || '') + ' 攻略');
+    links += ' <a class="btn ghost" href="https://search.bilibili.com/all?keyword=' + guideQ + '" target="_blank" rel="noopener">B站搜攻略</a>';
+    links += ' <a class="btn ghost" href="https://www.bing.com/search?q=' + guideQ + '" target="_blank" rel="noopener">搜索引擎攻略</a>';
+    links += ' <a class="btn ghost" href="https://bangumi.tv/subject_search/' + encodeURIComponent(mainTitle || vn.title || '') + '" target="_blank" rel="noopener">Bangumi</a>';
+    html += '<div class="gal-section"><h4>链接与攻略</h4><div class="tr-actions">' + links + '</div></div>';
 
     html += '<div class="gal-section"><h4>相关作品</h4><div id="gal-related"><p class="hint">读取中…</p></div></div>';
     detailEl.innerHTML = detailBarHTML() + html;
