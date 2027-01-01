@@ -3094,6 +3094,21 @@
       if (hasHead) { o = {}; for (var k = 0; k < head.length; k++) o[head[k]] = r[k]; } else { o = { id: r[0], title: r[1], zh: r[2], dev: r[3], status: r[4], rating: r[5], note: r[6], progress: r[7], rounds: r[8], hours: r[9], startedAt: r[10], finishedAt: r[11], addedAt: r[12] }; }
       var id = String(o.id || '').trim(); if (!id) continue;
       var old = all[id] || {};
+      // 新条目（VNDB id）与已有同名条目（本地占位 loc* / 之前错配的条目）重名时，替换旧条目并继承加入时间/进度
+      (function () {
+        var zhKey = String(o.zh || '').trim().toLowerCase();
+        var tiKey = String(o.title || '').trim().toLowerCase();
+        if (!zhKey && !tiKey) return;
+        for (var kk in all) {
+          if (kk === id || !all[kk]) continue;
+          var cc = all[kk];
+          if ((zhKey && String(cc.zh || '').trim().toLowerCase() === zhKey) || (tiKey && String(cc.title || '').trim().toLowerCase() === tiKey)) {
+            old = Object.assign({}, cc, old);
+            delete all[kk];
+            break;
+          }
+        }
+      })();
       var stRaw = String(o.status || '').trim();
     if (/全线通关|全通|allclear/i.test(stRaw)) stRaw = 'allclear';
     else if (/玩过|看过|已完/.test(stRaw)) stRaw = 'done';
@@ -3101,7 +3116,7 @@
     else if (/想玩|想看/.test(stRaw)) stRaw = 'want';
     var st = ['want', 'playing', 'done', 'allclear'].indexOf(stRaw) >= 0 ? stRaw : (old.status || 'want');
       all[id] = {
-        id: id, title: o.title || old.title || '', zh: o.zh || old.zh || o.title || '', cover: old.cover || '', dev: o.dev || old.dev || '',
+        id: id, title: o.title || old.title || '', zh: o.zh || old.zh || o.title || '', cover: o.cover || old.cover || '', dev: o.dev || old.dev || '',
         status: st, rating: Number(o.rating || 0) || 0, note: o.note || old.note || '',
         progress: Number(o.progress || 0) || 0, rounds: Number(o.rounds || 0) || 0, hours: Number(o.hours || 0) || 0,
         startedAt: o.startedAt ? galDateTs(String(o.startedAt).slice(0, 10)) : (old.startedAt || 0),
@@ -3156,8 +3171,8 @@
       return (x.addedAt || x.at || 0) - (y.addedAt || y.at || 0);
     });
     var cnt = { want: 0, playing: 0, done: 0, allclear: 0 };
-    allIds.forEach(function (id) { var s = all[id].status; if (cnt[s] != null) cnt[s]++; });
-    var ids = myListFilter === 'all' ? allIds : allIds.filter(function (id) { return all[id] && all[id].status === myListFilter; });
+    allIds.forEach(function (id) { var s = all[id].status; if (s === 'allclear') { cnt.done++; cnt.allclear++; } else if (cnt[s] != null) cnt[s]++; });
+    var ids = myListFilter === 'all' ? allIds : allIds.filter(function (id) { var s = all[id] && all[id].status; return myListFilter === 'done' ? (s === 'done' || s === 'allclear') : s === myListFilter; });
     if (myListDev) ids = ids.filter(function (id) { return all[id] && String(all[id].dev || '').toLowerCase().indexOf(myListDev.toLowerCase()) >= 0; });
     var tabs = [['all', '全部', allIds.length], ['want', '想玩', cnt.want], ['playing', '在玩', cnt.playing], ['done', '玩过', cnt.done], ['allclear', '全线通关', cnt.allclear]].map(function (x) {
       return '<button class="btn ' + (myListFilter === x[0] ? 'primary' : 'ghost') + '" type="button" data-mylist-filter="' + x[0] + '">' + x[1] + ' ' + x[2] + '</button>';
