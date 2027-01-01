@@ -2795,7 +2795,11 @@
               '<span class="gal-review-stars">' + stars + '</span>' +
               '<span class="hint">' + galFmtDay(x.at) + '</span></div>' +
               (x.note ? '<p class="gal-review-note">' + esc(x.note) + '</p>' : '') +
-              '<div class="gal-review-like" style="margin-top:4px"><button class="btn ghost" type="button" data-grlike="' + x.id + '">' + (x.liked ? '♥ 有用' : '♡ 有用') + ' ' + (x.likes || 0) + '</button></div></div>';
+              '<div class="gal-review-like" style="margin-top:4px"><button class="btn ghost" type="button" data-grlike="' + x.id + '">' + (x.liked ? '♥ 有用' : '♡ 有用') + ' ' + (x.likes || 0) + '</button>' +
+              ' <button class="btn ghost" type="button" data-grreply="' + x.id + '">回复</button></div>' +
+              ((x.replies && x.replies.length) ? '<div class="gal-review-replies">' + x.replies.map(function (rp) {
+                return '<div class="hint" style="margin:3px 0 0 10px">↳ <b>' + esc(rp.name || ('用户 #' + rp.serial)) + '</b>：' + esc(rp.content) + ' <span style="opacity:.6">' + galFmtDay(rp.at) + '</span></div>';
+              }).join('') + '</div>' : '') + '</div>';
           }).join('');
           if (list) Array.prototype.forEach.call(list.querySelectorAll('img'), function (im) { im.onerror = function () { im.style.display = 'none'; }; });
         })
@@ -2821,6 +2825,23 @@
     var wb = document.getElementById('gal-review-withdraw');
     if (wb) wb.addEventListener('click', function () { saveReview({ withdraw: true }); });
     box.addEventListener('click', function (e) {
+      var rb = e.target.closest ? e.target.closest('[data-grreply]') : null;
+      if (rb) {
+        if (!acc()) { var m0 = document.getElementById('gal-review-msg'); if (m0) { m0.textContent = '请先登录后再回复'; m0.className = 'hint warn'; } return; }
+        var rvid = Number(rb.getAttribute('data-grreply'));
+        var txt = window.prompt('回复这条感想（300 字以内）', '');
+        if (txt == null) return;
+        txt = String(txt).trim();
+        if (!txt) return;
+        fetch(RELAY_BASE + '/api/gal/review-reply', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + acc().token }, body: JSON.stringify({ reviewId: rvid, content: txt }) })
+          .then(function (r) { return r.json(); })
+          .then(function (d) {
+            if (d && d.error) { var m1 = document.getElementById('gal-review-msg'); if (m1) { m1.textContent = d.error; m1.className = 'hint warn'; } return; }
+            load();
+          })
+          .catch(function () {});
+        return;
+      }
       var b = e.target.closest ? e.target.closest('[data-grlike]') : null;
       if (!b) return;
       if (!acc()) { var m = document.getElementById('gal-review-msg'); if (m) { m.textContent = '请先登录后再点赞'; m.className = 'hint warn'; } return; }
@@ -3036,22 +3057,41 @@
     }).join(' ');
     var devs = vn.developers || [];
     box.innerHTML = (rel.length ? '<div class="hint">系列 / 相关：</div><div class="gal-tags" id="gal-related-list">' + relHtml + '</div>' : '') +
-      '<div class="hint" style="margin-top:6px">同会社作品：</div><div class="gal-tags" id="gal-same-dev"><span class="hint">读取中…</span></div>';
-    Array.prototype.forEach.call(box.querySelectorAll('[data-related-id]'), function (b) {
-      b.addEventListener('click', function () { openDetail(b.getAttribute('data-related-id')); });
-    });
-    if (!devs.length) { var sd0 = document.getElementById('gal-same-dev'); if (sd0) sd0.innerHTML = '<span class="hint">这个作品没标会社</span>'; return; }
-    vndbByDeveloper(devs[0].id, 12).then(function (list) {
-      var same = (list || []).filter(function (x) { return x && x.id !== vn.id; }).slice(0, 6);
-      var el = document.getElementById('gal-same-dev');
+      '<div class="hint" style="margin-top:6px">同会社作品：</div><div class="gal-tags" id="gal-same-dev"><span class="hint">读取中…</span></div>' +
+      '<div class="hint" style="margin-top:6px">同标签作品：</div><div class="gal-tags" id="gal-same-tag"><span class="hint">读取中…</span></div>';
+    function bindRelated(id) {
+      var el = document.getElementById(id);
       if (!el) return;
-      el.innerHTML = same.length ? same.map(function (x) {
-        return '<button class="gal-tag" type="button" data-related-id="' + esc(x.id) + '">' + esc(x.title || x.id) + (x.rating ? ' ★' + Number(x.rating).toFixed(1) : '') + '</button>';
-      }).join(' ') : '<span class="hint">没找到同会社的其他作品</span>';
       Array.prototype.forEach.call(el.querySelectorAll('[data-related-id]'), function (b) {
         b.addEventListener('click', function () { openDetail(b.getAttribute('data-related-id')); });
       });
-    }).catch(function () { var el2 = document.getElementById('gal-same-dev'); if (el2) el2.innerHTML = '<span class="hint">同会社作品读取失败</span>'; });
+    }
+    bindRelated('gal-related-list');
+    if (!devs.length) { var sd0 = document.getElementById('gal-same-dev'); if (sd0) sd0.innerHTML = '<span class="hint">这个作品没标会社</span>'; }
+    else {
+      vndbByDeveloper(devs[0].id, 12).then(function (list) {
+        var same = (list || []).filter(function (x) { return x && x.id !== vn.id; }).slice(0, 6);
+        var el = document.getElementById('gal-same-dev');
+        if (!el) return;
+        el.innerHTML = same.length ? same.map(function (x) {
+          return '<button class="gal-tag" type="button" data-related-id="' + esc(x.id) + '">' + esc(x.title || x.id) + (x.rating ? ' ★' + Number(x.rating).toFixed(1) : '') + '</button>';
+        }).join(' ') : '<span class="hint">没找到同会社的其他作品</span>';
+        bindRelated('gal-same-dev');
+      }).catch(function () { var el2 = document.getElementById('gal-same-dev'); if (el2) el2.innerHTML = '<span class="hint">同会社作品读取失败</span>'; });
+    }
+    var tagIds = (vn.tags || []).filter(function (t) { return t && !t.spoiler && t.id; })
+      .sort(function (a, b) { return (b.rating || 0) - (a.rating || 0); }).slice(0, 1).map(function (t) { return t.id; });
+    if (!tagIds.length) { var st0 = document.getElementById('gal-same-tag'); if (st0) st0.innerHTML = '<span class="hint">这个作品没有标签</span>'; return; }
+    szJson(VNDB, { filters: ['tag', '=', tagIds[0]], fields: SEARCH_FIELDS, sort: 'rating', reverse: true, results: 12 })
+      .then(function (j) {
+        var list2 = ((j && j.results) || []).filter(function (x) { return x && x.id !== vn.id; }).slice(0, 6);
+        var el3 = document.getElementById('gal-same-tag');
+        if (!el3) return;
+        el3.innerHTML = list2.length ? list2.map(function (x) {
+          return '<button class="gal-tag" type="button" data-related-id="' + esc(x.id) + '">' + esc(x.title || x.id) + (x.rating ? ' ★' + Number(x.rating).toFixed(1) : '') + '</button>';
+        }).join(' ') : '<span class="hint">没找到同标签的其他作品</span>';
+        bindRelated('gal-same-tag');
+      }).catch(function () { var el4 = document.getElementById('gal-same-tag'); if (el4) el4.innerHTML = '<span class="hint">同标签作品读取失败</span>'; });
   }
 
   function renderDetail(vn) {
