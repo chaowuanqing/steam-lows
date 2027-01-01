@@ -255,6 +255,7 @@
           '<div class="kr-item-actions">' +
           '<button class="btn primary" type="button" data-win-launch="' + esc(g.id) + '">启动</button>' +
           '<button class="btn ghost" type="button" data-win-exe="' + esc(g.id) + '">切 exe</button>' +
+          '<button class="btn ghost" type="button" data-space="' + esc(g.id) + '">空间</button>' +
           '<button class="btn ghost" type="button" data-win-args="' + esc(g.id) + '">参数</button>' +
           '<button class="btn ghost" type="button" data-win-patch="' + esc(g.id) + '" data-win-target="' + esc(g.path || '') + '">补丁</button>' +
           '<button class="btn ghost" type="button" data-kr-cover-edit="' + esc(encodeURIComponent(coverName(g))) + '">封面</button>' +
@@ -274,6 +275,7 @@
         (isOns ? '<button class="btn ghost" type="button" data-kr-enc="' + esc(g.id) + '">编码</button>' : '') +
         '<button class="btn ghost" type="button" data-kr-cover-edit="' + esc(encodeURIComponent(coverName(g))) + '">封面</button>' +
         '<button class="btn ghost" type="button" data-kr-saves="' + esc(g.id) + '">存档</button>' +
+        '<button class="btn ghost" type="button" data-space="' + esc(g.id) + '">空间</button>' +
         '<button class="btn ghost" type="button" data-kr-patch="' + esc(g.id) + '" data-kr-target="' + esc(g.path || '') + '">补丁</button>' +
         '<button class="btn ghost" type="button" data-kr-del="' + esc(g.id) + '">删除</button>' +
         '</div></div>';
@@ -639,6 +641,51 @@
     try { localStorage.setItem('sz_win_args_v1', JSON.stringify(m)); } catch (e) {}
     winSetStatus(nv ? '启动参数已保存：' + nv : '已清空启动参数');
   }
+  function openSpaceModal(gid) {
+    var p = getPlugin();
+    if (!p || !p.dirStats) { setStatus('当前版本不支持查看占用空间', true); return; }
+    var g = null; for (var i = 0; i < lastGames.length; i++) if (lastGames[i].id === gid) { g = lastGames[i]; break; }
+    if (!g) return;
+    var dir = g.win ? (g.dir || '') : (g.path || '');
+    if (!dir) { setStatus('这个游戏没有目录信息', true); return; }
+    var old = document.getElementById('space-mgr-mask'); if (old) old.remove();
+    var html = '<div id="space-mgr-mask" style="position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:9999;display:flex;align-items:center;justify-content:center">' +
+      '<div style="background:#111a24;color:#e8f1ff;border-radius:12px;padding:14px 16px;max-width:92vw;max-height:80vh;overflow:auto;min-width:300px">' +
+      '<b>占用空间 · ' + esc(g.name || '') + '</b>' +
+      '<div class="hint" style="font-size:12px;word-break:break-all">目录：' + esc(dir) + '</div>' +
+      '<div id="space-mgr-info"><p class="hint">统计中…</p></div>' +
+      '<div style="margin-top:10px"><button class="btn ghost" type="button" id="space-mgr-close">关闭</button></div>' +
+      '</div></div>';
+    document.body.insertAdjacentHTML('beforeend', html);
+    document.getElementById('space-mgr-close').addEventListener('click', function () { var m = document.getElementById('space-mgr-mask'); if (m) m.remove(); });
+    async function load() {
+      var box = document.getElementById('space-mgr-info');
+      if (!box) return;
+      box.innerHTML = '<p class="hint">统计中…</p>';
+      try {
+        var r = await p.dirStats({ path: dir });
+        var top = (r && r.top) || [];
+        var listHtml = top.map(function (x) {
+          return '<div style="display:flex;gap:6px;align-items:center;padding:3px 0;border-bottom:1px solid rgba(255,255,255,.08)">' +
+            '<div style="flex:1;min-width:0;word-break:break-all">' + esc(x.name) + ' <span class="hint">' + fmtSize(Number(x.size || 0)) + '</span></div>' +
+            '<button class="btn ghost" type="button" data-space-del="' + esc(x.path) + '">删除</button></div>';
+        }).join('');
+        box.innerHTML = '<p><b>合计 ' + fmtSize(Number((r && r.bytes) || 0)) + '</b> <span class="hint">' + ((r && r.files) || 0) + ' 个文件</span></p>' +
+          '<div class="hint">最大的文件（点删除会真的删文件，请确认）：</div>' + (listHtml || '<p class="hint">空</p>');
+        Array.prototype.forEach.call(box.querySelectorAll('[data-space-del]'), function (b) {
+          b.addEventListener('click', async function () {
+            var fp = b.getAttribute('data-space-del');
+            if (!window.confirm('真的删除这个文件？' + String.fromCharCode(10) + fp)) return;
+            try {
+              await p.fsDelete({ paths: [fp] });
+              load();
+            } catch (e) { box.insertAdjacentHTML('beforeend', '<p class="hint warn">删除失败：' + esc((e && e.message) || e) + '</p>'); }
+          });
+        });
+      } catch (e) { box.innerHTML = '<p class="hint warn">统计失败：' + esc((e && e.message) || e) + '</p>'; }
+    }
+    load();
+  }
   async function openWinExePicker(gid) {
     var p = getPlugin();
     if (!p || !p.winExes) { winSetStatus('当前版本不支持切换 exe', true); return; }
@@ -871,6 +918,8 @@
         if (kp) { var kid = kp.getAttribute('data-kr-patch'); var kn = ''; for (var ki = 0; ki < lastGames.length; ki++) if (lastGames[ki].id === kid) { kn = lastGames[ki].name || ''; break; } openPatchManager(kid, kp.getAttribute('data-kr-target') || '', kn); return; }
         var wex = e.target.closest ? e.target.closest('[data-win-exe]') : null;
         if (wex) { openWinExePicker(wex.getAttribute('data-win-exe')); return; }
+        var spb = e.target.closest ? e.target.closest('[data-space]') : null;
+        if (spb) { openSpaceModal(spb.getAttribute('data-space')); return; }
         var warg = e.target.closest ? e.target.closest('[data-win-args]') : null;
         if (warg) { editWinArgs(warg.getAttribute('data-win-args')); return; }
         var wp = e.target.closest ? e.target.closest('[data-win-patch]') : null;
