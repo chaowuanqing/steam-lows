@@ -1361,12 +1361,32 @@ async function handleSaves(request, env, p) {
       const name = String(b.name || 'save.zip').replace(/[\\/:*?"<>|]/g, '_').slice(0, 120);
       const data = String(b.data || '');
       if (!gameKey || !data) return authJson({ error: '缺少 gameKey 或数据' }, 400);
-      if (data.length > 1500000) return authJson({ error: '存档压缩包太大了（上限约 1.1MB）' }, 400);
+      if (data.length > 30000000) return authJson({ error: '存档压缩包太大了（上限约 22MB）' }, 400);
       const now = Date.now();
-      await env.DB.prepare('INSERT INTO save_sync (user_id,game_key,name,size,data,created_at) VALUES (?,?,?,?,?,?)').bind(me.id, gameKey, name, data.length, data, now).run();
+      // 大于 500KB（base64）的存档分块存到 save_chunks，避免 D1 单行/单值大小限制；小存档照旧整行存
+      const CHUNK = 500000;
+      let newId = 0;
+      if (data.length <= CHUNK) {
+        const ins = await env.DB.prepare('INSERT INTO save_sync (user_id,game_key,name,size,data,created_at) VALUES (?,?,?,?,?,?)').bind(me.id, gameKey, name, data.length, data, now).run();
+        newId = (ins.meta && ins.meta.last_row_id) || 0;
+      } else {
+        const ins = await env.DB.prepare('INSERT INTO save_sync (user_id,game_key,name,size,data,created_at) VALUES (?,?,?,?,?,?)').bind(me.id, gameKey, name, data.length, '', now).run();
+        newId = (ins.meta && ins.meta.last_row_id) || 0;
+        const stmts = [];
+        let seq = 0;
+        for (let i = 0; i < data.length; i += CHUNK, seq++) {
+          stmts.push(env.DB.prepare('INSERT INTO save_chunks (save_id,seq,data) VALUES (?,?,?)').bind(newId, seq, data.slice(i, i + CHUNK)));
+        }
+        for (let i = 0; i < stmts.length; i += 20) await env.DB.batch(stmts.slice(i, i + 20));
+      }
       const old = await env.DB.prepare('SELECT id FROM save_sync WHERE user_id=? AND game_key=? ORDER BY id DESC LIMIT 3').bind(me.id, gameKey).all();
       const keep = (old.results || []).map((x) => x.id);
-      if (keep.length === 3) await env.DB.prepare('DELETE FROM save_sync WHERE user_id=? AND game_key=? AND id NOT IN (' + keep.map(() => '?').join(',') + ')').bind(me.id, gameKey, ...keep).run();
+      if (keep.length === 3) {
+        const dead = await env.DB.prepare('SELECT id FROM save_sync WHERE user_id=? AND game_key=? AND id NOT IN (' + keep.map(() => '?').join(',') + ')').bind(me.id, gameKey, ...keep).all();
+        const deadIds = (dead.results || []).map((x) => x.id);
+        for (const did of deadIds) await env.DB.prepare('DELETE FROM save_chunks WHERE save_id=?').bind(did).run();
+        await env.DB.prepare('DELETE FROM save_sync WHERE user_id=? AND game_key=? AND id NOT IN (' + keep.map(() => '?').join(',') + ')').bind(me.id, gameKey, ...keep).run();
+      }
       return authJson({ ok: true, message: '已上传到云端（保留最近 3 份）', name, size: data.length });
     }
     if (p === '/api/saves/download' && method === 'GET') {
@@ -1375,12 +1395,19 @@ async function handleSaves(request, env, p) {
       if (!id) return authJson({ error: '缺少存档 id' }, 400);
       const row = await env.DB.prepare('SELECT id,game_key,name,size,data,created_at FROM save_sync WHERE id=? AND user_id=?').bind(id, me.id).first();
       if (!row) return authJson({ error: '存档不存在或不是你的' }, 404);
-      return authJson({ ok: true, id: row.id, gameKey: row.game_key, name: row.name, size: row.size, at: row.created_at, data: row.data });
+      let full = row.data;
+      if (!full) {
+        const cr = await env.DB.prepare('SELECT data FROM save_chunks WHERE save_id=? ORDER BY seq ASC').bind(row.id).all();
+        full = (cr.results || []).map((x) => x.data).join('');
+      }
+      return authJson({ ok: true, id: row.id, gameKey: row.game_key, name: row.name, size: row.size, at: row.created_at, data: full });
     }
     if (p === '/api/saves/delete' && method === 'POST') {
       const b = await readJsonBody(request) || {};
       const id = parseInt(b.id || 0, 10) || 0;
       if (!id) return authJson({ error: '缺少 id' }, 400);
+      const own = await env.DB.prepare('SELECT id FROM save_sync WHERE id=? AND user_id=?').bind(id, me.id).first();
+      if (own) await env.DB.prepare('DELETE FROM save_chunks WHERE save_id=?').bind(id).run();
       await env.DB.prepare('DELETE FROM save_sync WHERE id=? AND user_id=?').bind(id, me.id).run();
       return authJson({ ok: true, message: '已删除云端存档' });
     }
