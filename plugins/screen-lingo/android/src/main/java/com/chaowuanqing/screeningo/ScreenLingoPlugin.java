@@ -673,6 +673,48 @@ public class ScreenLingoPlugin extends Plugin {
     }
 
     /** 写进用户选的文件夹（SAF），后台线程下载 */
+    private static volatile long DL_LIMIT_BPS = 0L;
+
+    @PluginMethod
+    public void setDlSpeedLimit(PluginCall call) {
+        try {
+            Long kb = call.getLong("kbps", 0L);
+            long kbps = kb == null ? 0L : kb.longValue();
+            DL_LIMIT_BPS = kbps > 0 ? kbps * 1024L : 0L;
+            JSObject ret = new JSObject();
+            ret.put("ok", true);
+            ret.put("kbps", kbps);
+            call.resolve(ret);
+        } catch (Throwable e) {
+            call.reject("设置限速失败：" + (e.getMessage() == null ? "未知错误" : e.getMessage()));
+        }
+    }
+
+    @PluginMethod
+    public void fileHash(PluginCall call) {
+        String path = call.getString("path", "");
+        try {
+            java.io.File f = new java.io.File(path);
+            if (!f.isFile()) throw new Exception("文件不存在：" + path);
+            java.security.MessageDigest md = java.security.MessageDigest.getInstance("SHA-256");
+            try (java.io.InputStream in = new java.io.FileInputStream(f)) {
+                byte[] buf = new byte[65536];
+                int n;
+                while ((n = in.read(buf)) > 0) md.update(buf, 0, n);
+            }
+            byte[] d = md.digest();
+            StringBuilder sb = new StringBuilder();
+            for (byte b : d) sb.append(String.format("%02x", b));
+            JSObject ret = new JSObject();
+            ret.put("ok", true);
+            ret.put("sha256", sb.toString());
+            ret.put("size", f.length());
+            call.resolve(ret);
+        } catch (Throwable e) {
+            call.reject("校验失败：" + (e.getMessage() == null ? "未知错误" : e.getMessage()));
+        }
+    }
+
     private void safDownload(final String url, final String name, final String tree, PluginCall call) {
         final String fileName = safeFileName(name).isEmpty() ? "game.bin" : safeFileName(name);
         final String id = "saf-" + System.currentTimeMillis();
@@ -730,11 +772,18 @@ public class ScreenLingoPlugin extends Plugin {
                 long done = 0;
                 int n;
                 long lastTick = 0;
+                long startT = System.currentTimeMillis();
                 DL_RATE.remove(fileName);
                 while ((n = in.read(buf)) > 0) {
                     if (SAF_CANCEL.contains(id)) throw new Exception("用户取消了下载");
                     out.write(buf, 0, n);
                     done += n;
+                    long lim = DL_LIMIT_BPS;
+                    if (lim > 0) {
+                        long expect = done * 1000L / lim;
+                        long el = System.currentTimeMillis() - startT;
+                        if (expect > el) { try { Thread.sleep(Math.min(2000L, expect - el)); } catch (InterruptedException ie) {} }
+                    }
                     long[] st = SAF_STATE.get(id);
                     if (st != null) { st[0] = done; st[1] = total; }
                     long now = System.currentTimeMillis();
