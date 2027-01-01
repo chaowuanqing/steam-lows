@@ -742,34 +742,50 @@ public class ScreenLingoPlugin extends Plugin {
                         androidx.documentfile.provider.DocumentFile.fromTreeUri(getContext(), android.net.Uri.parse(tree));
                 if (dir == null || !dir.canWrite()) throw new Exception("文件夹不可写");
 
+                androidx.documentfile.provider.DocumentFile existing = dir.findFile(fileName);
+                long existLen = 0;
+                if (existing != null) { try { existLen = existing.length(); } catch (Throwable ignored) {} }
                 conn = (java.net.HttpURLConnection) new java.net.URL(url).openConnection();
                 conn.setRequestProperty("User-Agent", DL_UA);
                 conn.setInstanceFollowRedirects(true);
                 conn.setConnectTimeout(20000);
                 conn.setReadTimeout(30000);
+                if (existLen > 0) conn.setRequestProperty("Range", "bytes=" + existLen + "-");
                 int code = conn.getResponseCode();
+                if (code == 416 && existLen > 0) {
+                    if (existing != null) { try { existing.delete(); } catch (Throwable ignored) {} }
+                    existLen = 0;
+                    conn.disconnect();
+                    conn = (java.net.HttpURLConnection) new java.net.URL(url).openConnection();
+                    conn.setRequestProperty("User-Agent", DL_UA);
+                    conn.setInstanceFollowRedirects(true);
+                    conn.setConnectTimeout(20000);
+                    conn.setReadTimeout(30000);
+                    code = conn.getResponseCode();
+                }
                 if (code >= 400) throw new Exception("链接打不开（服务器返回 " + code + "）");
+                boolean resuming = (code == 206 && existLen > 0);
                 String ctype = conn.getContentType() == null ? "" : conn.getContentType().toLowerCase();
                 if (ctype.startsWith("text/html") || ctype.contains("application/xhtml")
                         || ctype.startsWith("application/json")) {
                     throw new Exception("这个链接打开是网页，不是可下载的文件");
                 }
-                long total = conn.getContentLengthLong();
+                long clen = conn.getContentLengthLong();
+                long total = resuming ? (existLen + clen) : clen;
                 in = conn.getInputStream();
-                // ★ 确认服务器真的在给文件之后才建文件：以前先建文件再请求，
-                //   链接是网页/404 时也会在文件夹里留下一个空文件或 HTML 文件
-                androidx.documentfile.provider.DocumentFile file = dir.findFile(fileName);
+                androidx.documentfile.provider.DocumentFile file = existing;
                 if (file == null) {
                     file = dir.createFile("application/octet-stream", fileName);
                     created = file;
                 }
                 if (file == null) throw new Exception("无法创建文件");
                 target = file;
-                out = getContext().getContentResolver().openOutputStream(file.getUri(), "w");
+                out = getContext().getContentResolver().openOutputStream(file.getUri(), resuming ? "wa" : "w");
                 if (out == null) throw new Exception("无法写入文件");
+                if (resuming) notifyProgress(fileName, existLen, total);
 
                 byte[] buf = new byte[64 * 1024];
-                long done = 0;
+                long done = resuming ? existLen : 0;
                 int n;
                 long lastTick = 0;
                 long startT = System.currentTimeMillis();
@@ -815,12 +831,7 @@ public class ScreenLingoPlugin extends Plugin {
                     SAF_NAME.remove(id);
                     persistSaf();
                 } else {
-                    // 失败：把这次写的半截文件删掉（包括覆盖同名旧文件的情况），不留下坏文件
-                    if (target != null) {
-                        try { target.delete(); } catch (Throwable ignored) {}
-                    } else if (created != null) {
-                        try { created.delete(); } catch (Throwable ignored) {}
-                    }
+                    // 失败：保留已下载的半截文件，下次重试/Range 续传接着下
                     SAF_STATE.put(id, new long[]{0, -1, 2});
                     persistSaf();
                     cancelProgressNotification();
