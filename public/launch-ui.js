@@ -255,6 +255,7 @@
           '<div class="kr-item-actions">' +
           '<button class="btn primary" type="button" data-win-launch="' + esc(g.id) + '">启动</button>' +
           '<button class="btn ghost" type="button" data-win-exe="' + esc(g.id) + '">切 exe</button>' +
+          '<button class="btn ghost" type="button" data-win-args="' + esc(g.id) + '">参数</button>' +
           '<button class="btn ghost" type="button" data-win-patch="' + esc(g.id) + '" data-win-target="' + esc(g.path || '') + '">补丁</button>' +
           '<button class="btn ghost" type="button" data-kr-cover-edit="' + esc(encodeURIComponent(coverName(g))) + '">封面</button>' +
           '<button class="btn ghost" type="button" data-win-del="' + esc(g.id) + '">删除</button>' +
@@ -625,6 +626,19 @@
       winSetStatus('打开 Windows 管理器失败：' + ((e && e.message) || e), true);
     }
   }
+  function winArgsMap() {
+    try { var m = JSON.parse(localStorage.getItem('sz_win_args_v1') || '{}'); return m && typeof m === 'object' ? m : {}; } catch (e) { return {}; }
+  }
+  function editWinArgs(id) {
+    var m = winArgsMap();
+    var cur = m[id] || '';
+    var nv = window.prompt('启动参数（拼在 exe 后面传给 winhandler，例如 -window）', cur);
+    if (nv == null) return;
+    nv = String(nv).trim();
+    if (nv) m[id] = nv; else delete m[id];
+    try { localStorage.setItem('sz_win_args_v1', JSON.stringify(m)); } catch (e) {}
+    winSetStatus(nv ? '启动参数已保存：' + nv : '已清空启动参数');
+  }
   async function openWinExePicker(gid) {
     var p = getPlugin();
     if (!p || !p.winExes) { winSetStatus('当前版本不支持切换 exe', true); return; }
@@ -669,7 +683,8 @@
     for (var wj = 0; wj < lastGames.length; wj++) if (lastGames[wj].id === id) { g1 = lastGames[wj]; break; }
     playStart(g1 || { id: id });
     try {
-      var r = await p.winLaunch({ id: id });
+      var wargs = winArgsMap()[id] || '';
+      var r = await p.winLaunch({ id: id, args: wargs });
       winSetStatus((r && r.message) || '已用内置 Windows 引擎启动');
     } catch (e) {
       winSetStatus('启动失败：' + ((e && e.message) || e), true);
@@ -856,6 +871,8 @@
         if (kp) { var kid = kp.getAttribute('data-kr-patch'); var kn = ''; for (var ki = 0; ki < lastGames.length; ki++) if (lastGames[ki].id === kid) { kn = lastGames[ki].name || ''; break; } openPatchManager(kid, kp.getAttribute('data-kr-target') || '', kn); return; }
         var wex = e.target.closest ? e.target.closest('[data-win-exe]') : null;
         if (wex) { openWinExePicker(wex.getAttribute('data-win-exe')); return; }
+        var warg = e.target.closest ? e.target.closest('[data-win-args]') : null;
+        if (warg) { editWinArgs(warg.getAttribute('data-win-args')); return; }
         var wp = e.target.closest ? e.target.closest('[data-win-patch]') : null;
         if (wp) { var wid = wp.getAttribute('data-win-patch'); var wn = ''; for (var wj2 = 0; wj2 < lastGames.length; wj2++) if (lastGames[wj2].id === wid) { wn = lastGames[wj2].name || ''; break; } openPatchManager(wid, wp.getAttribute('data-win-target') || '', wn); return; }
         var wl = e.target.closest ? e.target.closest('[data-win-launch]') : null;
