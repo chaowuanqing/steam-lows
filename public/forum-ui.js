@@ -10,7 +10,7 @@
     tab: 'all', page: 1, items: [], total: 0, loading: false,
     view: 'list', postId: 0, post: null, replies: [],
     me: null, role: 'user', loggedIn: false, notices: [], pendingCount: 0, reportCount: 0,
-    files: [], report: null, composeCat: 'chat', replyTo: null,
+    files: [], report: null, composeCat: 'chat', replyTo: null, q: '',
   };
   // 内存缓存：切页签/重进论坛/回列表先用上次内容渲染，再后台刷新；网络慢也不白屏
   var cache = {
@@ -157,6 +157,13 @@
         (n > 0 ? ' <span class="forum-badge">' + n + '</span>' : '') + '</button>';
     }
     h += '</div></div>';
+    if (state.view !== 'mine' && state.view !== 'admin') {
+      h += '<div class="forum-search" style="display:flex;gap:6px;align-items:center;padding:4px 0">' +
+        '<input id="forum-search-q" type="search" maxlength="40" placeholder="搜帖子标题 / 内容" value="' + esc(state.q || '') + '" style="flex:1;min-width:120px">' +
+        '<button class="btn ghost" type="button" data-fact="search">搜索</button>' +
+        (state.q ? '<button class="btn ghost" type="button" data-fact="clearsearch">清空</button>' : '') +
+        '</div>';
+    }
     top.innerHTML = h;
   }
   var modNavCount = 0;
@@ -264,11 +271,86 @@
       '<span class="forum-meta-dot">·</span><span>' + (p.reply_count || 0) + ' 回复</span><span class="forum-meta-dot">·</span><span>♥ ' + (p.likes || 0) + '</span><span class="forum-meta-dot">·</span><span>' + (p.views || 0) + ' 浏览</span></div>' +
       '</button>';
   }
+  var DRAFT_KEY = 'sz_forum_drafts';
+  function draftList() { try { var a = JSON.parse(localStorage.getItem(DRAFT_KEY) || '[]'); return Array.isArray(a) ? a : []; } catch (e) { return []; } }
+  function draftSave(list) { try { localStorage.setItem(DRAFT_KEY, JSON.stringify(list)); } catch (e) {} }
+  function renderDrafts() {
+    var box = document.getElementById('forum-drafts'); if (!box) return;
+    var list = draftList();
+    if (!list.length) { box.innerHTML = ''; return; }
+    box.innerHTML = '草稿箱（' + list.length + '）：' + list.map(function (x) {
+      return '<span style="margin-right:6px"><button class="btn ghost" type="button" data-fact="draft-load" data-draft-id="' + x.id + '">' + esc(x.title || '(无标题)') + ' · ' + timeAgo(x.at) + '</button><button class="btn ghost" type="button" data-fact="draft-del" data-draft-id="' + x.id + '">×</button></span>';
+    }).join('');
+  }
+  function openEditPost() {
+    var p = state.post; if (!p) return;
+    var old = document.getElementById('forum-edit-mask'); if (old) old.remove();
+    var html = '<div id="forum-edit-mask" style="position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:9999;display:flex;align-items:center;justify-content:center">' +
+      '<div style="background:#111a24;color:#e8f1ff;border-radius:12px;padding:14px 16px;max-width:92vw;width:560px">' +
+      '<b>编辑帖子</b>' +
+      '<div style="margin:6px 0"><input id="forum-edit-title" maxlength="80" value="' + esc(p.title || '') + '" style="width:100%"></div>' +
+      '<div style="margin:6px 0"><textarea id="forum-edit-text" maxlength="5000" style="width:100%;min-height:140px">' + esc(p.content || '') + '</textarea></div>' +
+      '<div style="display:flex;gap:8px"><button class="btn primary" type="button" id="forum-edit-save">保存</button><button class="btn ghost" type="button" id="forum-edit-cancel">取消</button></div>' +
+      '</div></div>';
+    document.body.insertAdjacentHTML('beforeend', html);
+    document.getElementById('forum-edit-cancel').addEventListener('click', function () { var m = document.getElementById('forum-edit-mask'); if (m) m.remove(); });
+    document.getElementById('forum-edit-save').addEventListener('click', async function () {
+      try {
+        var ttl = document.getElementById('forum-edit-title').value.trim();
+        var cnt = document.getElementById('forum-edit-text').value.trim();
+        if (!ttl) { setMsg('标题不能为空', true); return; }
+        var r = await api('/api/forum/edit', 'POST', { id: p.id, title: ttl, content: cnt, media: p.media || [] });
+        var m = document.getElementById('forum-edit-mask'); if (m) m.remove();
+        setMsg(r.message || '已保存');
+        clearForumCache(p.id);
+        await openDetail(p.id, true);
+      } catch (ex) { setMsg('保存失败：' + ex.message, true); }
+    });
+  }
+  function openShareCard() {
+    var p = state.post; if (!p) return;
+    var old = document.getElementById('forum-share-mask'); if (old) old.remove();
+    var link = location.href.split('#')[0] + '#forum:' + p.id;
+    var cv = document.createElement('canvas'); cv.width = 720; cv.height = 420;
+    var g = cv.getContext('2d');
+    var grad = g.createLinearGradient(0, 0, 720, 420); grad.addColorStop(0, '#14263a'); grad.addColorStop(1, '#0d1620');
+    g.fillStyle = grad; g.fillRect(0, 0, 720, 420);
+    g.fillStyle = '#7fd3ff'; g.font = 'bold 20px sans-serif'; g.fillText('穗织工坊 · 论坛', 40, 56);
+    g.fillStyle = '#ffffff'; g.font = 'bold 30px sans-serif';
+    var title = String(p.title || ''); var lines = []; var cur = '';
+    for (var i = 0; i < title.length; i++) { cur += title[i]; if (g.measureText(cur).width > 640) { lines.push(cur.slice(0, -1)); cur = title[i]; } }
+    if (cur) lines.push(cur);
+    lines.slice(0, 2).forEach(function (l, j) { g.fillText(l, 40, 112 + j * 42); });
+    g.font = '18px sans-serif'; g.fillStyle = '#cfe3f5';
+    var raw = String(p.content || '').replace(/\s+/g, ' ');
+    g.fillText(raw.slice(0, 46), 40, 222);
+    if (raw.length > 46) g.fillText(raw.slice(46, 92) + (raw.length > 92 ? '…' : ''), 40, 250);
+    g.fillStyle = '#8ab'; g.font = '16px sans-serif';
+    g.fillText('作者：' + ((p.author && (p.author.name || ('用户 #' + p.author.serial))) || '') + ' · ' + new Date(p.created_at || Date.now()).toLocaleDateString(), 40, 300);
+    g.fillText('♥ ' + (p.likes || 0) + ' · ' + (p.views || 0) + ' 浏览', 40, 330);
+    g.fillStyle = '#7fd3ff'; g.font = '14px monospace'; g.fillText(link.slice(0, 80), 40, 390);
+    var url = '';
+    try { url = cv.toDataURL('image/png'); } catch (e) {}
+    var html = '<div id="forum-share-mask" style="position:fixed;inset:0;background:rgba(0,0,0,.7);z-index:9999;display:flex;align-items:center;justify-content:center">' +
+      '<div style="background:#111a24;color:#e8f1ff;border-radius:12px;padding:12px;max-width:94vw;max-height:90vh;overflow:auto">' +
+      '<b>分享卡片</b>' + (url ? '<img src="' + url + '" style="width:100%;max-width:560px;border-radius:8px;display:block;margin:8px 0">' : '') +
+      '<div style="display:flex;gap:8px"><button class="btn primary" type="button" id="forum-share-copy">复制链接</button><button class="btn ghost" type="button" id="forum-share-close">关闭</button></div>' +
+      '</div></div>';
+    document.body.insertAdjacentHTML('beforeend', html);
+    document.getElementById('forum-share-close').addEventListener('click', function () { var m = document.getElementById('forum-share-mask'); if (m) m.remove(); });
+    document.getElementById('forum-share-copy').addEventListener('click', function () {
+      try {
+        if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(link);
+        else { var ta = document.createElement('textarea'); ta.value = link; document.body.appendChild(ta); ta.select(); document.execCommand('copy'); ta.remove(); }
+        setMsg('链接已复制');
+      } catch (e) {}
+    });
+  }
   function renderList() {
     var body = $('#forum-body');
     if (!body) return;
     if (!state.items.length) {
-      body.innerHTML = '<div class="forum-empty"><p class="hint">这个分类还没有帖子。</p><button class="btn primary" type="button" data-fact="compose">＋ 发第一条</button></div>';
+      body.innerHTML = '<div class="forum-empty"><p class="hint">' + (state.q ? '没有搜到「' + esc(state.q) + '」相关的帖子。' : '这个分类还没有帖子。') + '</p><button class="btn primary" type="button" data-fact="compose">＋ 发第一条</button></div>';
     } else {
       body.innerHTML = '<div class="forum-list">' + state.items.map(cardHTML).join('') + '</div>' +
         (state.items.length < state.total ? '<button class="btn more" type="button" data-fact="more">加载更多（' + state.items.length + '/' + state.total + '）</button>' : '');
@@ -278,9 +360,10 @@
   async function loadList(reset) {
     var seq = ++listSeq;
     var tab = state.tab;
+    var listKey = tab + '|' + (state.q || '');
     if (reset) {
       state.page = 1; state.view = 'list'; state.report = null; state.replyTo = null;
-      var c = cache.lists[tab];
+      var c = cache.lists[listKey];
       if (c) { state.items = c.items.slice(); state.total = c.total; }
       else state.items = [];
       renderTop();
@@ -292,11 +375,11 @@
     }
     state.loading = true;
     try {
-      var d = await api('/api/forum/posts?category=' + encodeURIComponent(tab) + '&page=' + state.page + '&limit=20');
+      var d = await api('/api/forum/posts?category=' + encodeURIComponent(tab) + '&page=' + state.page + '&limit=20' + (state.q ? '&q=' + encodeURIComponent(state.q) : ''));
       if (seq !== listSeq || state.view !== 'list' || state.tab !== tab) return;
       state.total = d.total || 0;
       state.items = reset ? d.items : state.items.concat(d.items);
-      cache.lists[tab] = { items: state.items.slice(), total: state.total, at: Date.now() };
+      cache.lists[listKey] = { items: state.items.slice(), total: state.total, at: Date.now() };
       renderList();
     } catch (e) {
       setMsg('读取帖子失败：' + e.message, true);
@@ -331,10 +414,14 @@
     h += '<article class="forum-post">';
     h += '<div class="forum-post-head"><span class="forum-cat">' + esc(CATNAME[p.category] || p.category) + '</span>' + (p.pinned ? '<span class="forum-pin">置顶</span>' : '') + (p.locked ? '<span class="forum-pin">已锁</span>' : '') + (p.status !== 'published' ? '<span class="forum-pin">' + esc(p.status) + '</span>' : '') + '</div>';
     h += '<h3 class="forum-post-title">' + esc(p.title) + '</h3>';
-    h += '<div class="forum-card-meta">' + avatarHTML(p.author) + '<span class="forum-author">' + esc(authorName(p.author)) + roleBadge(p.author) + '</span><span class="forum-meta-dot">·</span><span>' + timeAgo(p.created_at) + '</span><span class="forum-meta-dot">·</span><span>' + (p.views || 0) + ' 浏览</span></div>';
+    h += '<div class="forum-card-meta">' + avatarHTML(p.author) + '<span class="forum-author">' + esc(authorName(p.author)) + roleBadge(p.author) + '</span><span class="forum-meta-dot">·</span><span>' + timeAgo(p.created_at) + '</span><span class="forum-meta-dot">·</span><span>' + (p.views || 0) + ' 浏览</span>' + (p.edited ? '<span class="forum-meta-dot">·</span><span>已编辑</span>' : '') + '</div>';
     h += '<div class="forum-text">' + contentHTML(p.content) + '</div>' + mediaHTML(p.media);
     h += '<div class="forum-actions">';
     h += '<button class="btn ghost forum-like-btn" type="button" data-flike="' + p.id + '">' + (p.liked ? '♥ 已赞' : '♡ 点赞') + ' ' + (p.likes || 0) + '</button>';
+    h += '<button class="btn ghost" type="button" data-ffav="' + p.id + '">' + (p.fav ? '★ 已收藏' : '☆ 收藏') + '</button>';
+    h += '<button class="btn ghost" type="button" data-ffollow="' + p.id + '">' + (p.follow ? '🔔 已关注' : '🔔 关注') + '</button>';
+    h += '<button class="btn ghost" type="button" data-fshare="' + p.id + '">分享卡片</button>';
+    if (mine) h += '<button class="btn ghost" type="button" data-fedit="' + p.id + '">编辑</button>';
     if (state.loggedIn && !mine) h += '<button class="btn ghost" type="button" data-freport="post:' + p.id + '">举报</button>';
     if (mine || mod) h += '<button class="btn ghost" type="button" data-fdel="post:' + p.id + '">删除</button>';
     if (mod) {
@@ -695,13 +782,15 @@
     body.innerHTML = '<div class="forum-compose-box">' +
       '<label class="field"><span>分类</span><select id="forum-compose-cat">' + opts + '</select></label>' +
       '<label class="field"><span>标题（最多 80 字）</span><input id="forum-compose-title" type="text" maxlength="80" placeholder="标题"></label>' +
+      '<div id="forum-drafts" class="hint"></div>' +
       '<label class="field"><span>内容（支持换行，最多 5000 字）</span><textarea id="forum-compose-text" maxlength="5000" placeholder="写点什么…"></textarea></label>' +
       '<div class="forum-file-row"><label class="forum-pick"><input type="file" id="forum-compose-files" accept="image/*,video/*" multiple><span>＋ 图片 / 视频</span></label><span class="hint">图片≤5MB · 视频≤15MB · 最多 1 个视频 · 图片/视频不机审；纯文字带链接/联系方式会转审核</span></div>' +
       '<div id="forum-compose-preview" class="forum-preview"></div>' +
-      '<div class="forum-actions"><button class="btn primary" type="button" data-fact="submit-post">发布</button><button class="btn ghost" type="button" data-fact="back">取消</button></div>' +
+      '<div class="forum-actions"><button class="btn primary" type="button" data-fact="submit-post">发布</button><button class="btn ghost" type="button" data-fact="save-draft">存草稿</button><button class="btn ghost" type="button" data-fact="back">取消</button></div>' +
       '<p class="hint">被禁言时只能在「申诉」区发帖；申诉帖需要管理员通过。</p></div>';
     state.files = [];
     renderPreviews('#forum-compose-preview');
+    renderDrafts();
   }
 
   /* ---------- 审核后台 ---------- */
@@ -853,6 +942,35 @@
       }
       var act = t.getAttribute('data-fact');
       if (act === 'compose') { state.files = []; state.composeCat = 'chat'; setMsg(''); renderCompose(); return; }
+      if (act === 'search') { state.q = String((($('#forum-search-q') || {}).value) || '').trim(); state.view = 'list'; state.page = 1; setMsg(''); loadList(true); return; }
+      if (act === 'clearsearch') { state.q = ''; loadList(true); return; }
+      if (act === 'save-draft') {
+        var dcat = ($('#forum-compose-cat') || {}).value || 'chat';
+        var dttl = ($('#forum-compose-title') || {}).value || '';
+        var dcnt = ($('#forum-compose-text') || {}).value || '';
+        if (!dttl.trim() && !dcnt.trim()) { setMsg('草稿是空的', true); return; }
+        var dl = draftList();
+        dl.unshift({ id: Date.now(), cat: dcat, title: dttl.trim().slice(0, 80), content: dcnt.slice(0, 5000), at: Date.now() });
+        if (dl.length > 20) dl.length = 20;
+        draftSave(dl); renderDrafts(); setMsg('草稿已保存');
+        return;
+      }
+      if (act === 'draft-load') {
+        var did = Number(t.getAttribute('data-draft-id') || 0);
+        var drow = null; var dls = draftList(); for (var di = 0; di < dls.length; di++) if (dls[di].id === did) { drow = dls[di]; break; }
+        if (!drow) return;
+        var ci = $('#forum-compose-cat'); if (ci) ci.value = drow.cat || 'chat';
+        var ti = $('#forum-compose-title'); if (ti) ti.value = drow.title || '';
+        var tx = $('#forum-compose-text'); if (tx) tx.value = drow.content || '';
+        setMsg('已载入草稿：' + (drow.title || '(无标题)'));
+        return;
+      }
+      if (act === 'draft-del') {
+        var dd = Number(t.getAttribute('data-draft-id') || 0);
+        draftSave(draftList().filter(function (x) { return x.id !== dd; }));
+        renderDrafts();
+        return;
+      }
       if (act === 'friends') {
         state.view = 'friends'; state.report = null; state.replyTo = null; setMsg('');
         renderTop();
@@ -917,6 +1035,7 @@
           setMsg('发布中…');
           var d = await api('/api/forum/post', 'POST', { category: cat, title: title, content: content, media: media });
           state.files = [];
+          try { draftSave(draftList().filter(function (x) { return String(x.content || '').trim() !== String(content || '').trim(); })); } catch (e) {}
           setMsg(d.message || '已发布');
           clearForumCache();
           cache.details = {};
@@ -983,6 +1102,18 @@
         return;
       }
       if (t.hasAttribute('data-fopen')) { openDetail(Number(t.getAttribute('data-fopen'))); return; }
+      if (t.hasAttribute('data-ffav')) {
+        if (!state.loggedIn) { setMsg('请先登录后再收藏', true); return; }
+        try { var fr = await api('/api/forum/fav', 'POST', { postId: Number(t.getAttribute('data-ffav')) }); if (state.post) state.post.fav = !!fr.fav; setMsg(fr.message || ''); renderDetail(); } catch (ex) { setMsg(ex.message, true); }
+        return;
+      }
+      if (t.hasAttribute('data-ffollow')) {
+        if (!state.loggedIn) { setMsg('请先登录后再关注', true); return; }
+        try { var fo = await api('/api/forum/follow', 'POST', { postId: Number(t.getAttribute('data-ffollow')) }); if (state.post) state.post.follow = !!fo.follow; setMsg(fo.message || ''); renderDetail(); } catch (ex) { setMsg(ex.message, true); }
+        return;
+      }
+      if (t.hasAttribute('data-fshare')) { openShareCard(); return; }
+      if (t.hasAttribute('data-fedit')) { openEditPost(); return; }
       if (t.hasAttribute('data-flike')) {
         if (!state.loggedIn) { setMsg('请先登录后再点赞', true); return; }
         try {
