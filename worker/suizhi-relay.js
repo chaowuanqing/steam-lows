@@ -2734,10 +2734,26 @@ async function handleProfile(request, env, p) {
 
 // ================= Galgame 评分/通关感想（公开，所有人可见） =================
 async function handleGal(request, env, p) {
-  if (p !== '/api/gal/reviews' && p !== '/api/gal/review-like') return null;
+  if (p !== '/api/gal/reviews' && p !== '/api/gal/review-like' && p !== '/api/gal/review-reply') return null;
   if (!env.DB) return authJson({ error: '数据库还没绑定' }, 503);
   const method = request.method.toUpperCase();
   try {
+    if (p === '/api/gal/review-reply' && method === 'POST') {
+      const me = await authUser(request, env);
+      if (!me) return authJson({ error: '请先登录' }, 401);
+      const b = await readJsonBody(request) || {};
+      const rid = parseInt(b.reviewId || 0, 10) || 0;
+      const content = String(b.content || '').trim().slice(0, 300);
+      if (!rid || !content) return authJson({ error: '缺少评价 id 或内容' }, 400);
+      const rv = await env.DB.prepare('SELECT id FROM gal_reviews WHERE id=?').bind(rid).first();
+      if (!rv) return authJson({ error: '评价不存在' }, 404);
+      const mod = await forumModerate(env, content);
+      if (mod.block) return authJson({ error: mod.block }, 400);
+      const now = Date.now();
+      const r = await env.DB.prepare('INSERT INTO gal_review_replies (review_id,user_id,content,created_at) VALUES (?,?,?,?)').bind(rid, me.id, content, now).run();
+      return authJson({ ok: true, reply: { id: (r.meta && r.meta.last_row_id) || 0, serial: me.id, name: me.name || ('用户 #' + me.id), content, at: now } });
+    }
+
     if (p === '/api/gal/review-like' && method === 'POST') {
       const me = await authUser(request, env);
       if (!me) return authJson({ error: '请先登录' }, 401);
@@ -2784,6 +2800,7 @@ async function handleGal(request, env, p) {
       const ids = items.map((x) => x.id);
       const likeBy = {};
       const myLiked = {};
+      const repBy = {};
       if (ids.length) {
         const ph = ids.map(() => '?').join(',');
         const lk = await env.DB.prepare('SELECT review_id, COUNT(*) AS n FROM gal_review_likes WHERE review_id IN (' + ph + ') GROUP BY review_id').bind(...ids).all();
@@ -2798,6 +2815,14 @@ async function handleGal(request, env, p) {
         x.liked = !!myLiked[x.id];
         x.mine = !!(me && !x.anonymous && x.serial === me.id);
       }
+      if (ids.length) {
+        const ph2 = ids.map(() => '?').join(',');
+        const rp = await env.DB.prepare('SELECT p.id,p.review_id,p.user_id,p.content,p.created_at,u.name FROM gal_review_replies p JOIN users u ON u.id=p.user_id WHERE p.review_id IN (' + ph2 + ') ORDER BY p.id ASC LIMIT 500').bind(...ids).all();
+        for (const x of (rp.results || [])) {
+          (repBy[x.review_id] || (repBy[x.review_id] = [])).push({ id: x.id, serial: x.user_id, name: x.name || ('用户 #' + x.user_id), content: x.content || '', at: x.created_at });
+        }
+      }
+      for (const x of items) x.replies = repBy[x.id] || [];
       if (me) {
         const r = await env.DB.prepare('SELECT rating,note,anon,updated_at FROM gal_reviews WHERE user_id=? AND vn_id=?').bind(me.id, vnId).first();
         if (r) mine = { rating: Number(r.rating || 0), note: r.note || '', anon: !!Number(r.anon || 0), at: r.updated_at };
