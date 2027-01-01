@@ -582,7 +582,7 @@
   async function openGroup(groupId) {
     groupId = Number(groupId) || 0;
     if (!groupId) return;
-    state.chat = { group: true, id: groupId, name: '', members: [], messages: [], after: 0, files: [] };
+    state.chat = { group: true, id: groupId, name: '', members: [], messages: [], after: 0, files: [], firstUnread: 0, quote: null };
     state.stickersOpen = false;
     setMsg('');
     var box = $('#fr-body');
@@ -591,6 +591,7 @@
       var d = await api('/api/groups/messages?groupId=' + groupId + '&_=' + Date.now(), 'GET');
       if (!state.chat || !state.chat.group || state.chat.id !== groupId) return;
       state.chat.name = (d.group && d.group.name) || '群聊';
+      state.chat.firstUnread = d.firstUnread || 0;
       state.chat.owner = !!(d.group && d.group.owner);
       state.chat.notice = (d.group && d.group.notice) || '';
       state.chat.openJoin = !!(d.group && d.group.openJoin);
