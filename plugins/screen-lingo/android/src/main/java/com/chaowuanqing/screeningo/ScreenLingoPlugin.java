@@ -2913,6 +2913,7 @@ public class ScreenLingoPlugin extends Plugin {
     @PluginMethod
     public void krImportFolderPath(PluginCall call) {
         String path = call.getString("path", "");
+        final String entry0 = call.getString("entry", "");
         if (path == null || path.isEmpty()) { call.reject("没有文件夹路径"); return; }
         new Thread(() -> {
             try {
@@ -2920,59 +2921,107 @@ public class ScreenLingoPlugin extends Plugin {
                 if (!dir.isDirectory()) throw new Exception("不是文件夹：" + path);
                 if (!dir.canRead()) throw new Exception("没有权限读取这个文件夹（请先授予「所有文件访问」权限）");
                 krNotify("check", 0, "正在检查游戏文件夹…");
-                java.io.File xp3 = krFindXp3(dir, 0);
-                java.io.File gameDir = dir;
-                String engine = "";
-                if (xp3 != null) engine = "kr";
-                else if (krHasOnsScript(dir)) engine = "ons";
-                if (engine.isEmpty()) {
-                    java.io.File found = null;
-                    int gameDirs = 0;
-                    java.io.File[] kids = dir.listFiles();
-                    if (kids != null) {
-                        for (java.io.File c : kids) {
-                            if (c == null || !c.isDirectory()) continue;
-                            if (krFindXp3(c, 0) != null || krHasOnsScript(c)) { found = c; gameDirs++; }
-                        }
+
+                // 手动指定启动文件（自动识别不出来时由用户选）
+                if (entry0 != null && !entry0.trim().isEmpty()) {
+                    java.io.File ef = new java.io.File(entry0.trim());
+                    if (!ef.isFile()) throw new Exception("启动文件不存在：" + entry0);
+                    String el = ef.getName().toLowerCase(java.util.Locale.ROOT);
+                    if (el.endsWith(".xp3")) {
+                        java.io.File gdir = ef.getParentFile();
+                        String name = krDisplayNameOf(gdir);
+                        String id = "p_" + Integer.toHexString(gdir.getAbsolutePath().hashCode());
+                        krStorePut(id, name, gdir, ef, "kr");
+                        JSObject ret = new JSObject();
+                        ret.put("ok", true); ret.put("id", id); ret.put("name", name);
+                        ret.put("path", gdir.getAbsolutePath()); ret.put("xp3", ef.getAbsolutePath());
+                        ret.put("engine", "kr"); ret.put("count", 1); ret.put("message", "已导入：" + name);
+                        krResolveUi(call, ret); return;
                     }
-                    if (found == null) {
-                        java.io.File wx = winFindExe(dir, 3);
-                        if (wx != null) {
-                            String wname = wx.getName().toLowerCase(java.util.Locale.ROOT).endsWith(".exe")
-                                    ? wx.getName().substring(0, wx.getName().length() - 4) : wx.getName();
-                            String wid = "w_" + Integer.toHexString(wx.getAbsolutePath().hashCode());
-                            winStorePut(wid, wname, wx);
-                            JSObject wr = new JSObject();
-                            wr.put("ok", true);
-                            wr.put("id", wid);
-                            wr.put("name", wname);
-                            wr.put("path", wx.getAbsolutePath());
-                            wr.put("engine", "win");
-                            krResolveUi(call, wr);
-                            return;
-                        }
-                        throw new Exception("没找到 KR 的 data.xp3、ONS 的 nscript.dat / 0.txt，也没找到 Windows 的 exe");
+                    if (el.endsWith(".exe") || el.endsWith(".bat")) {
+                        String wname = el.endsWith(".exe") ? ef.getName().substring(0, ef.getName().length() - 4) : ef.getName();
+                        String wid = "w_" + Integer.toHexString(ef.getAbsolutePath().hashCode());
+                        winStorePut(wid, wname, ef);
+                        JSObject wr = new JSObject();
+                        wr.put("ok", true); wr.put("id", wid); wr.put("name", wname);
+                        wr.put("path", ef.getAbsolutePath()); wr.put("engine", "win"); wr.put("count", 1);
+                        wr.put("message", "已导入：" + wname);
+                        krResolveUi(call, wr); return;
                     }
-                    if (gameDirs > 1) throw new Exception("这里有多个游戏，请进入其中一款的文件夹再选");
-                    gameDir = found;
-                    xp3 = krFindXp3(gameDir, 0);
-                    engine = xp3 != null ? "kr" : "ons";
+                    java.io.File gdir = ef.getParentFile();
+                    String name = krDisplayNameOf(gdir);
+                    String id = "p_" + Integer.toHexString(gdir.getAbsolutePath().hashCode());
+                    krStorePut(id, name, gdir, null, "ons");
+                    JSObject ret = new JSObject();
+                    ret.put("ok", true); ret.put("id", id); ret.put("name", name);
+                    ret.put("path", gdir.getAbsolutePath()); ret.put("xp3", "");
+                    ret.put("engine", "ons"); ret.put("count", 1); ret.put("message", "已导入：" + name);
+                    krResolveUi(call, ret); return;
                 }
-                String name = krDisplayNameOf(gameDir);
-                String id = "p_" + Integer.toHexString((gameDir.getAbsolutePath()).hashCode());
-                krStorePut(id, name, gameDir, xp3, engine);
-                JSObject ret = new JSObject();
-                ret.put("ok", true);
-                ret.put("id", id);
-                ret.put("name", name);
-                ret.put("path", gameDir.getAbsolutePath());
-                ret.put("xp3", xp3 == null ? "" : xp3.getAbsolutePath());
-                ret.put("engine", engine);
-                krResolveUi(call, ret);
+
+                // 自动识别：可能一层套一层，或者一个文件夹里装了很多个游戏
+                java.util.List<java.io.File> roots = new java.util.ArrayList<>();
+                krCollectGameDirs(dir, 0, roots);
+                int count = 0;
+                com.getcapacitor.JSArray imported = new com.getcapacitor.JSArray();
+                JSObject firstObj = null;
+                for (java.io.File gd : roots) {
+                    if (count >= 50) break;
+                    java.io.File xp = krFindXp3(gd, 0);
+                    String eng = xp != null ? "kr" : (krHasOnsScript(gd) ? "ons" : "");
+                    if (eng.isEmpty()) continue;
+                    String name = krDisplayNameOf(gd);
+                    String gid = "p_" + Integer.toHexString(gd.getAbsolutePath().hashCode());
+                    krStorePut(gid, name, gd, xp, eng);
+                    JSObject o = new JSObject();
+                    o.put("id", gid); o.put("name", name); o.put("path", gd.getAbsolutePath());
+                    o.put("engine", eng); o.put("xp3", xp == null ? "" : xp.getAbsolutePath());
+                    imported.put(o);
+                    if (firstObj == null) firstObj = o;
+                    count++;
+                }
+                if (count > 0) {
+                    JSObject ret = new JSObject();
+                    ret.put("ok", true);
+                    ret.put("count", count);
+                    ret.put("items", imported);
+                    ret.put("id", firstObj == null ? "" : firstObj.getString("id", ""));
+                    ret.put("name", firstObj == null ? "" : firstObj.getString("name", ""));
+                    ret.put("path", firstObj == null ? dir.getAbsolutePath() : firstObj.getString("path", ""));
+                    ret.put("engine", firstObj == null ? "" : firstObj.getString("engine", ""));
+                    ret.put("message", count > 1 ? ("找到 " + count + " 个游戏，已全部导入") : ("已导入：" + (firstObj == null ? "" : firstObj.getString("name", ""))));
+                    krResolveUi(call, ret);
+                    return;
+                }
+
+                java.io.File wx = winFindExe(dir, 4);
+                if (wx != null) {
+                    String wname = wx.getName().toLowerCase(java.util.Locale.ROOT).endsWith(".exe")
+                            ? wx.getName().substring(0, wx.getName().length() - 4) : wx.getName();
+                    String wid = "w_" + Integer.toHexString(wx.getAbsolutePath().hashCode());
+                    winStorePut(wid, wname, wx);
+                    JSObject wr = new JSObject();
+                    wr.put("ok", true); wr.put("id", wid); wr.put("name", wname);
+                    wr.put("path", wx.getAbsolutePath()); wr.put("engine", "win"); wr.put("count", 1);
+                    krResolveUi(call, wr);
+                    return;
+                }
+                throw new Exception("没找到 KR 的 data.xp3、ONS 的脚本或 Windows 的 exe，请手动选择启动文件");
             } catch (Throwable e) {
                 krRejectUi(call, "导入文件夹失败：" + (e.getMessage() == null ? "读取失败" : e.getMessage()));
             }
         }, "sz-kr-folder-path").start();
+    }
+
+    /** 递归找「游戏目录」：自身是游戏（顶层有 xp3 或 ONS 脚本）就不再往下钻；最多 4 层、50 个 */
+    private void krCollectGameDirs(java.io.File dir, int depth, java.util.List<java.io.File> out) {
+        if (dir == null || !dir.isDirectory() || depth > 4 || out.size() >= 50) return;
+        if (krFindXp3(dir, 0) != null || krHasOnsScript(dir)) { out.add(dir); return; }
+        java.io.File[] kids = dir.listFiles();
+        if (kids == null) return;
+        for (java.io.File c : kids) {
+            if (c != null && c.isDirectory()) krCollectGameDirs(c, depth + 1, out);
+        }
     }
 
     /** 通过真实路径直接解压压缩包（不再复制压缩包，避免空间翻倍和解压一半失败） */
