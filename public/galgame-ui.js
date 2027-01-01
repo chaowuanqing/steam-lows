@@ -2594,6 +2594,7 @@
     var item = {
       id: info.id, title: info.title, zh: info.zh, cover: info.cover, dev: old.dev || info.dev || '',
       status: status, rating: old.rating || 0, note: old.note || '',
+      progress: old.progress || 0, rounds: old.rounds || 0, hours: old.hours || 0,
       startedAt: old.startedAt || 0, finishedAt: old.finishedAt || 0,
       addedAt: old.addedAt || old.at || now,
       at: old.at || now, updatedAt: now,
@@ -2647,7 +2648,10 @@
         (it
           ? '<div class="gal-date-row"><label>开始时间 <input type="date" data-galdate="startedAt" value="' + esc(galDateValue(it.startedAt)) + '"></label>' +
             '<label>玩过时间 <input type="date" data-galdate="finishedAt" value="' + esc(galDateValue(it.finishedAt)) + '"></label>' +
-            '<span class="hint">不改就用默认（加入时自动记录）</span></div>'
+            '<span class="hint">不改就用默认（加入时自动记录）</span></div>' +
+            '<div class="gal-date-row"><label>进度 <input type="number" min="0" max="100" data-galfield="progress" value="' + esc(it.progress || 0) + '">%</label>' +
+            '<label>周目 <input type="number" min="0" max="99" data-galfield="rounds" value="' + esc(it.rounds || 0) + '"></label>' +
+            '<label>时长 <input type="number" min="0" step="0.5" data-galfield="hours" value="' + esc(it.hours || 0) + '">小时</label></div>'
           : '') +
         '<p class="hint">评分和通关感想在下面「评分与通关感想」里写，所有人可见。</p>';
       box.innerHTML = html;
@@ -2669,6 +2673,22 @@
           cur.updatedAt = Date.now();
           galListSave(all);
           setStatus('时间已保存');
+        });
+      });
+      Array.prototype.forEach.call(box.querySelectorAll('[data-galfield]'), function (inp) {
+        inp.addEventListener('change', function () {
+          var all = galListAll();
+          var id = String(vn.id);
+          var cur = all[id];
+          if (!cur) return;
+          var f = inp.getAttribute('data-galfield');
+          var v = Number(inp.value || 0) || 0;
+          if (f === 'progress') v = Math.max(0, Math.min(100, Math.round(v)));
+          if (f === 'rounds') v = Math.max(0, Math.min(99, Math.round(v)));
+          cur[f] = v;
+          cur.updatedAt = Date.now();
+          galListSave(all);
+          setStatus('已保存');
         });
       });
     }
@@ -2794,6 +2814,96 @@
   }
   var myListFilter = 'all';
   var myListSort = 'join';
+  var myListDev = '';
+  function galCsvEscape(s) { s = String(s == null ? '' : s); return /[",\n\r]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; }
+  function galListExportCsv() {
+    var all = galListAll();
+    var rows = [['id','title','zh','dev','status','rating','note','progress','rounds','hours','startedAt','finishedAt','addedAt']];
+    Object.keys(all).forEach(function (id) {
+      var it = all[id] || {};
+      rows.push([it.id || id, it.title || '', it.zh || '', it.dev || '', it.status || '', it.rating || 0, it.note || '', it.progress || 0, it.rounds || 0, it.hours || 0,
+        it.startedAt ? new Date(it.startedAt).toISOString().slice(0, 10) : '', it.finishedAt ? new Date(it.finishedAt).toISOString().slice(0, 10) : '', it.addedAt ? new Date(it.addedAt).toISOString().slice(0, 10) : '']);
+    });
+    var csv = '\ufeff' + rows.map(function (r) { return r.map(galCsvEscape).join(','); }).join('\r\n');
+    try {
+      var blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
+      var a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = 'suizhi-gal-list-' + new Date().toISOString().slice(0, 10) + '.csv';
+      document.body.appendChild(a); a.click();
+      setTimeout(function () { try { URL.revokeObjectURL(a.href); a.remove(); } catch (e) {} }, 800);
+      setStatus('已导出 CSV（' + (rows.length - 1) + ' 部）');
+    } catch (e) { setStatus('导出失败：' + (e.message || e), true); }
+  }
+  function galCsvParse(text) {
+    var rows = []; var row = []; var cur = ''; var inQ = false;
+    text = String(text || '').replace(/^\ufeff/, '');
+    for (var i = 0; i < text.length; i++) {
+      var ch = text.charAt(i);
+      if (inQ) { if (ch === '"') { if (text.charAt(i + 1) === '"') { cur += '"'; i++; } else inQ = false; } else cur += ch; }
+      else if (ch === '"') inQ = true;
+      else if (ch === ',') { row.push(cur); cur = ''; }
+      else if (ch === '\n' || ch === '\r') { if (ch === '\r' && text.charAt(i + 1) === '\n') i++; row.push(cur); cur = ''; if (row.length > 1 || row[0] !== '') rows.push(row); row = []; }
+      else cur += ch;
+    }
+    if (cur !== '' || row.length) { row.push(cur); if (row.length > 1 || row[0] !== '') rows.push(row); }
+    return rows;
+  }
+  function galListImportCsv(text) {
+    var rows = galCsvParse(text);
+    if (!rows.length) { setStatus('CSV 是空的', true); return; }
+    var head = rows[0].map(function (x) { return String(x).trim().toLowerCase(); });
+    var hasHead = head.indexOf('id') >= 0;
+    var all = galListAll(); var n = 0;
+    for (var i = hasHead ? 1 : 0; i < rows.length; i++) {
+      var r = rows[i], o = null;
+      if (hasHead) { o = {}; for (var k = 0; k < head.length; k++) o[head[k]] = r[k]; } else { o = { id: r[0], title: r[1], zh: r[2], dev: r[3], status: r[4], rating: r[5], note: r[6], progress: r[7], rounds: r[8], hours: r[9], startedAt: r[10], finishedAt: r[11], addedAt: r[12] }; }
+      var id = String(o.id || '').trim(); if (!id) continue;
+      var old = all[id] || {};
+      var st = ['want', 'playing', 'done'].indexOf(String(o.status || '').trim()) >= 0 ? String(o.status).trim() : (old.status || 'want');
+      all[id] = {
+        id: id, title: o.title || old.title || '', zh: o.zh || old.zh || o.title || '', cover: old.cover || '', dev: o.dev || old.dev || '',
+        status: st, rating: Number(o.rating || 0) || 0, note: o.note || old.note || '',
+        progress: Number(o.progress || 0) || 0, rounds: Number(o.rounds || 0) || 0, hours: Number(o.hours || 0) || 0,
+        startedAt: o.startedAt ? galDateTs(String(o.startedAt).slice(0, 10)) : (old.startedAt || 0),
+        finishedAt: o.finishedAt ? galDateTs(String(o.finishedAt).slice(0, 10)) : (old.finishedAt || 0),
+        addedAt: old.addedAt || old.at || (o.addedAt ? galDateTs(String(o.addedAt).slice(0, 10)) : Date.now()),
+        at: old.at || old.addedAt || Date.now(), updatedAt: Date.now()
+      };
+      n++;
+    }
+    galListSave(all);
+    setStatus('已导入 ' + n + ' 部作品');
+    renderMyListPanel();
+  }
+  function galShowReport() {
+    var all = galListAll(); var ids = Object.keys(all);
+    var year = new Date().getFullYear();
+    var doneYear = 0, byMonth = {}, totalHours = 0, rated = 0, sumRating = 0, want = 0, playing = 0, done = 0;
+    ids.forEach(function (id) {
+      var it = all[id] || {};
+      if (it.status === 'want') want++; else if (it.status === 'playing') playing++; else if (it.status === 'done') done++;
+      if (it.status === 'done' && it.finishedAt && new Date(it.finishedAt).getFullYear() === year) { doneYear++; var m = new Date(it.finishedAt).getMonth() + 1; byMonth[m] = (byMonth[m] || 0) + 1; }
+      totalHours += Number(it.hours || 0) || 0;
+      if (Number(it.rating || 0) > 0) { rated++; sumRating += Number(it.rating); }
+    });
+    var months = '';
+    for (var m = 1; m <= 12; m++) months += '<span style="display:inline-block;width:38px;text-align:center">' + (byMonth[m] || 0) + '</span>';
+    var monLabels = '';
+    for (var m2 = 1; m2 <= 12; m2++) monLabels += '<span style="display:inline-block;width:38px;text-align:center;font-size:11px;opacity:.6">' + m2 + '月</span>';
+    var html = '<div id="gal-report-mask" style="position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:9999;display:flex;align-items:center;justify-content:center">' +
+      '<div style="background:#111a24;color:#e8f1ff;border-radius:12px;padding:14px 16px;max-width:92vw;max-height:80vh;overflow:auto;min-width:300px">' +
+      '<b>' + year + ' 年度报告</b>' +
+      '<div style="margin:8px 0">清单共 ' + ids.length + ' 部：想玩 ' + want + ' · 在玩 ' + playing + ' · 玩过 ' + done + '</div>' +
+      '<div>' + year + ' 年玩了 ' + doneYear + ' 部 · 累计记录时长 ' + totalHours + ' 小时 · 平均评分 ' + (rated ? (sumRating / rated).toFixed(1) : '—') + '</div>' +
+      '<div style="margin-top:10px;white-space:nowrap;overflow-x:auto">' + months + '</div>' +
+      '<div style="white-space:nowrap;overflow-x:auto">' + monLabels + '</div>' +
+      '<div style="margin-top:12px"><button class="btn ghost" id="gal-report-close" type="button">关闭</button></div>' +
+      '</div></div>';
+    var oldM = document.getElementById('gal-report-mask'); if (oldM) oldM.remove();
+    document.body.insertAdjacentHTML('beforeend', html);
+    document.getElementById('gal-report-close').addEventListener('click', function () { var mm = document.getElementById('gal-report-mask'); if (mm) mm.remove(); });
+  }
   function renderMyListPanel() {
     if (!brandPanel) return;
     var all = galListAll();
@@ -2812,6 +2922,7 @@
     var cnt = { want: 0, playing: 0, done: 0 };
     allIds.forEach(function (id) { var s = all[id].status; if (cnt[s] != null) cnt[s]++; });
     var ids = myListFilter === 'all' ? allIds : allIds.filter(function (id) { return all[id] && all[id].status === myListFilter; });
+    if (myListDev) ids = ids.filter(function (id) { return all[id] && String(all[id].dev || '').toLowerCase().indexOf(myListDev.toLowerCase()) >= 0; });
     var tabs = [['all', '全部', allIds.length], ['want', '想玩', cnt.want], ['playing', '在玩', cnt.playing], ['done', '玩过', cnt.done]].map(function (x) {
       return '<button class="btn ' + (myListFilter === x[0] ? 'primary' : 'ghost') + '" type="button" data-mylist-filter="' + x[0] + '">' + x[1] + ' ' + x[2] + '</button>';
     }).join(' ');
@@ -2819,6 +2930,10 @@
       '<button class="btn ' + (myListSort === 'join' ? 'primary' : 'ghost') + '" type="button" data-mylist-sort="join">加入顺序（序号）</button>' +
       '<button class="btn ' + (myListSort === 'brand' ? 'primary' : 'ghost') + '" type="button" data-mylist-sort="brand">按会社</button></div>';
     var html = '<div class="gal-brand-group"><b>我的清单 <small class="hint">' + allIds.length + ' 部（想玩 ' + cnt.want + ' · 在玩 ' + cnt.playing + ' · 玩过 ' + cnt.done + '）</small></b>' +
+      '<div class="gal-mylist-tabs"><button class="btn ghost" type="button" data-mylist-export="1">导出 CSV</button>' +
+      '<button class="btn ghost" type="button" data-mylist-import="1">导入 CSV</button>' +
+      '<button class="btn ghost" type="button" data-mylist-report="1">年度报告</button>' +
+      '<input type="search" data-mylist-dev="1" placeholder="按会社筛选" value="' + esc(myListDev) + '" style="max-width:120px"></div>' +
       '<div class="gal-mylist-tabs">' + tabs + '</div>' + sortBar;
     if (!ids.length) {
       html += '<p class="hint">这个分类下还没有作品。</p>';
@@ -2832,6 +2947,9 @@
         if (it.dev) meta.push(it.dev);
         if (label) meta.push(label);
         if (it.status === 'done' && it.finishedAt) meta.push(galFmtDay(it.finishedAt) + ' 玩过');
+        if (Number(it.progress || 0) > 0) meta.push('进度 ' + it.progress + '%');
+        if (Number(it.rounds || 0) > 0) meta.push(it.rounds + ' 周目');
+        if (Number(it.hours || 0) > 0) meta.push('时长 ' + it.hours + 'h');
         html += '<button class="gal-mylist-item" type="button" data-mylist-id="' + esc(id) + '">' +
           '<span class="gal-mylist-seq">#' + (idx + 1) + '</span>' +
           (cover ? '<img decoding="async" loading="lazy" src="' + cover + '" alt="">' : '<span class="gal-mylist-noimg">?</span>') +
@@ -2844,6 +2962,23 @@
     }
     html += '</div>';
     brandPanel.innerHTML = html;
+    Array.prototype.forEach.call(brandPanel.querySelectorAll('[data-mylist-export]'), function (b) { b.addEventListener('click', galListExportCsv); });
+    Array.prototype.forEach.call(brandPanel.querySelectorAll('[data-mylist-report]'), function (b) { b.addEventListener('click', galShowReport); });
+    Array.prototype.forEach.call(brandPanel.querySelectorAll('[data-mylist-import]'), function (b) {
+      b.addEventListener('click', function () {
+        var inp = document.createElement('input'); inp.type = 'file'; inp.accept = '.csv,text/csv,text/plain';
+        inp.addEventListener('change', function () {
+          var f = inp.files && inp.files[0]; if (!f) return;
+          var fr = new FileReader();
+          fr.onload = function () { try { galListImportCsv(String(fr.result || '')); } catch (e) { setStatus('导入失败：' + (e.message || e), true); } };
+          fr.onerror = function () { setStatus('读文件失败', true); };
+          fr.readAsText(f, 'utf-8');
+        });
+        inp.click();
+      });
+    });
+    var devInp = brandPanel.querySelector ? brandPanel.querySelector('[data-mylist-dev]') : null;
+    if (devInp) devInp.addEventListener('change', function () { myListDev = String(devInp.value || '').trim(); renderMyListPanel(); });
     Array.prototype.forEach.call(brandPanel.querySelectorAll('[data-mylist-sort]'), function (b) {
       b.addEventListener('click', function () {
         myListSort = b.getAttribute('data-mylist-sort') || 'join';
