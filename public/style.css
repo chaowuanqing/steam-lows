@@ -2657,7 +2657,8 @@ body.forum-viewer-open { overflow: hidden; }
 .fr-add-row { display: flex; gap: 8px; margin: 8px 0; }
 .fr-add-row input { flex: 1 1 auto; min-width: 0; height: 36px; background: var(--input-bg); border: 1px solid var(--line); border-radius: 9px; color: var(--text); padding: 0 10px; font-size: 13px; font-family: inherit; }
 .fr-tabs { display: flex; gap: 6px; flex-wrap: wrap; margin: 8px 0; }
-.fr-tabs .btn { padding: 4px 11px; font-size: 12px; }
+.fr-tabs .btn { padding: 4px 11px; font-size: 12px; position: relative; }
+.fr-tabs .fr-tab-dot { position: static; display: inline-block; margin-left: 4px; vertical-align: middle; }
 .fr-item { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg-soft); margin-bottom: 6px; }
 .fr-item img, .fr-item .fr-ava { width: 36px; height: 36px; border-radius: 50%; object-fit: cover; flex: none; background: var(--card-2); display: inline-flex; align-items: center; justify-content: center; font-size: 14px; color: var(--muted); border: 1px solid var(--line); }
 .fr-item-main { flex: 1 1 auto; min-width: 0; }

@@ -2249,6 +2249,8 @@ public class ScreenLingoPlugin extends Plugin {
         } catch (Throwable e) { return false; }
     }
 
+    private static volatile boolean winSetupCancelled = false;
+
     // Winlator 运行时源码在 app 模块（namespace com.winlator），插件模块用反射调用
     private void winNotify(String stage, String text) {
         try {
@@ -2259,11 +2261,22 @@ public class ScreenLingoPlugin extends Plugin {
         } catch (Throwable ignored) {}
     }
 
+    @PluginMethod
+    public void winCancelSetup(PluginCall call) {
+        winSetupCancelled = true;
+        try {
+            JSObject ret = new JSObject();
+            ret.put("ok", true);
+            call.resolve(ret);
+        } catch (Throwable ignored) {}
+    }
+
     private void winInstallRootfs() throws Exception {
+        java.io.File rootDir = null;
         try {
             Class<?> rfsCls = Class.forName("com.winlator.xenvironment.RootFS");
             Object rfs = rfsCls.getMethod("find", Context.class).invoke(null, getContext());
-            java.io.File rootDir = (java.io.File) rfsCls.getMethod("getRootDir").invoke(rfs);
+            rootDir = (java.io.File) rfsCls.getMethod("getRootDir").invoke(rfs);
             Class<?> tc = Class.forName("com.winlator.core.TarCompressorUtils");
             Class<?> typeCls = Class.forName("com.winlator.core.TarCompressorUtils$Type");
             Object zstd = null;
@@ -2271,8 +2284,29 @@ public class ScreenLingoPlugin extends Plugin {
                 if ("ZSTD".equals(String.valueOf(v))) { zstd = v; break; }
             }
             if (zstd == null) throw new Exception("找不到 ZSTD 类型");
-            java.lang.reflect.Method extract = tc.getMethod("extract", typeCls, Context.class, String.class, java.io.File.class);
-            boolean ok = Boolean.TRUE.equals(extract.invoke(null, zstd, getContext(), "rootfs.tzst", rootDir));
+            final Class<?> listenerCls = Class.forName("com.winlator.core.TarCompressorUtils$OnExtractFileListener");
+            final long[] doneBytes = new long[]{0};
+            final long[] lastEmit = new long[]{0};
+            Object listener = java.lang.reflect.Proxy.newProxyInstance(
+                    listenerCls.getClassLoader(), new Class[]{listenerCls},
+                    (proxy, method, args) -> {
+                        if ("onExtractFile".equals(method.getName()) && args != null && args.length >= 2) {
+                            if (winSetupCancelled) throw new RuntimeException("SETUP_CANCELLED");
+                            long sz = args[1] instanceof Number ? ((Number) args[1]).longValue() : 0L;
+                            doneBytes[0] += Math.max(0L, sz);
+                            long now = System.currentTimeMillis();
+                            if (now - lastEmit[0] > 500) {
+                                lastEmit[0] = now;
+                                String cur = args[0] instanceof java.io.File ? ((java.io.File) args[0]).getName() : "";
+                                winNotify("install", "正在解压 Windows 运行环境… 已解压 " + (doneBytes[0] / 1048576L) + "MB" + (cur.isEmpty() ? "" : " · " + cur) + "（可点取消）");
+                            }
+                            return args[0];
+                        }
+                        return null;
+                    });
+            java.lang.reflect.Method extract = tc.getMethod("extract", typeCls, Context.class, String.class, java.io.File.class, listenerCls);
+            boolean ok = Boolean.TRUE.equals(extract.invoke(null, zstd, getContext(), "rootfs.tzst", rootDir, listener));
+            if (winSetupCancelled) throw new Exception("已取消初始化 Windows 运行环境");
             if (!ok) throw new Exception("rootfs 解压失败（可能空间不足）");
             Class<?> ri = Class.forName("com.winlator.xenvironment.RootFSInstaller");
             Object ver = ri.getField("LATEST_VERSION").get(null);
@@ -2280,6 +2314,10 @@ public class ScreenLingoPlugin extends Plugin {
             rfsCls.getMethod("createRFSVersionFile", int.class).invoke(rfs, version);
         } catch (Throwable e) {
             Throwable c = e.getCause() == null ? e : e.getCause();
+            if (winSetupCancelled || "SETUP_CANCELLED".equals(c.getMessage()) || (c.getMessage() != null && c.getMessage().contains("SETUP_CANCELLED"))) {
+                if (rootDir != null) { try { krDelete(rootDir); } catch (Throwable ignored) {} }
+                throw new Exception("已取消初始化 Windows 运行环境");
+            }
             throw new Exception("初始化 Windows 运行环境失败：" + (c.getMessage() == null ? "未知错误" : c.getMessage()));
         }
     }
@@ -2303,15 +2341,18 @@ public class ScreenLingoPlugin extends Plugin {
     }
 
     private int winEnsureRuntime() throws Exception {
+        winSetupCancelled = false;
         if (!winRuntimeValid()) {
             winNotify("install", "首次初始化 Windows 运行环境，正在解压 rootfs，可能需要几分钟…");
             winInstallRootfs();
         }
+        if (winSetupCancelled) throw new Exception("已取消初始化 Windows 运行环境");
         int cid = winFirstContainerId();
         if (cid < 0) {
             winNotify("container", "正在创建 Windows 默认容器…");
             cid = winCreateDefaultContainer();
         }
+        if (winSetupCancelled) throw new Exception("已取消初始化 Windows 运行环境");
         if (!winRuntimeValid() || cid < 0) throw new Exception("Windows 运行环境初始化不完整");
         return cid;
     }
@@ -2454,7 +2495,13 @@ public class ScreenLingoPlugin extends Plugin {
                 if (id.isEmpty() || p.isEmpty()) continue;
                 java.io.File d = new java.io.File(p);
                 String engine = g.optString("engine", "");
-                java.io.File xp3 = krFindXp3(d, 4);
+                java.io.File xp3 = null;
+                String storedXp3 = g.optString("xp3", "");
+                if (!storedXp3.isEmpty()) {
+                    java.io.File sx = new java.io.File(storedXp3);
+                    if (sx.isFile()) xp3 = sx;
+                }
+                if (xp3 == null) xp3 = krFindXp3(d, 4);
                 java.io.File onsDir = krFindOnsDir(d, 4);
                 if (engine.isEmpty()) engine = xp3 != null ? "kr" : (onsDir != null ? "ons" : "kr");
                 if ("ons".equals(engine)) {
@@ -2615,9 +2662,18 @@ public class ScreenLingoPlugin extends Plugin {
         if (id == null || id.isEmpty()) { call.reject("缺少游戏 id"); return; }
         try {
             java.io.File dir = krDirForId(id);
+            org.json.JSONObject ent0 = krStoreEntry(id);
+            String storedEngine = ent0 == null ? "" : ent0.optString("engine", "");
+            String storedXp3 = ent0 == null ? "" : ent0.optString("xp3", "");
             java.io.File gameDir = krFindOnsDir(dir, 3);
-            java.io.File xp3 = krFindXp3(dir, 4);
-            if (gameDir != null && xp3 == null) {
+            java.io.File xp3 = null;
+            if (!storedXp3.isEmpty()) {
+                java.io.File sx = new java.io.File(storedXp3);
+                if (sx.isFile()) xp3 = sx;
+            }
+            if (xp3 == null) xp3 = krFindXp3(dir, 6);
+            boolean wantOns = "ons".equals(storedEngine) || (!"kr".equals(storedEngine) && gameDir != null && xp3 == null);
+            if (wantOns && gameDir != null) {
                 if (!krOnsAvailable()) { call.reject("当前安装包不含 ONS 引擎"); return; }
                 java.util.ArrayList<String> args = new java.util.ArrayList<>();
                 args.add("--root"); args.add(gameDir.getAbsolutePath());
@@ -2664,6 +2720,70 @@ public class ScreenLingoPlugin extends Plugin {
             call.resolve(ret);
         } catch (Throwable e) {
             call.reject("启动失败：" + (e.getMessage() == null ? "引擎启动失败" : e.getMessage()));
+        }
+    }
+
+    // 已识别的游戏手动更换启动文件（.xp3 / ONS 脚本 / .exe），按文件类型切换引擎
+    @PluginMethod
+    public void krSetEntry(PluginCall call) {
+        String id = call.getString("id", "");
+        String path = call.getString("path", "");
+        if (id == null || id.isEmpty() || path == null || path.isEmpty()) { call.reject("缺少游戏 id 或启动文件路径"); return; }
+        try {
+            java.io.File f = new java.io.File(path);
+            if (!f.isFile()) throw new Exception("启动文件不存在：" + path);
+            String name = krNameForId(id);
+            if (name == null || name.isEmpty()) {
+                String nm = f.getName();
+                int dot = nm.lastIndexOf('.');
+                name = dot > 0 ? nm.substring(0, dot) : nm;
+            }
+            String ext = f.getName().toLowerCase(java.util.Locale.ROOT);
+            // 先从两个列表移除旧记录
+            org.json.JSONArray krArr = krLoadStore();
+            org.json.JSONArray krOut = new org.json.JSONArray();
+            for (int i = 0; i < krArr.length(); i++) {
+                try {
+                    org.json.JSONObject o = krArr.optJSONObject(i);
+                    if (o != null && !id.equals(o.optString("id", ""))) krOut.put(o);
+                } catch (Throwable ignored) {}
+            }
+            krSaveStore(krOut);
+            org.json.JSONArray winArr = winLoad();
+            org.json.JSONArray winOut = new org.json.JSONArray();
+            for (int i = 0; i < winArr.length(); i++) {
+                try {
+                    org.json.JSONObject o = winArr.optJSONObject(i);
+                    if (o != null && !id.equals(o.optString("id", ""))) winOut.put(o);
+                } catch (Throwable ignored) {}
+            }
+            winSave(winOut);
+            JSObject ret = new JSObject();
+            ret.put("ok", true);
+            ret.put("id", id);
+            ret.put("name", name);
+            if (ext.endsWith(".exe") || ext.endsWith(".bat")) {
+                winStorePut(id, name, f);
+                ret.put("engine", "win");
+                ret.put("path", f.getAbsolutePath());
+                ret.put("xp3", "");
+            } else if (ext.endsWith(".xp3")) {
+                java.io.File gd = f.getParentFile();
+                krStorePut(id, name, gd, f, "kr");
+                ret.put("engine", "kr");
+                ret.put("path", gd.getAbsolutePath());
+                ret.put("xp3", f.getAbsolutePath());
+            } else {
+                java.io.File gd = f.getParentFile();
+                krStorePut(id, name, gd, null, "ons");
+                ret.put("engine", "ons");
+                ret.put("path", gd.getAbsolutePath());
+                ret.put("xp3", "");
+            }
+            ret.put("message", "启动文件已更换");
+            krResolveUi(call, ret);
+        } catch (Throwable e) {
+            call.reject("更换启动文件失败：" + (e.getMessage() == null ? "未知错误" : e.getMessage()));
         }
     }
 
@@ -2989,6 +3109,22 @@ public class ScreenLingoPlugin extends Plugin {
                     java.io.File xp = krFindXp3(gd, 0);
                     String eng = xp != null ? "kr" : (krHasOnsScript(gd) ? "ons" : "");
                     if (eng.isEmpty()) continue;
+                    // PC 资源常见情况：exe 和 data.xp3 在同一个目录（PC 版 KiriKiri 游戏）。
+                    // 只要同目录有主 exe，就优先按 Windows 游戏收，避免被标成 KR。
+                    java.io.File directExe = winFindExe(gd, 0);
+                    if (directExe != null) {
+                        String wname = directExe.getName().toLowerCase(java.util.Locale.ROOT).endsWith(".exe")
+                                ? directExe.getName().substring(0, directExe.getName().length() - 4) : directExe.getName();
+                        String wid = "w_" + Integer.toHexString(directExe.getAbsolutePath().hashCode());
+                        winStorePut(wid, wname, directExe);
+                        JSObject wo = new JSObject();
+                        wo.put("id", wid); wo.put("name", wname); wo.put("path", directExe.getAbsolutePath());
+                        wo.put("engine", "win"); wo.put("xp3", "");
+                        imported.put(wo);
+                        if (firstObj == null) firstObj = wo;
+                        count++;
+                        continue;
+                    }
                     String name = krDisplayNameOf(gd);
                     String gid = "p_" + Integer.toHexString(gd.getAbsolutePath().hashCode());
                     krStorePut(gid, name, gd, xp, eng);
@@ -3013,7 +3149,7 @@ public class ScreenLingoPlugin extends Plugin {
                     return;
                 }
 
-                java.io.File wx = winFindExe(dir, 4);
+                java.io.File wx = winFindExe(dir, 8);
                 if (wx != null) {
                     String wname = wx.getName().toLowerCase(java.util.Locale.ROOT).endsWith(".exe")
                             ? wx.getName().substring(0, wx.getName().length() - 4) : wx.getName();

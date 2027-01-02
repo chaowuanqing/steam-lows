@@ -200,6 +200,16 @@
       },
     };
   }
+  // 本地清单/状态改动后自动上传云端（别人主页/换设备看到的才是最新的）
+  var cloudPushTimer = null;
+  window.szCloudPushSoon = function () {
+    if (!getAcc()) return;
+    if (cloudPushTimer) clearTimeout(cloudPushTimer);
+    cloudPushTimer = setTimeout(function () {
+      cloudPushTimer = null;
+      api('/api/sync', 'PUT', { data: collectLocal() }).catch(function () {});
+    }, 1200);
+  };
   function mergeGal(localGal, cloudGal) {
     var out = {};
     var keys = {};
@@ -503,30 +513,34 @@
     if (!stats || !box) return;
     var all = readJson(galKey());
     var ids = Object.keys(all || {});
-    var cnt = { want: 0, playing: 0, done: 0 }, rates = [];
+    var cnt = { want: 0, playing: 0, done: 0, allclear: 0 }, rates = [];
+    var statusLabel = { want: '想玩', playing: '在玩', done: '玩过', allclear: '全线通关' };
     ids.forEach(function (id) {
       var it = all[id] || {};
       if (cnt[it.status] != null) cnt[it.status]++;
       if (it.rating) rates.push(Number(it.rating));
     });
     var avg = rates.length ? (rates.reduce(function (a, b) { return a + b; }, 0) / rates.length).toFixed(1) : '–';
-    stats.textContent = '玩过 ' + cnt.done + ' 部 · 在玩 ' + cnt.playing + ' 部 · 想玩 ' + cnt.want + ' 部' +
+    stats.textContent = '全部 ' + ids.length + ' 部 · 想玩 ' + cnt.want + ' · 在玩 ' + cnt.playing + ' · 玩过 ' + cnt.done +
+      (cnt.allclear ? ' · 全线通关 ' + cnt.allclear : '') +
       (rates.length ? ' · 平均评分 ' + avg + ' 星' : '');
-    var doneIds = ids.filter(function (id) { return all[id] && all[id].status === 'done'; })
-      .sort(function (a, b) { return ((all[b].finishedAt || all[b].at) || 0) - ((all[a].finishedAt || all[a].at) || 0); });
+    var doneIds = ids.slice().sort(function (a, b) {
+      return ((all[a].addedAt || all[a].at) || 0) - ((all[b].addedAt || all[b].at) || 0);
+    });
     if (!doneIds.length) {
-      box.innerHTML = '<p class="hint">还没有玩过的作品。打开一部作品，点「玩过」并打分 / 写短评，就会记录在这里。</p>';
+      box.innerHTML = '<p class="hint">作品清单还是空的。打开一部作品，点「想玩 / 在玩 / 玩过 / 全线通关」就会记录在这里。</p>';
       return;
     }
     var html = '';
-    doneIds.slice(0, 6).forEach(function (id) {
+    doneIds.forEach(function (id) {
       var it = all[id] || {};
       var cover = it.cover
         ? '<img decoding="async" loading="lazy" src="' + escAttr(proxyImg(it.cover)) + '" alt="">'
         : '<span class="gal-mylist-noimg">?</span>';
+      var meta = [statusLabel[it.status] || '', it.dev || '', it.rating ? it.rating + ' 星' : ''].filter(Boolean).join(' · ');
       html += '<button class="gal-mylist-item" type="button" data-me-play="' + escAttr(id) + '">' + cover +
         '<span class="gal-mylist-body"><b>' + escAttr(it.zh || it.title || id) + '</b>' +
-        '<small>' + [it.finishedAt ? '玩过 ' + fmtDay(it.finishedAt) : '', it.rating ? it.rating + ' 星' : ''].filter(Boolean).join(' · ') + '</small>' +
+        '<small>' + escAttr(meta) + '</small>' +
         (it.note ? '<small>' + escAttr(it.note) + '</small>' : '') + '</span></button>';
     });
     box.innerHTML = html;

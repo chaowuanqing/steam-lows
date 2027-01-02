@@ -1238,6 +1238,11 @@
   /** 统一的「返回」：有东西可退就退一格；没有就返回 false（交给系统退出） */
   function back() {
     if (webOpen) { window.szCloseWeb(); return true; }
+    // 启动页里自己弹的浮层（清理垃圾、切 exe、文件选择器等）：先关浮层，不要退出上一级页面
+    try {
+      var ev = new CustomEvent('szBackOverlay', { cancelable: true });
+      if (!window.dispatchEvent(ev)) return true;
+    } catch (e) {}
     // 文件页：先按「上一级 / 退出压缩包预览」，到最上面才关掉这一屏
     try {
       if (window.szFilesBack && window.szFilesBack()) return true;

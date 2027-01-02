@@ -2831,7 +2831,7 @@ async function handleProfile(request, env, p) {
             startedAt: Number(it.startedAt || 0), finishedAt: Number(it.finishedAt || 0),
             addedAt: Number(it.addedAt || it.at || 0),
           };
-        }).sort((a, b) => a.addedAt - b.addedAt).slice(0, 300);
+        }).sort((a, b) => a.addedAt - b.addedAt);
       } catch (e) { out.works = []; }
     } else { out.works = []; out.hidden.works = true; }
 
@@ -3156,6 +3156,10 @@ export default {
     const url = new URL(request.url);
     const p = url.pathname.replace(/\/+$/, '');
     if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: CORS });
+    // 穗织工坊下载直链：跳转到 GitHub 最新正式 Release 的 suizhi.apk 资源
+    if (p === '/download' || p === '/download.apk') {
+      return new Response(null, { status: 302, headers: { Location: 'https://github.com/chaowuanqing/steam-lows/releases/latest/download/suizhi.apk', 'Cache-Control': 'no-store' } });
+    }
     const bdayRes = await handleBirthdays(request, env, p, ctx);
     if (bdayRes) return bdayRes;
     const charZhRes = await handleCharZh(request, env, p);

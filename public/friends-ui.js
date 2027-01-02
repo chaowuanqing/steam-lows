@@ -140,7 +140,6 @@
   function groupItemHTML(g) {
     var pf = gPref(g.id);
     var un = Number(g.unread || 0);
-    if (pf.mute) un = 0;
     return '<div class="fr-item fr-item-group">' +
       '<span class="fr-item-ava">' + groupAvaHTML(g) + (un > 0 ? '<i class="fr-unread-dot">' + (un > 99 ? '99+' : un) + '</i>' : '') + '</span>' +
       '<div class="fr-item-main"><div class="fr-item-name">' + (pf.pin ? '📌 ' : '') + esc(g.name || '群聊') + (g.owner ? '<span class="fr-lv">群主</span>' : '') + (pf.mute ? '<span class="fr-lv">免打扰</span>' : '') + '</div>' +
@@ -262,9 +261,12 @@
     var box = $('#fr-body');
     if (!box) return;
     if (!getAcc()) { box.innerHTML = '<p class="hint">请先在账号卡片登录，才能使用好友功能。</p>'; updateUnread(); return; }
+    var fUn = Number(state.unread || 0), gUn = Number(state.groupUnread || 0);
+    var fDot = fUn > 0 ? '<i class="fr-unread-dot fr-tab-dot">' + (fUn > 99 ? '99+' : fUn) + '</i>' : '';
+    var gDot = gUn > 0 ? '<i class="fr-unread-dot fr-tab-dot">' + (gUn > 99 ? '99+' : gUn) + '</i>' : '';
     var h = '<div class="fr-tabs">' +
-      '<button class="btn ' + (state.tab === 'friends' ? 'primary' : 'ghost') + '" type="button" data-fr-tab="friends">好友（' + state.friends.length + '）</button>' +
-      '<button class="btn ' + (state.tab === 'groups' ? 'primary' : 'ghost') + '" type="button" data-fr-tab="groups">群聊（' + state.groups.length + '）</button>' +
+      '<button class="btn ' + (state.tab === 'friends' ? 'primary' : 'ghost') + '" type="button" data-fr-tab="friends">好友（' + state.friends.length + '）' + fDot + '</button>' +
+      '<button class="btn ' + (state.tab === 'groups' ? 'primary' : 'ghost') + '" type="button" data-fr-tab="groups">群聊（' + state.groups.length + '）' + gDot + '</button>' +
       '<button class="btn ' + (state.tab === 'incoming' ? 'primary' : 'ghost') + '" type="button" data-fr-tab="incoming">新申请（' + state.incoming.length + '）</button>' +
       '<button class="btn ' + (state.tab === 'outgoing' ? 'primary' : 'ghost') + '" type="button" data-fr-tab="outgoing">已发出（' + state.outgoing.length + '）</button>' +
       '</div>';

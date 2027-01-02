@@ -307,6 +307,7 @@
         '<button class="btn ghost" type="button" data-kr-cover-edit="' + esc(encodeURIComponent(coverName(g))) + '">封面</button>' +
         '<button class="btn ghost" type="button" data-kr-saves="' + esc(g.id) + '">存档</button>' +
         '<button class="btn ghost" type="button" data-space="' + esc(g.id) + '">空间</button>' +
+        '<button class="btn ghost" type="button" data-kr-entry="' + esc(g.id) + '" data-kr-entrydir="' + esc(g.path || '') + '">换启动文件</button>' +
         '<button class="btn ghost" type="button" data-kr-patch="' + esc(g.id) + '" data-kr-target="' + esc(g.path || '') + '">补丁</button>' +
         '<button class="btn ghost" type="button" data-kr-del="' + esc(g.id) + '">删除</button>' +
         '</div></div>';
@@ -347,7 +348,7 @@
     }
   }
   // ---------- 应用内文件浏览器（需要「所有文件访问」权限，不再只能看到下载目录） ----------
-  var pickerState = { mode: 'dir', path: '', parent: '', patchTarget: '' };
+  var pickerState = { mode: 'dir', path: '', parent: '', patchTarget: '', entryGameId: '' };
   function fmtSize(n) {
     n = Number(n || 0);
     if (n >= 1073741824) return (n / 1073741824).toFixed(1) + 'GB';
@@ -385,6 +386,7 @@
         else if (pickerState.mode === 'patch') { if (pickerState.autoPatch) autoPatchVisit(f.getAttribute('data-kr-pfile'), f.getAttribute('data-kr-pname') || ''); else applyPatch(f.getAttribute('data-kr-pfile'), f.getAttribute('data-kr-pname') || ''); }
         else if (pickerState.mode === 'saverestore') restoreSaveZip(f.getAttribute('data-kr-pfile'), f.getAttribute('data-kr-pname') || '');
         else if (pickerState.mode === 'krentry') manualEntryImport(f.getAttribute('data-kr-pfile') || '');
+        else if (pickerState.mode === 'setentry') setEntryFile(f.getAttribute('data-kr-pfile') || '');
         else chooseArchive(f.getAttribute('data-kr-pfile'), f.getAttribute('data-kr-pname') || '');
       }
     });
@@ -421,7 +423,7 @@
         } else if ((pickerState.mode === 'file' || pickerState.mode === 'winarchive' || pickerState.mode === 'patch' || pickerState.mode === 'saverestore') && (it.archive || /\.(zip|rar|7z|tar|gz|bz2|xz|tgz)$/i.test(it.name || ''))) {
           html += '<button class="kr-pick-row" type="button" data-kr-pfile="' + esc(it.path) + '" data-kr-pname="' + esc(it.name) + '">' +
             '<span class="kr-pick-ico">📦</span><span>' + esc(it.name) + '</span><span class="kr-pick-size">' + esc(fmtSize(it.size)) + '</span></button>';
-        } else if (pickerState.mode === 'krentry' && !it.dir) {
+        } else if ((pickerState.mode === 'krentry' || pickerState.mode === 'setentry') && !it.dir) {
           html += '<button class="kr-pick-row" type="button" data-kr-pfile="' + esc(it.path) + '" data-kr-pname="' + esc(it.name) + '">' +
             '<span class="kr-pick-ico">📄</span><span>' + esc(it.name) + '</span><span class="kr-pick-size">' + esc(fmtSize(it.size)) + '</span></button>';
         } else if (pickerState.mode === 'exe' && /\.(exe|bat)$/i.test(it.name || '')) {
@@ -449,7 +451,7 @@
       }
       pickerState.mode = mode;
       var m = ensurePicker();
-      byId('kr-picker-title').textContent = mode === 'dir' ? '选择游戏文件夹（KR / ONS / Windows）' : (mode === 'exe' ? '选择 Windows 游戏 exe' : (mode === 'patch' ? '选择补丁压缩包（zip / rar / 7z）' : (mode === 'saverestore' ? '选择存档备份 zip' : (mode === 'krentry' ? '手动选择启动文件（.xp3 / .exe / nscript.dat 等）' : (mode === 'winarchive' ? '选择 Windows 游戏压缩包' : '选择 galgame 压缩包')))));
+      byId('kr-picker-title').textContent = mode === 'dir' ? '选择游戏文件夹（KR / ONS / Windows）' : (mode === 'exe' ? '选择 Windows 游戏 exe' : (mode === 'patch' ? '选择补丁压缩包（zip / rar / 7z）' : (mode === 'saverestore' ? '选择存档备份 zip' : ((mode === 'krentry' || mode === 'setentry') ? '手动选择启动文件（.xp3 / .exe / nscript.dat 等）' : (mode === 'winarchive' ? '选择 Windows 游戏压缩包' : '选择 galgame 压缩包')))));
       byId('kr-picker-here').hidden = mode !== 'dir';
       var pwWrap = byId('kr-picker-pass-wrap');
       if (pwWrap) pwWrap.hidden = !(mode === 'file' || mode === 'winarchive' || mode === 'patch');
@@ -864,6 +866,23 @@
       setStatus('导入失败：' + ((e && e.message) || e), true);
     }
   }
+  async function pickEntry(id, dir) {
+    pickerState.entryGameId = id || '';
+    openPicker('setentry', dir || '');
+  }
+  async function setEntryFile(fp) {
+    var p = getPlugin();
+    if (!p || !p.krSetEntry) { setStatus('当前版本不支持更换启动文件', true); return; }
+    var m = byId('kr-picker'); if (m) m.hidden = true;
+    setStatus('正在更换启动文件…');
+    try {
+      var r = await p.krSetEntry({ id: pickerState.entryGameId, path: fp });
+      setStatus('启动文件已更换' + (r && r.engine ? '（' + (r.engine === 'win' ? 'Windows' : r.engine.toUpperCase()) + '）' : ''));
+      await refresh();
+    } catch (e) {
+      setStatus('更换失败：' + ((e && e.message) || e), true);
+    }
+  }
   async function chooseArchive(path, name) {
     var p = getPlugin();
     if (!p || !p.krImportArchivePath) { setStatus('当前版本不支持导入压缩包', true); return; }
@@ -1053,10 +1072,20 @@
       });
     } catch (e) { winSetStatus('查找 exe 失败：' + ((e && e.message) || e), true); }
   }
+  async function winCancelSetup() {
+    var p = getPlugin();
+    if (!p || !p.winCancelSetup) return;
+    var cb = byId('win-cancel-btn');
+    if (cb) cb.disabled = true;
+    winSetStatus('正在取消初始化…');
+    try { await p.winCancelSetup(); }
+    catch (e) { winSetStatus('取消失败：' + ((e && e.message) || e), true); if (cb) cb.disabled = false; }
+  }
   async function winLaunch(id) {
     var p = getPlugin();
     if (!p || !p.winLaunch) { winSetStatus('仅手机版支持', true); return; }
     winSetStatus('正在准备 Windows 引擎，首次启动会自动解压运行环境并创建容器，可能需要几分钟…');
+    var cb = byId('win-cancel-btn'); if (cb) { cb.hidden = false; cb.disabled = false; }
     var g1 = null;
     for (var wj = 0; wj < lastGames.length; wj++) if (lastGames[wj].id === id) { g1 = lastGames[wj]; break; }
     playStart(g1 || { id: id });
@@ -1066,6 +1095,8 @@
       winSetStatus((r && r.message) || '已用内置 Windows 引擎启动');
     } catch (e) {
       winSetStatus('启动失败：' + ((e && e.message) || e), true);
+    } finally {
+      if (cb) { cb.hidden = true; cb.disabled = false; }
     }
   }
   async function winOpenApp() {
@@ -1223,6 +1254,8 @@
     if (winArchiveBtn) winArchiveBtn.addEventListener('click', winPickArchive);
     var winInstallBtn = byId('win-install-btn');
     if (winInstallBtn) winInstallBtn.addEventListener('click', winInstall);
+    var winCancelBtn = byId('win-cancel-btn');
+    if (winCancelBtn) winCancelBtn.addEventListener('click', winCancelSetup);
     var winAppBtn = byId('win-app-btn');
     if (winAppBtn) winAppBtn.addEventListener('click', winOpenApp);
     var winBox = byId('win-list');
@@ -1247,6 +1280,8 @@
         if (svb) { openSaveManager(svb.getAttribute('data-kr-saves')); return; }
         var cbe = e.target.closest ? e.target.closest('[data-kr-cover-edit]') : null;
         if (cbe) { coverTargetName = decodeURIComponent(cbe.getAttribute('data-kr-cover-edit') || ''); coverInput.click(); return; }
+        var ke = e.target.closest ? e.target.closest('[data-kr-entry]') : null;
+        if (ke) { pickEntry(ke.getAttribute('data-kr-entry'), ke.getAttribute('data-kr-entrydir') || ''); return; }
         var kp = e.target.closest ? e.target.closest('[data-kr-patch]') : null;
         if (kp) { var kid = kp.getAttribute('data-kr-patch'); var kn = ''; for (var ki = 0; ki < lastGames.length; ki++) if (lastGames[ki].id === kid) { kn = lastGames[ki].name || ''; break; } openPatchManager(kid, kp.getAttribute('data-kr-target') || '', kn); return; }
         var wex = e.target.closest ? e.target.closest('[data-win-exe]') : null;
@@ -1275,5 +1310,16 @@
     });
     window.szKrRefresh = refresh;
     if (window.__szMode === 'launch') { refresh(); winRefresh(); }
+  });
+  // 全面屏返回手势：先关启动页自己弹的浮层（清理垃圾 / 切 exe / 选择文件），不要直接退出上一级页面
+  window.addEventListener('szBackOverlay', function (e) {
+    var closed = false;
+    ['space-mgr-mask', 'win-exe-mask', 'fr-gmembers-mask'].forEach(function (id) {
+      var m = document.getElementById(id);
+      if (m) { m.remove(); closed = true; }
+    });
+    var pick = document.getElementById('kr-picker');
+    if (pick && !pick.hidden) { pick.hidden = true; closed = true; }
+    if (closed && e && e.preventDefault) e.preventDefault();
   });
 })();

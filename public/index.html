@@ -43,7 +43,7 @@
   } catch (e) {}
 })();
 </script>
-<link rel="stylesheet" href="/style.css?v=56">
+<link rel="stylesheet" href="/style.css?v=57">
 <script>
 /* 最早加载：把 JS 报错记下来，自检面板能直接看到（排查白屏/点了没反应用） */
 (function () {
@@ -383,6 +383,7 @@
       <div class="tr-sub"><b>Windows 原生（实验）</b> — 内置 Wine/Box64/XServer，和 KR/ONS 共用上面的导入和启动列表</div>
       <div class="gal-brand-bar">
         <span class="hint" id="win-status">读取中…</span>
+        <button class="btn ghost" id="win-cancel-btn" type="button" hidden>取消解压</button>
       </div>
       <details class="tr-adv">
         <summary>高级（一般不用）</summary>
@@ -732,6 +733,7 @@
   <p class="muted" id="foot-lan"></p>
   <img id="foot-qr" hidden alt="手机访问二维码" style="width:140px;height:140px;border-radius:10px;margin:10px 0 0;background:#fff;padding:6px">
   <p class="muted">穗织工坊 <b>v1.00.00</b> · 手机与电脑同一个 WiFi 时，用上面这个局域网地址访问即可；可「添加到主屏幕」。</p>
+  <p class="muted"><a href="https://suizhi-relay.pages.dev/download" target="_blank" rel="noopener">📦 下载穗织工坊最新版（直链）</a></p>
 </footer>
 
 
@@ -749,18 +751,18 @@
 <script src="/query.js?v=2"></script>
 <script src="/app.js?v=32"></script>
 <script src="/translate-ui.js?v=1"></script>
-<script src="/galgame-ui.js?v=23"></script>
+<script src="/galgame-ui.js?v=24"></script>
 <script src="/selftest.js?v=2"></script>
   <script src="/report-ui.js?v=6"></script>
   <script src="/file-ui.js?v=7"></script>
   <script src="/video-embed.js?v=1"></script>
-  <script src="/launch-ui.js?v=12"></script>
-  <script src="/dl-ui.js?v=16"></script>
+  <script src="/launch-ui.js?v=13"></script>
+  <script src="/dl-ui.js?v=17"></script>
 <script src="/forum-ui.js?v=14"></script>
 <script src="/notify-ui.js?v=7"></script>
-<script src="/friends-ui.js?v=11"></script>
+<script src="/friends-ui.js?v=12"></script>
   <script src="/user-profile.js?v=1"></script>
-<script src="/account-ui.js?v=10"></script>
+<script src="/account-ui.js?v=11"></script>
 <script src="/update-check.js?v=2"></script>
 </body>
 </html>

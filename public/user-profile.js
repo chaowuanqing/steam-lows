@@ -61,7 +61,7 @@
       return '<div class="up-work"><span class="up-work-seq">#' + (i + 1) + '</span>' +
         (cov ? '<img loading="lazy" src="' + esc(cov) + '" alt="">' : '<span class="up-work-noimg">?</span>') +
         '<span class="up-work-main"><b>' + esc(w.zh || w.title || w.id) + '</b>' +
-        '<small>' + esc([w.dev || '', w.status === 'want' ? '想玩' : w.status === 'playing' ? '在玩' : w.status === 'done' ? '玩过' : '', w.rating ? w.rating + ' 星' : ''].filter(Boolean).join(' · ')) + '</small></span></div>';
+        '<small>' + esc([w.dev || '', w.status === 'want' ? '想玩' : w.status === 'playing' ? '在玩' : w.status === 'done' ? '玩过' : (w.status === 'allclear' ? '全线通关' : ''), w.rating ? w.rating + ' 星' : ''].filter(Boolean).join(' · ')) + '</small></span></div>';
     }).join('') + '</div>';
   }
   async function openUserProfile(serial) {

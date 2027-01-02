@@ -2591,6 +2591,7 @@
   }
   function galListSave(all) {
     lsSetJson(galListStorageKey(), all);
+    try { if (window.szCloudPushSoon) window.szCloudPushSoon(); } catch (e) {}
   }
   function galVnInfo(vn, mainTitle) {
     var dev = '';
