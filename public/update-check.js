@@ -41,10 +41,34 @@
     return false;
   }
 
+  function downloadLatest(version) {
+    var url = 'https://suizhi-relay.pages.dev/download?_=' + Date.now();
+    var name = '穗织工坊-v' + version + '.apk';
+    var C = window.Capacitor;
+    var P = C && C.Plugins && C.Plugins.ScreenLingo;
+    if (P && P.download) {
+      bar.innerHTML = '正在准备下载 <b>v' + version + '</b>… <span class="hint">下载完成后在通知栏 / 下载中心打开安装</span>';
+      P.download({ url: url, name: name, subdir: '穗织工坊' }).then(function (r) {
+        try { if (r && r.id && window.szTrackDownload) window.szTrackDownload(r.id, name, url); } catch (e) {}
+        bar.innerHTML = '已开始下载 <b>v' + version + '</b>，下载完成后在通知栏 / 下载中心打开安装 ' +
+          '<a class="update-link" href="https://suizhi-relay.pages.dev/download" target="_blank" rel="noopener">打不开？用直链</a>';
+      }).catch(function (e) {
+        bar.innerHTML = '下载失败：' + (e && e.message ? e.message : e) + ' ' +
+          '<a class="update-link" href="https://suizhi-relay.pages.dev/download" target="_blank" rel="noopener">用浏览器打开下载</a>';
+      });
+    } else {
+      window.open('https://suizhi-relay.pages.dev/download', '_blank');
+    }
+  }
   function show(version) {
     bar.hidden = false;
     bar.innerHTML =
-      '有新版本 <b>v' + version + '</b>（当前 v' + current + '）· 到 QQ 群 <b>913371373</b> 下最新安装包，覆盖安装即可';
+      '有新版本 <b>v' + version + '</b>（当前 v' + current + '） ' +
+      '<button class="btn ghost update-dl-btn" type="button" id="update-inapp-dl">在应用内下载最新版</button> ' +
+      '<a class="update-link" href="https://suizhi-relay.pages.dev/download" target="_blank" rel="noopener">直链</a>' +
+      ' <span class="hint">或到 QQ 群 913371373 下载</span>';
+    var btn = document.getElementById('update-inapp-dl');
+    if (btn) btn.addEventListener('click', function () { downloadLatest(version); });
   }
 
   // 每个源最多等 6 秒；某个源挂了就换下一个

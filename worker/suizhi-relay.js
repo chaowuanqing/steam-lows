@@ -3156,9 +3156,27 @@ export default {
     const url = new URL(request.url);
     const p = url.pathname.replace(/\/+$/, '');
     if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: CORS });
-    // 穗织工坊下载直链：跳转到 GitHub 最新正式 Release 的 suizhi.apk 资源
+    // 穗织工坊下载直链：由本域直接流式转发最新正式 Release 的 suizhi.apk，手机浏览器/应用内都能直接下
     if (p === '/download' || p === '/download.apk') {
-      return new Response(null, { status: 302, headers: { Location: 'https://github.com/chaowuanqing/steam-lows/releases/latest/download/suizhi.apk', 'Cache-Control': 'no-store' } });
+      try {
+        const fh = { 'User-Agent': 'suizhi-download' };
+        // 不转发 Range：先保证手机自带下载器/应用内 probe 拿到的都是完整 200 响应
+        const r = await fetch('https://github.com/chaowuanqing/steam-lows/releases/latest/download/suizhi.apk', { redirect: 'follow', headers: fh });
+        if (!r.ok) return new Response('APK 暂时下载不了（上游返回 ' + r.status + '）', { status: 502, headers: { ...CORS, 'Content-Type': 'text/plain; charset=utf-8' } });
+        const hdrs = {
+          ...CORS,
+          'Content-Type': r.headers.get('content-type') || 'application/vnd.android.package-archive',
+          'Content-Disposition': 'attachment; filename="suizhi.apk"',
+          'Cache-Control': 'public, max-age=3600',
+        };
+        const cl = r.headers.get('content-length');
+        if (cl) hdrs['Content-Length'] = cl;
+        const cr = r.headers.get('content-range');
+        if (cr) hdrs['Content-Range'] = cr;
+        return new Response(r.body, { status: r.status, headers: hdrs });
+      } catch (e) {
+        return new Response('APK 下载代理失败：' + String(e && e.message || e), { status: 502, headers: { ...CORS, 'Content-Type': 'text/plain; charset=utf-8' } });
+      }
     }
     const bdayRes = await handleBirthdays(request, env, p, ctx);
     if (bdayRes) return bdayRes;

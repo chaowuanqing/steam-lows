@@ -1069,6 +1069,8 @@ body { padding-bottom: calc(60px + env(safe-area-inset-bottom, 0px)); }
 .update-bar b {
   color: #fff;
 }
+.update-bar .update-dl-btn { padding: 3px 9px; font-size: 12px; margin: 0 3px; }
+.update-bar .update-link { color: var(--accent, #69e6b3); text-decoration: underline; }
 
 .tr-crash {
   margin: 8px 0 0;
