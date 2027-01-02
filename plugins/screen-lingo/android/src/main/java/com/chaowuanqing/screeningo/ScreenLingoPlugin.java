@@ -1921,16 +1921,35 @@ public class ScreenLingoPlugin extends Plugin {
 
     private java.io.File krFindXp3(java.io.File dir, int depth) {
         if (dir == null || !dir.isDirectory() || depth < 0) return null;
-        java.io.File data = new java.io.File(dir, "data.xp3");
-        if (data.isFile()) return data;
+        // 先找引擎入口 data.xp3（整个目录树里），找不到再退而求其次找任意 .xp3。
+        // 之前是按目录遍历顺序取第一个 .xp3：压缩包解开后若根目录下同时有「补丁/附录」之类的 xp3，
+        // 会拿到 patch.xp3 当入口，KR 引擎启动报 "Cannot find storage startup.tjs"。
+        java.io.File d = krFindXp3Pass(dir, depth, true);
+        if (d != null) return d;
+        return krFindXp3Pass(dir, depth, false);
+    }
+
+    private java.io.File krFindXp3Pass(java.io.File dir, int depth, boolean wantData) {
+        if (dir == null || !dir.isDirectory() || depth < 0) return null;
         java.io.File[] children = dir.listFiles();
         if (children == null) return null;
+        if (wantData) {
+            java.io.File data = new java.io.File(dir, "data.xp3");
+            if (data.isFile()) return data;
+            for (java.io.File c : children) {
+                if (c.isDirectory()) {
+                    java.io.File f = krFindXp3Pass(c, depth - 1, true);
+                    if (f != null) return f;
+                }
+            }
+            return null;
+        }
         for (java.io.File c : children) {
             if (c.isFile() && c.getName().toLowerCase(java.util.Locale.ROOT).endsWith(".xp3")) return c;
         }
         for (java.io.File c : children) {
             if (c.isDirectory()) {
-                java.io.File f = krFindXp3(c, depth - 1);
+                java.io.File f = krFindXp3Pass(c, depth - 1, false);
                 if (f != null) return f;
             }
         }
