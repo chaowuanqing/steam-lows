@@ -1661,7 +1661,7 @@
     var n = String(name || '').toLowerCase();
     if (/\.apk$/i.test(n) || /直装/.test(name)) return 'apk';
     if (/patch|补丁|修正|汉化补丁/i.test(name)) return 'patch';
-    if (/krkr|krkrz|模拟器|ons|tyrano|renpy|安卓模拟/i.test(n)) return 'krkr';
+    if (/【\s*kr\s*】|\[\s*kr\s*\]|（\s*kr\s*）|\(\s*kr\s*\)|【\s*krkr\s*】|krkr|krkrz|kirikiri|模拟器|ons|tyrano|renpy|安卓模拟/i.test(name)) return 'krkr';
     return 'pc';
   }
 
