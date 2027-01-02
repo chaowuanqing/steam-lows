@@ -3122,7 +3122,7 @@
         startedAt: o.startedAt ? galDateTs(String(o.startedAt).slice(0, 10)) : (old.startedAt || 0),
         finishedAt: o.finishedAt ? galDateTs(String(o.finishedAt).slice(0, 10)) : (old.finishedAt || 0),
         addedAt: old.addedAt || old.at || (o.addedAt ? galDateTs(String(o.addedAt).slice(0, 10)) : (Date.now() + i)),
-        at: old.at || old.addedAt || Date.now(), acAt: (st === 'allclear' ? (Date.now() + i) : (old.acAt || 0)), updatedAt: Date.now()
+        at: old.at || old.addedAt || Date.now(), acAt: (st === 'allclear' ? (old.acAt || (Date.now() + i)) : (old.acAt || 0)), updatedAt: Date.now()
       };
       n++;
     }
